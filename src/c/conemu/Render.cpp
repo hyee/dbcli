@@ -469,7 +469,13 @@ static void insert_cells(RcGrid *g, int row, int col, int n)
 {
   if (row < 0 || row >= g->rows || col < 0 || col >= g->cols || n <= 0) return;
   if (n > g->cols - col) n = g->cols - col;
-  for (int c = g->cols - 1; c >= col + n; c--) RC_CELLS(g, row)[c] = RC_CELLS(g, row)[c - n];
+  // The DECSCA shadow travels with the cells, exactly as columns_shift does for
+  // DECIC/DECDC; fill_span below clears the protection of the n blanked cells.
+  for (int c = g->cols - 1; c >= col + n; c--)
+  {
+    RC_CELLS(g, row)[c] = RC_CELLS(g, row)[c - n];
+    RC_PROT(g, row)[c] = RC_PROT(g, row)[c - n];
+  }
   fill_span(g, row, col, col + n - 1, g->attr);
   heal_pairs(g, row, 0, g->cols - 1);
   mark_dirty(g, row, col, g->cols - 1);
@@ -684,27 +690,36 @@ static void put_pair(RcGrid *g, uint16_t hi, uint16_t lo, int w)
   g->nAstral++;
   if (w >= 2)
   {
-    if (g->cx + 2 > g->cols)
+    // Same margin / wrap / IRM / DECSCA contract as put_cell; the only difference
+    // is the two halves carry the surrogate pair (hi, lo) instead of one BMP wchar.
+    if (g->cx + 2 > col_right(g) + 1)
     {
       if (!g->carried.wrapMode) { blank_cell(g, g->cy, g->cx); return; }
-      RC_ST(g, g->cy).wrap = RC_WRAP_PAD; g->cx = 0; line_down(g);
+      RC_ST(g, g->cy).wrap = RC_WRAP_PAD;
+      g->cx = col_left(g);
+      line_down(g);
     }
+    if (g->carried.insertMode && g->cx + 2 < col_right(g) + 1) insert_cells(g, g->cy, g->cx, 2);
     RC_CELLS(g, g->cy)[g->cx].ch = hi;
     RC_CELLS(g, g->cy)[g->cx].attr = (uint16_t)(g->attr | RC_LVB_LEADING);
+    RC_PROT(g, g->cy)[g->cx] = g->carried.penProt;
     RC_CELLS(g, g->cy)[g->cx + 1].ch = lo;
     RC_CELLS(g, g->cy)[g->cx + 1].attr = (uint16_t)(g->attr | RC_LVB_TRAILING);
+    RC_PROT(g, g->cy)[g->cx + 1] = g->carried.penProt;
     mark_dirty(g, g->cy, g->cx, g->cx + 1);
     heal_pairs(g, g->cy, g->cx - 1, g->cx + 2);
     g->nCells += 2;
     g->cx += 2;
-    if (g->cx >= g->cols)
+    if (g->cx > col_right(g))
     {
       if (!g->carried.wrapMode) { g->cx = last_free_col(g, g->cy, col_right(g)); return; }
-      RC_ST(g, g->cy).wrap = RC_WRAP_FORCED; g->cx = 0; line_down(g);
+      RC_ST(g, g->cy).wrap = RC_WRAP_FORCED;
+      g->cx = col_left(g);
+      line_down(g);
     }
     return;
   }
-  if (!g->carried.wrapMode && g->cx + 2 > g->cols) { blank_cell(g, g->cy, g->cx); return; }
+  if (!g->carried.wrapMode && g->cx + 2 > col_right(g) + 1) { blank_cell(g, g->cy, g->cx); return; }
   put_cell(g, hi, 1);
   put_cell(g, lo, 1);
 }
@@ -1374,7 +1389,16 @@ case 'H': case 'f':
       break;
     }
 
-case 'd': clxy(g, gutter(g) + arg(g, 0, 1) - 1, g->cx); break;
+case 'd':
+    {
+      // VPA is absolute like CUP, so under DECOM it is relative to the region
+      // top, not the page top (MSFT adaptDispatch.cpp:344-347 via
+      // _CursorMovePosition; ghostty Terminal.zig:2555-2563 setCursorPos).
+      int r0, c0;
+      origin_base(g, &r0, &c0);
+      clxy(g, r0 + arg(g, 0, 1) - 1, g->cx);
+      break;
+    }
 
   }
 }
@@ -1463,7 +1487,13 @@ case '@': case 'P':
         if (final == '@') insert_cells(g, g->cy, g->cx, n);
         else
         {
-          for (int c = g->cx; c + n < g->cols; c++) RC_CELLS(g, g->cy)[c] = RC_CELLS(g, g->cy)[c + n];
+          // DCH moves the DECSCA shadow with the cells (cf. columns_shift);
+          // fill_span clears the protection of the n cells blanked at the tail.
+          for (int c = g->cx; c + n < g->cols; c++)
+          {
+            RC_CELLS(g, g->cy)[c] = RC_CELLS(g, g->cy)[c + n];
+            RC_PROT(g, g->cy)[c] = RC_PROT(g, g->cy)[c + n];
+          }
           fill_span(g, g->cy, g->cols - n, g->cols - 1, g->attr);
           heal_pairs(g, g->cy, 0, g->cols - 1);
           mark_dirty(g, g->cy, g->cx, g->cols - 1);
@@ -1947,7 +1977,11 @@ static void esc_charset(RcGrid *g, uint8_t designator, uint8_t c)
     case '(': slot = 0; break;
     case ')': slot = 1; break;
     case '*': slot = 2; break;
-    case '+': slot = 2; break;
+    // ISO 2022 / ECMA-35: '+' designates G3 (MSFT OutputStateMachineEngine.cpp:311-312
+    // Designate94Charset(3); ghostty stream.zig:2727 '+' => .G3). It used to alias G2.
+    case '+': slot = 3; break;
+    // '~' is not an ISO 2022 designator (there it is LS1R); kept as a G3 alias the
+    // suite already pins, not a claim of standard behaviour.
     case '~': slot = 3; break;
     default: break;
   }
@@ -1968,7 +2002,9 @@ static void control(RcGrid *g, uint16_t u)
     case 0x07: break;
     case 0x08: if (g->cx > 0) g->cx = step_back_col(g, 1); break;
     case 0x09: g->cx = tab_next(g, g->cx); break;
-    case 0x0A: newline(g); break;
+    // LF, VT and FF are one function (MSFT OutputStateMachineEngine.cpp:73-77
+    // "LF, FF, and VT are identical in function"; ghostty stream.zig:1390).
+    case 0x0A: case 0x0B: case 0x0C: newline(g); break;
     case 0x0D: g->cx = col_left(g); break;
     case 0x0E: g->carried.gshift = 1; break;
     case 0x0F: g->carried.gshift = 0; break;

@@ -32,7 +32,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `BEL` | takes no cell, rings nothing |
 | `BS` | moves left, never erases; steps off the trailing half of a wide glyph |
 | `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping |
-| `LF` | down one line **and to column 0** — the console's own behaviour |
+| `LF` / `VT` / `FF` | down one line **and to column 0** — the console's own behaviour; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`) |
 | `CR` | to column 0 |
 | `SO` / `SI` | select the drawing set / the default set for subsequent text |
 | other C0, `DEL` | ignored, never drawn as a glyph |
@@ -45,7 +45,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
 | `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line — all three honour the scroll region; `RI` at the region top inserts a blank line |
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
-| `ESC ) * + ~` | designate G1–G3 | stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
+| `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
 | `ESC H` | HTS | claims the cursor's column as a tab stop |
 | `ESC N` / `ESC O` | SS2 / SS3 | the introducer is consumed and the next byte prints as ordinary text — nothing is eaten |
 | `ESC # 8` | DECALN | screen-alignment test: fills the viewport with `E` and clears the scroll region and origin mode with it |
@@ -59,7 +59,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
 | `CSI G`, `` CSI ` `` | CHA/HPA | absolute column |
 | `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; clamped inside the margins when margins exist |
-| `CSI d` | VPA | absolute row |
+| `CSI d` | VPA | absolute row, region-relative under DECOM exactly like CUP (MSFT `adaptDispatch.cpp:344-347`, ghostty `Terminal.zig:2555`) |
 | `CSI a` / `CSI e` | HPR/VPR | relative column / row |
 | `CSI s` / `CSI u` | save / restore | `u` restores only without a private byte — `CSI ?u` is somebody else's protocol and is refused, not misread as a cursor jump |
 | `CSI ?1048 h/l` | save / restore | the same slot as `ESC 7`/`ESC 8` |
@@ -71,7 +71,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed; form 2 also homes the cursor |
 | `CSI K` 0/1/2 | EL | erases the line; erasing to the end also clears that row's wrap claim |
 | `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside it; after a shift that happened the cursor sits at column 0 of its own row |
-| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row; a wide glyph's two halves move as one unit and a pair the shift split is healed |
+| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row; a wide glyph's two halves move as one unit and a pair the shift split is healed; the DECSCA protection shadow travels with the shifted cells, as it does for DECIC/DECDC |
 | `CSI X` | ECH | erases cells **on the cursor's row only** |
 | `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, and a wide glyph costs two cells |
 | `CSI S` / `CSI T` | SU/SD | scroll the region; with no region this is the whole-model scroll, carrying history with it |
@@ -111,7 +111,7 @@ Only the first parameter of an `h`/`l` list acts.
 
 | Sequence | Behaviour |
 |---|---|
-| `CSI Ps SP q` (DECSCUSR) | 1–6 are remembered. Where the console offers a real shape API, the bar shapes take it; elsewhere they fold to a block or an underline. A session that never asked touches neither. Measured under a pseudo-console (Windows Terminal): the console forwards cursor **visibility** but not the shape, so no style is visible there — while a raw `CSI Ps SP q` passes through and the terminal honours it |
+| `CSI Ps SP q` (DECSCUSR) | `0` restores the default block (MSFT `adaptDispatch.cpp:3257-3259`, ghostty `Terminal.zig:418-421`); 1–6 are remembered. Where the console offers a real shape API, the bar shapes take it; elsewhere they fold to a block or an underline. A session that never asked touches neither. Measured under a pseudo-console (Windows Terminal): the console forwards cursor **visibility** but not the shape, so no style is visible there — while a raw `CSI Ps SP q` passes through and the terminal honours it |
 | `CSI !p` (DECSTR) | soft reset: pen, region, cursor visibility, autowrap, synchronised output and all four character sets restored — while the screen, the cursor position, the margins and the alternate buffer are left alone. The cursor-shape claim and the tab table are also left alone |
 | guards | `CSI ? SP q`, `CSI ! SP q` and other misspellings are refused rather than mistaken for the real thing |
 

@@ -12,7 +12,7 @@
 #include "Paint.h"
 #include "Render.h"
 
-#define RENDER_BUILD "render-2026-10-05-70"
+#define RENDER_BUILD "render-2026-11-12-71"
 enum
 {
   RENDER_GIVEUP = -1,

@@ -678,12 +678,12 @@ static void gm_charset()
   eq_text(&g, 0, 1, "q", "  ditto for G3");
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033*0");
-  eq_u("`ESC * 0` before the alias", (unsigned)g.carried.charset[2], 1, "");
-  put(&g, "\033+3q");
-  eq_u("ESC + 3 aliases **G2**, so it overwrites what `*` put there", (unsigned)g.carried.charset[2], 0u,
-       "ISO 2022's `+` designates G2, not G3, and `3` is UK -- a leg asking only 'did + do something'"
-       " would pass either way");
-  eq_u("G3 is untouched by the alias", (unsigned)g.carried.charset[3], 0u, "");
+  eq_u("`ESC * 0` loads G2", (unsigned)g.carried.charset[2], 1, "");
+  put(&g, "\033+0q");
+  eq_u("ESC + 0 loads G3, not G2", (unsigned)g.carried.charset[3], 1,
+       "ISO 2022 / ECMA-35 `+` designates G3 (MSFT OutputStateMachineEngine.cpp:311-312,"
+       " ghostty stream.zig:2727); the old leg pinned G2 on a false premise");
+  eq_u("G2 is untouched by `+`", (unsigned)g.carried.charset[2], 1, "");
   eq_text(&g, 0, 1, "q", "and the byte after it is still plain, because GL never moved");
 
   rc_reset(&g, 20, 4, 0x07);
@@ -4877,6 +4877,72 @@ static int grid_equal(const RcGrid *a, const RcGrid *b, char *why, size_t n)
   return 1;
 }
 
+// Regressions for the 2026-11-12 re-audit (F1..F7). F3 is pinned by the corrected
+// heights[] table in plan_cursor_shape; F4 by the corrected gm_charset leg. Each
+// assertion here was red against the pre-fix source (cache/conemu-audit-1112).
+static void audit_1112_regressions()
+{
+  static RcGrid g;
+
+  // F1: VT / FF are line feeds (MSFT OutputStateMachineEngine.cpp:73-77,
+  // ghostty stream.zig:1390). They used to fall to control()'s default no-op.
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "A\vB");
+  eq_text(&g, 1, 1, "B", "F1: VT moves the next glyph down a row like LF");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "A\fB");
+  eq_text(&g, 1, 1, "B", "F1: FF moves the next glyph down a row like LF");
+
+  // F2: VPA is absolute, so under DECOM it is region-relative (MSFT
+  // adaptDispatch.cpp:344-347, ghostty Terminal.zig:2555-2563).
+  rc_reset(&g, 20, 10, 0x07);
+  put(&g, "\033[3;8r\033[?6h\033[4d");
+  eq_u("F2: VPA under DECOM lands at region top + 4 - 1", (unsigned)g.cy, 5u, "region 2..7, row 5");
+  rc_reset(&g, 20, 10, 0x07);
+  put(&g, "\033[3;8r\033[4d");
+  eq_u("F2: VPA without DECOM stays page-relative", (unsigned)g.cy, 3u, "gutter 0 + 4 - 1");
+
+  // F5: ICH moves the DECSCA shadow with the cells (cf. columns_shift), so a
+  // later DECSED still spares the shifted protected cell.
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[1\"qP\033[0\"q\033[1;1H\033[1@");
+  eq_u("F5: ICH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
+  eq_u("F5: ICH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+  put(&g, "\033[1;1H\033[?0J");
+  eq_u("F5: DECSED spares the shifted protected cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
+
+  // F6: DCH moves the shadow too.
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[1\"q\033[1;3HP\033[0\"q\033[1;1H\033[1P");
+  eq_u("F6: DCH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
+  eq_u("F6: DCH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+
+  // F7: a wide astral glyph obeys the same right margin as put_cell, wraps
+  // instead of writing past it, and leaves the cursor inside the margins.
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[?69h\033[1;6s\033[1;6H");
+  {
+    const uint16_t pair[2] = { 0xD83D, 0xDE00 }; // U+1F600, width 2
+    putu(&g, pair, 2);
+  }
+  eq_u("F7: wide astral at the right margin does not write past it", RC_CELLS(&g, 0)[6].ch, ' ', "");
+  eq_u("F7: the pair wrapped to the next row", RC_CELLS(&g, 1)[0].ch, 0xD83D, "");
+  {
+    char msg[256];
+    g_checks++;
+    if (rc_validate_grid(&g, msg, (int)sizeof msg)) { g_fails++; printf("FAIL  F7 grid invariant: %s\n", msg); }
+  }
+  // F7: the astral path also carries DECSCA protection on both halves now.
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[1\"q");
+  {
+    const uint16_t pair[2] = { 0xD83D, 0xDE00 };
+    putu(&g, pair, 2);
+  }
+  eq_u("F7: wide astral leading half carries protection", (unsigned)RC_PROT(&g, 0)[0], 1u, "");
+  eq_u("F7: wide astral trailing half carries protection", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+}
+
 static void check_resumable()
 {
   static RcGrid whole, split;
@@ -5827,7 +5893,10 @@ static void plan_cursor_shape(void)
     "nothing asked", "the default", "steady block(1)", "steady block(2)",
     "blinking block", "steady underline", "steady bar(5)", "blinking bar(6)"
   };
-  static const int heights[] = { 0, 15, 100, 100, 15, 15, 15, 15 };
+  static const int heights[] = { 0, 100, 100, 100, 15, 15, 15, 15 };
+  // heights[1] (DECSCUSR 0, "the default") is 100, not 15: default restores a block
+  // (MSFT adaptDispatch.cpp:3257-3259, ghostty Terminal.zig:418-421). It was 15 until
+  // the 2026-11-12 F3 fix; the old table pinned the underline-as-default bug.
   char seq[16];
   const int nstyles = (int)(sizeof styles / sizeof styles[0]);
   int was, back, k, st, bar;
@@ -6060,6 +6129,7 @@ int main(int argc, char **argv)
   plan_damage_range();
   plan_declines();
 
+  audit_1112_regressions();
   check_resumable();
   check_damage_bounds();
 
