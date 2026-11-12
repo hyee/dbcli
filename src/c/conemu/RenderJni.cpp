@@ -92,9 +92,7 @@ void release_all(RcHandle *h)
 {
   if (h->palSaved && h->con != INVALID_HANDLE_VALUE)
   {
-    CONSOLE_SCREEN_BUFFER_INFO keep;
-    if (GetConsoleScreenBufferInfo(h->con, &keep))
-      apply_palette(h, h->palOrig, 0xFFFF, &keep);
+    apply_palette(h, h->palOrig, 0xFFFF);
     h->palSaved = 0;
   }
   if (h->inArmed) sync_mouse(h, 0);

@@ -287,8 +287,7 @@ void flush_reports(RcHandle *h, const RcView *v, const RcPlan *p)
   }
 }
 
-int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask,
-                         const CONSOLE_SCREEN_BUFFER_INFO *keep)
+int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
 {
   CONSOLE_SCREEN_BUFFER_INFOEX ex;
   memset(&ex, 0, sizeof ex);
@@ -307,20 +306,25 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask,
     h->nApiErrors++;
     return 0;
   }
+  // Undo only conhost's write-back quirk (it eats a window row), restoring the
+  // geometry to what it was RIGHT BEFORE SetConsoleScreenBufferInfoEx -- the `ex`
+  // read above -- not to an earlier snapshot. A stale pre-flush reference here used
+  // to also undo a viewport slide (or a user scroll) that happened earlier in the
+  // same flush, desyncing the window from the model base (B1).
   CONSOLE_SCREEN_BUFFER_INFO now;
   if (GetConsoleScreenBufferInfo(h->con, &now)
-      && (now.srWindow.Left != keep->srWindow.Left || now.srWindow.Top != keep->srWindow.Top
-          || now.srWindow.Right != keep->srWindow.Right || now.srWindow.Bottom != keep->srWindow.Bottom
-          || now.dwSize.X != keep->dwSize.X || now.dwSize.Y != keep->dwSize.Y))
+      && (now.srWindow.Left != ex.srWindow.Left || now.srWindow.Top != ex.srWindow.Top
+          || now.srWindow.Right != ex.srWindow.Right || now.srWindow.Bottom != ex.srWindow.Bottom
+          || now.dwSize.X != ex.dwSize.X || now.dwSize.Y != ex.dwSize.Y))
   {
     COORD want;
-    want.X = keep->dwSize.X;
-    want.Y = keep->dwSize.Y;
+    want.X = ex.dwSize.X;
+    want.Y = ex.dwSize.Y;
     if (want.X != now.dwSize.X || want.Y != now.dwSize.Y) SetConsoleScreenBufferSize(h->con, want);
-    SetConsoleWindowInfo(h->con, TRUE, &keep->srWindow);
+    SetConsoleWindowInfo(h->con, TRUE, &ex.srWindow);
     CONSOLE_SCREEN_BUFFER_INFO again;
     if (!GetConsoleScreenBufferInfo(h->con, &again)
-        || again.srWindow.Bottom != keep->srWindow.Bottom || again.dwSize.Y != keep->dwSize.Y)
+        || again.srWindow.Bottom != ex.srWindow.Bottom || again.dwSize.Y != ex.dwSize.Y)
     {
       snprintf(h->lastError, sizeof h->lastError, "palette-geometry=%lu", (unsigned long)GetLastError());
       h->nApiErrors++;
@@ -614,7 +618,7 @@ int paint_flush(RcHandle *h)
   }
   if (h->g && h->g->carried.palTouched)
   {
-    if (apply_palette(h, h->g->carried.pal16, h->g->carried.palTouched, &csbi)) h->g->carried.palTouched = 0;
+    if (apply_palette(h, h->g->carried.pal16, h->g->carried.palTouched)) h->g->carried.palTouched = 0;
   }
   if (p.cursorMoved)
   {

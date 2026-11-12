@@ -12,7 +12,7 @@
 #include "Paint.h"
 #include "Render.h"
 
-#define RENDER_BUILD "render-2026-11-12-71"
+#define RENDER_BUILD "render-2026-11-12-72"
 enum
 {
   RENDER_GIVEUP = -1,
@@ -131,8 +131,7 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
                const struct RcReportItem *it, wchar_t *out, int cap);
 int write_input_units(RcHandle *h, const wchar_t *txt, int n);
 void flush_reports(RcHandle *h, const RcView *v, const RcPlan *p);
-int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask,
-                  const CONSOLE_SCREEN_BUFFER_INFO *keep);
+int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask);
 int sync_mouse(RcHandle *h, int on);
 int claim_output(RcHandle *h, int on);
 int paint_flush(RcHandle *h);
