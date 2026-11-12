@@ -2703,15 +2703,16 @@ static void geo_alt()
   put(&g, "\r\n");
   eq_u("on the main screen a scroll is queued", (unsigned)g.pendingScrolls, 1, "the slide is free");
   put(&g, "\033[?1049h");
-  eq_u("entering the alt drops the queue", (unsigned)g.pendingScrolls, 0,
-       "the window does not move for a screen that is about to be blanked");
+  eq_u("entering the alt keeps the main-screen queue", (unsigned)g.pendingScrolls, 1,
+       "C1: the next flush pays it before painting the blanked alt, so the host scrollback keeps the lines");
   put(&g, "\033[1;1Ha\r\nb\r\nc\r\nd\r\n");
-  eq_u("an alt scroll is not queued", (unsigned)g.pendingScrolls, 0, "there is no scrollback to slide into");
+  eq_u("an alt scroll adds nothing to the queue", (unsigned)g.pendingScrolls, 1,
+       "alt has no scrollback of its own; the 1 is the preserved main-screen debt");
   eq_text(&g, 0, 1, "b", "the row that left the alt's top is gone (xterm and MSFT alike)");
   eq_text(&g, 2, 1, "d", "and the rest moved up");
   eq_text(&g, 3, 1, " ", "the row scrolled in at the bottom is blank in the current attribute");
   put(&g, "\033[?1049l");
-  eq_u("leaving drops the queue the same way", (unsigned)g.pendingScrolls, 0, "");
+  eq_u("leaving keeps the queue too", (unsigned)g.pendingScrolls, 1, "C1: the debt survives the alt round-trip");
   eq_text(&g, 0, 1, "2", "the alt's rows went with it; the main screen's are back where they were");
   eq_text(&g, 2, 1, "4", "");
   eq_text(&g, 3, 1, " ", "its own scrolled-in row, from before the switch");
@@ -3376,8 +3377,8 @@ static void geo_takeover()
   put(&g, "\033[1;1HA1\r\nA2\r\nA3\r\nA4\r\nA5\n");
   eq_text(&g, 12, 1, "main", "P1-2: the main screen's gutter rows are the snapshot to restore, not history to rotate");
   eq_text(&g, 13, 1, "second", "");
-  eq_u("P1-2: an alt page feed charges no scroll", (unsigned)g.pendingScrolls, 0,
-       "entering the alt zeroes the debt (no scrollback to pay into) and a region feed inside it adds nothing");
+  eq_u("P1-2: an alt page feed charges no scroll", (unsigned)g.pendingScrolls, 2,
+       "C1: the 2 is the preserved main-screen debt; the alt region feed adds nothing to it");
   eq_text(&g, 14, 1, "A2", "the alt's own region rotated internally");
   eq_text(&g, 17, 1, "A5", "");
   eq_text(&g, 18, 1, "  ", "the rotation's incoming blank");
@@ -4941,6 +4942,37 @@ static void audit_1112_regressions()
   }
   eq_u("F7: wide astral leading half carries protection", (unsigned)RC_PROT(&g, 0)[0], 1u, "");
   eq_u("F7: wide astral trailing half carries protection", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+
+  // C2: LNM (mode 20) is modelled now. Default stays set (console parity: LF returns
+  // the column); resetting it gives the VT down-only behaviour, setting it restores.
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "AB\nC");
+  eq_u("C2: default LNM set, LF returns to column 0", RC_CELLS(&g, 1)[0].ch, 'C', "console parity");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[20l");
+  put(&g, "AB\nC");
+  eq_u("C2: LNM reset, LF keeps the column (down-only)", RC_CELLS(&g, 1)[2].ch, 'C',
+       "ghostty Terminal.zig:1846 / MSFT LineFeed(DependsOnMode)");
+  put(&g, "\033[20h");
+  put(&g, "\033[2;1HXY\nZ");
+  eq_u("C2: LNM set again, LF returns to column 0", RC_CELLS(&g, 2)[0].ch, 'Z', "");
+
+  // C3: a cursor-colour (resource 12) query must be refused, not answered with the bg.
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033]10;?;?;?\007");
+  eq_u("C3: fg and bg answered, cursor-colour query refused", (unsigned)rc_report_pending(&g), 2u,
+       "no cursor-colour surface; I26 -- do not answer with the background");
+
+  // C4: RIS restores the default palette (it used to leave the changed colours).
+  rc_reset(&g, 20, 6, 0x07);
+  {
+    const uint32_t orig1 = g.carried.pal16[1];
+    put(&g, "\033]4;1;rgb:ff/00/00\007");
+    put(&g, "\033c");
+    eq_u("C4: RIS restores the palette entry", g.carried.pal16[1], orig1,
+         "ghostty Terminal.zig:172 .palette=.default on reset");
+    eq_u("C4: RIS marks the palette for re-apply", (unsigned)g.carried.palTouched, 0xFFFFu, "");
+  }
 }
 
 static void check_resumable()

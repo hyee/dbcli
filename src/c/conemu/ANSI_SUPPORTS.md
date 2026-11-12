@@ -32,7 +32,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `BEL` | takes no cell, rings nothing |
 | `BS` | moves left, never erases; steps off the trailing half of a wide glyph |
 | `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping |
-| `LF` / `VT` / `FF` | down one line **and to column 0** — the console's own behaviour; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`) |
+| `LF` / `VT` / `FF` | down one line, **and to column 0 when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`). Resetting mode 20 gives the VT down-only behaviour |
 | `CR` | to column 0 |
 | `SO` / `SI` | select the drawing set / the default set for subsequent text |
 | other C0, `DEL` | ignored, never drawn as a glyph |
@@ -42,7 +42,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | Sequence | Name | Behaviour |
 |---|---|---|
 | `ESC 7` / `ESC 8` | save / restore cursor | position only — attributes are not saved; the origin mode travels with it |
-| `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
+| `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen and the palette to the defaults, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
 | `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line — all three honour the scroll region; `RI` at the region top inserts a blank line |
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
 | `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
@@ -93,10 +93,11 @@ Only the first parameter of an `h`/`l` list acts.
 | Mode | Behaviour |
 |---|---|
 | `?25` | cursor visibility |
-| `?47`, `?1047`, `?1049` | the alternate screen — one behaviour for all three spellings. Entering snapshots the main viewport and clears; leaving restores; the alternate screen has no scrollback |
+| `?47`, `?1047`, `?1049` | the alternate screen — one behaviour for all three spellings. Entering snapshots the main viewport and clears; leaving restores; the alternate screen has no scrollback of its own, but the main screen's pending scroll debt is kept and paid, so the lines that scrolled out stay in the host's scrollback |
 | `?1048` | save / restore the cursor |
 | `?7` | autowrap. Off, the last cell is overwritten in place, no row below is started, and a glyph that cannot fit is dropped whole rather than split |
 | `?4` and `4` | insert mode (IRM): an ordinary written glyph opens room for itself |
+| `20` | linefeed/newline mode (LNM): set (the default, console parity) LF/VT/FF also return the column; reset they only move down. RIS restores the set default; DECSTR leaves it |
 | `?1` | application cursor keys: stored and answerable; the key bytes themselves belong to the input side |
 | `?6`, `?69` | origin mode and the margin gate — see §2.4 |
 | `?2004` | bracketed paste: stored and reported; the paste markers themselves are injected by the host program |

@@ -220,6 +220,7 @@ typedef struct RcCarried
   int      taskbarState, taskbarProgress, taskbarSeen;
   uint8_t  wrapMode, unpushed, insertMode, bracketedPaste, cursorKeys, inbandResize;
   uint8_t  originMode, declrmm, saveOrigin;
+  uint8_t  lnm;
   uint8_t  marginSet;
   int      leftMargin, rightMargin;
   uint8_t  regSet;

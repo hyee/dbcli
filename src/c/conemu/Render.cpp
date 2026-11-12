@@ -619,7 +619,10 @@ static void line_down(RcGrid *g)
 
 static void newline(RcGrid *g)
 {
-  g->cx = col_left(g);
+  // LF / VT / FF return the column only when LNM (mode 20) is set; otherwise they
+  // just move down -- the VT standard (ghostty Terminal.zig:1846 `if modes.get(.linefeed)
+  // carriageReturn`; MSFT LineFeed(DependsOnMode)). C2.
+  if (g->carried.lnm) g->cx = col_left(g);
   line_down(g);
 }
 
@@ -1059,7 +1062,10 @@ static int alt_screen(RcGrid *g, int on)
     g->nAltSwitch++;
     g->carried.saveX = g->cx;
     g->carried.saveY = g->cy;
-    g->pendingScrolls = 0;
+    // C1: do NOT drop the pending main-screen scroll debt here. The next flush pays
+    // it (slide / buffer scroll) before it paints the blanked alt viewport, while the
+    // host still shows the main screen -- so the lines that scrolled out reach the
+    // host's scrollback. Clearing it used to lose them.
     blank_viewport(g);
     return 1;
   }
@@ -1071,7 +1077,7 @@ static int alt_screen(RcGrid *g, int on)
     RC_ST(g, hist + r) = g->snapState[r];
   }
   g->alt = 0;
-  g->pendingScrolls = 0;
+  // C1: likewise keep any debt; alt itself never queues scroll, so this is normally 0.
   clxy(g, g->carried.saveY, g->carried.saveX);
   rc_mark_all_dirty(g);
   return 1;
@@ -1081,6 +1087,12 @@ static void mode_reset_walk(RcGrid *g, int ris);
 
 static void full_reset(RcGrid *g)
 {
+  // RIS restores the default palette too (ghostty Terminal.zig:172 .palette=.default
+  // on reset; xterm RIS resets colors). palTouched=0xFFFF so the executor re-applies
+  // the reset 16 to the console, exactly as OSC 104's full reset does. C4.
+  for (int i = 0; i < 256; i++) g->carried.palette[i] = RgbMap[i];
+  for (int i = 0; i < 16; i++) g->carried.pal16[i] = (uint32_t)Far3Color::GetStdPalette()[i];
+  g->carried.palTouched = 0xFFFF;
   sgr_reset(g, 0);
   g->carried.charset[0] = g->carried.charset[1] = g->carried.charset[2] = g->carried.charset[3] = 0;
   g->carried.gshift = 0;
@@ -1163,6 +1175,7 @@ enum
   RC_MOD_NONE = 0,
   RC_MOD_CURSORKEYS, RC_MOD_INSERT, RC_MOD_WRAP, RC_MOD_VISIBLE, RC_MOD_ORIGIN,
   RC_MOD_DECLRMM, RC_MOD_BP, RC_MOD_INBAND, RC_MOD_SYNC,
+  RC_MOD_LNM,
   RC_MOD_MOUSE,
   RC_MOD_MFORMAT,
   RC_MOD_ALT,
@@ -1194,6 +1207,10 @@ static constexpr RcModeSpec rc_modes[] =
   {     6, RC_MOD_ORIGIN,     RC_MSP_PRIV, 0, 1, 0, 1, 1 },
   {     7, RC_MOD_WRAP,       RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {     9, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
+  // LNM (mode 20): LF/VT/FF also return the column only when set. ANSI mode. RIS
+  // restores the console-parity default (set); DECSTR leaves it (MSFT SoftReset does
+  // not touch LineFeed). C2.
+  {    20, RC_MOD_LNM,        RC_MSP_BOTH, 0, 1, 1, 0, 1 },
   {    25, RC_MOD_VISIBLE,    RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {    47, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
   {    69, RC_MOD_DECLRMM,    RC_MSP_PRIV, 0, 1, 0, 1, 1 },
@@ -1245,6 +1262,7 @@ static int mode_get(const RcGrid *g, const RcModeSpec *m)
     case RC_MOD_BP:         return g->carried.bracketedPaste;
     case RC_MOD_INBAND:     return g->carried.inbandResize;
     case RC_MOD_SYNC:       return g->sync;
+    case RC_MOD_LNM:        return g->carried.lnm;
     case RC_MOD_MOUSE: case RC_MOD_MFORMAT:
                             return (g->carried.mouseModes & mouseBit(m->num)) != 0;
     case RC_MOD_ALT:        return g->alt;
@@ -1263,6 +1281,7 @@ static void mode_set(RcGrid *g, const RcModeSpec *m, int on)
     case RC_MOD_DECLRMM:    g->carried.declrmm = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_BP:         g->carried.bracketedPaste = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_INBAND:     g->carried.inbandResize = (uint8_t)(on ? 1 : 0); return;
+    case RC_MOD_LNM:        g->carried.lnm = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_ORIGIN:
     {
       g->carried.originMode = (uint8_t)(on ? 1 : 0);
@@ -1316,6 +1335,7 @@ static void mode_restore(RcGrid *g, const RcModeSpec *m)
     case RC_MOD_BP:         g->carried.bracketedPaste = (uint8_t)m->risVal; return;
     case RC_MOD_INBAND:     g->carried.inbandResize = (uint8_t)m->risVal; return;
     case RC_MOD_SYNC:       g->sync = (uint8_t)m->risVal; return;
+    case RC_MOD_LNM:        g->carried.lnm = (uint8_t)m->risVal; return;
     case RC_MOD_MOUSE:
       g->carried.mouseModes = (uint16_t)(g->carried.mouseModes & ~mouseBit(m->num));
       return;
@@ -2317,6 +2337,9 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
       if (resource > 12) { unsupported(g, RC_UN_OSC_OTHER); break; }
       if (len == 1 && g->osc[first] == '?')
       {
+        // Resource 12 is cursor colour: there is no surface for it and the set arm
+        // below refuses it, so the query must not answer with the background (C3, I26).
+        if (resource == 12) { unsupported(g, RC_UN_OSC_OTHER); continue; }
         const uint32_t q = g->carried.pal16[(resource == 10) ? (g->carried.defAttr & 0xF) : ((g->carried.defAttr >> 4) & 0xF)];
         arm_report(g, RC_REP_OSC, resource, q, 0);
         continue;
@@ -3120,6 +3143,12 @@ int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAt
   g->carried.cursorVisible = 1;
   g->carried.wrapMode = 1;
   g->carried.insertMode = 0;
+  // C2: LNM is now modelled (mode 20). The default stays SET -- LF returns the
+  // column, the Windows-console behaviour this renderer serves -- but an app can
+  // now reset it (CSI 20 l) for the VT down-only semantics. The VT-terminal default
+  // is reset (ghostty modes.zig linefeed has no .default); keeping it set here is a
+  // deliberate console-parity choice, not an oversight.
+  g->carried.lnm = 1;
   g->carried.originMode = 0;
   g->carried.declrmm = 0;
   g->carried.bracketedPaste = 0;
