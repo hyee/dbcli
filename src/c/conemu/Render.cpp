@@ -1045,8 +1045,11 @@ static int alt_screen(RcGrid *g, int on)
       if (!g->snap)
       {
         g->snap = (RcCell *)malloc((size_t)nrows * g->cols * sizeof(RcCell));
-        if (!g->snap)
+        g->snapProt = (uint8_t *)malloc((size_t)nrows * g->cols * sizeof(uint8_t));
+        if (!g->snap || !g->snapProt)
         {
+          free(g->snap); g->snap = NULL;
+          free(g->snapProt); g->snapProt = NULL;
           g->nAltFail++;
           g->nUnsupported[RC_UN_ALTBUF]++;
           return 0;
@@ -1055,6 +1058,9 @@ static int alt_screen(RcGrid *g, int on)
       for (int r = 0; r < nrows; r++)
       {
         memcpy(&g->snap[(size_t)r * g->cols], &RC_CELLS(g, hist + r)[0], (size_t)g->cols * sizeof(RcCell));
+        // The DECSCA shadow is part of the main screen's state: snapshot it too, or
+        // blank_viewport below clears it and the exit restore leaves it lost.
+        memcpy(&g->snapProt[(size_t)r * g->cols], &RC_PROT(g, hist + r)[0], (size_t)g->cols * sizeof(uint8_t));
         g->snapState[r] = RC_ST(g, hist + r);
       }
       g->alt = 1;
@@ -1074,6 +1080,7 @@ static int alt_screen(RcGrid *g, int on)
   for (int r = 0; r < nrows; r++)
   {
     memcpy(&RC_CELLS(g, hist + r)[0], &g->snap[(size_t)r * g->cols], (size_t)g->cols * sizeof(RcCell));
+    memcpy(&RC_PROT(g, hist + r)[0], &g->snapProt[(size_t)r * g->cols], (size_t)g->cols * sizeof(uint8_t));
     RC_ST(g, hist + r) = g->snapState[r];
   }
   g->alt = 0;
@@ -3131,6 +3138,8 @@ int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAt
   if (!g || cols <= 0 || winRows <= 0 || histRows < 0) return 0;
   free(g->snap);
   g->snap = NULL;
+  free(g->snapProt);
+  g->snapProt = NULL;
   if (cols > RC_MAX_COLS || winRows + histRows > RC_MAX_ROWS) return 0;
   memset(g, 0, sizeof(*g));
   g->cols = cols;

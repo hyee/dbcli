@@ -263,6 +263,7 @@ typedef struct RcGrid
   uint8_t modelSuspect;
   uint8_t alt;
   RcCell *snap;
+  uint8_t *snapProt;
   RcRowState snapState[RC_MAX_ROWS];
 
   uint8_t streamScrolls;

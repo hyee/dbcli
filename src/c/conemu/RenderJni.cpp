@@ -84,6 +84,7 @@ void drop_model(RcHandle *h)
   fold_counters(h);
   if (!h->g) return;
   free(h->g->snap);
+  free(h->g->snapProt);
   free(h->g);
   h->g = NULL;
 }

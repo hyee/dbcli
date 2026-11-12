@@ -4973,6 +4973,20 @@ static void audit_1112_regressions()
          "ghostty Terminal.zig:172 .palette=.default on reset");
     eq_u("C4: RIS marks the palette for re-apply", (unsigned)g.carried.palTouched, 0xFFFFu, "");
   }
+
+  // The alt snapshot must carry the DECSCA shadow too: it used to snapshot only the
+  // cells, so blank_viewport cleared cellProt and the exit restore left it lost.
+  rc_reset_hist(&g, 20, 4, 4, 0x07);
+  put(&g, "\033[1\"qP\033[0\"qQ");
+  eq_u("prot: P protected on the main screen", (unsigned)RC_PROT(&g, 4)[0], 1u, "");
+  put(&g, "\033[?1049h");
+  put(&g, "alt");
+  put(&g, "\033[?1049l");
+  eq_u("prot: alt round-trip keeps P protected", (unsigned)RC_PROT(&g, 4)[0], 1u,
+       "cellProt is snapshotted and restored with the cells");
+  eq_u("prot: Q still unprotected after the round-trip", (unsigned)RC_PROT(&g, 4)[1], 0u, "");
+  put(&g, "\033[1;1H\033[?0J");
+  eq_u("prot: DECSED spares the restored protected P", RC_CELLS(&g, 4)[0].ch, 'P', "");
 }
 
 static void check_resumable()

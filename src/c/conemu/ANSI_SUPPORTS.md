@@ -93,7 +93,7 @@ Only the first parameter of an `h`/`l` list acts.
 | Mode | Behaviour |
 |---|---|
 | `?25` | cursor visibility |
-| `?47`, `?1047`, `?1049` | the alternate screen — one behaviour for all three spellings. Entering snapshots the main viewport and clears; leaving restores; the alternate screen has no scrollback of its own, but the main screen's pending scroll debt is kept and paid, so the lines that scrolled out stay in the host's scrollback |
+| `?47`, `?1047`, `?1049` | the alternate screen — one behaviour for all three spellings. Entering snapshots the main viewport (cells, row state and DECSCA protection) and clears; leaving restores all of it; the alternate screen has no scrollback of its own, but the main screen's pending scroll debt is kept and paid, so the lines that scrolled out stay in the host's scrollback |
 | `?1048` | save / restore the cursor |
 | `?7` | autowrap. Off, the last cell is overwritten in place, no row below is started, and a glyph that cannot fit is dropped whole rather than split |
 | `?4` and `4` | insert mode (IRM): an ordinary written glyph opens room for itself |
