@@ -232,23 +232,35 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
 int write_input_units(RcHandle *h, const wchar_t *txt, int n)
 {
   INPUT_RECORD rec[160];
-  int nrec = 0;
   const int room = (int)(sizeof rec / sizeof rec[0]);
-  for (int i = 0; i < n && nrec + 2 <= room; i++)
+  const int batch = room / 2;  // each unit costs a key-down + key-up record
+  int done = 0;
+  // Inject every unit, in batches. A long reply (a title report can exceed 80 chars)
+  // used to be silently cut off at the first batch. B4.
+  while (done < n)
   {
-    rec[nrec].EventType = KEY_EVENT;
-    rec[nrec].Event.KeyEvent.bKeyDown = TRUE;
-    rec[nrec].Event.KeyEvent.wRepeatCount = 1;
-    rec[nrec].Event.KeyEvent.wVirtualKeyCode = 0;
-    rec[nrec].Event.KeyEvent.wVirtualScanCode = 0;
-    rec[nrec].Event.KeyEvent.uChar.UnicodeChar = txt[i];
-    rec[nrec].Event.KeyEvent.dwControlKeyState = 0;
-    rec[nrec + 1] = rec[nrec];
-    rec[nrec + 1].Event.KeyEvent.bKeyDown = FALSE;
-    nrec += 2;
+    int cnt = n - done;
+    if (cnt > batch) cnt = batch;
+    int nrec = 0;
+    for (int i = 0; i < cnt; i++)
+    {
+      rec[nrec].EventType = KEY_EVENT;
+      rec[nrec].Event.KeyEvent.bKeyDown = TRUE;
+      rec[nrec].Event.KeyEvent.wRepeatCount = 1;
+      rec[nrec].Event.KeyEvent.wVirtualKeyCode = 0;
+      rec[nrec].Event.KeyEvent.wVirtualScanCode = 0;
+      rec[nrec].Event.KeyEvent.uChar.UnicodeChar = txt[done + i];
+      rec[nrec].Event.KeyEvent.dwControlKeyState = 0;
+      rec[nrec + 1] = rec[nrec];
+      rec[nrec + 1].Event.KeyEvent.bKeyDown = FALSE;
+      nrec += 2;
+    }
+    DWORD written = 0;
+    if (!WriteConsoleInputW(h->in, rec, (DWORD)nrec, &written) || written != (DWORD)nrec)
+      return 0;
+    done += cnt;
   }
-  DWORD written = 0;
-  return WriteConsoleInputW(h->in, rec, (DWORD)nrec, &written) && written == (DWORD)nrec;
+  return 1;
 }
 
 void flush_reports(RcHandle *h, const RcView *v, const RcPlan *p)

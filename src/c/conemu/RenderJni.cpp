@@ -45,12 +45,20 @@ static RcHandle *handle(jlong p)
 
 static const char *copyChars(JNIEnv *env, jcharArray text, jint off, jint len, uint16_t **out)
 {
+  *out = NULL;
   if (!text || len <= 0) return "empty";
   if (off < 0 || len > (jint)(env->GetArrayLength(text) - off)) return "bounds";
+  // Copy out and release the critical pointer right away. The callers next run
+  // rc_feed / sync_mouse, which may block (console I/O, realloc); blocking inside a
+  // GetPrimitiveArrayCritical region is forbidden -- it pins the array and can stall
+  // the GC. The returned buffer is a private copy the caller must free. B2.
   jchar *p = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
   if (!p) return "critical";
-  *out = (uint16_t *)p;
-  (void)off;
+  uint16_t *buf = (uint16_t *)malloc((size_t)len * sizeof(uint16_t));
+  if (buf) memcpy(buf, p + off, (size_t)len * sizeof(uint16_t));
+  env->ReleasePrimitiveArrayCritical(text, p, 0);
+  if (!buf) return "oom";
+  *out = buf;
   return NULL;
 }
 
@@ -169,9 +177,9 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
     snprintf(msg, sizeof msg, "native renderer refused the chunk (%s)", bad);
     return give_up(h, msg);
   }
-  rc_feed(h->g, units + off, len);
+  rc_feed(h->g, units, len);
   sync_mouse(h, h->g->carried.mouseModes != 0);
-  env->ReleasePrimitiveArrayCritical(text, (jchar *)units, 0);
+  free(units);
   rc_sgr_clear(h->g);
   sync_region_host(h);
 
@@ -198,11 +206,11 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
       uint16_t *again = NULL;
       if (!copyChars(env, text, off, len, &again))
       {
-        rc_feed(h->g, again + off, len);
+        rc_feed(h->g, again, len);
         sync_mouse(h, h->g->carried.mouseModes != 0);
         rc_sgr_clear(h->g);
         sync_region_host(h);
-        env->ReleasePrimitiveArrayCritical(text, (jchar *)again, 0);
+        free(again);
         if (paint_and_check(h) >= 0)
         {
           h->declines = 0;
@@ -307,6 +315,9 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
   {
     g_openStatus = hist_status;
+    // claim_output(1) above already cleared VTP; give it back before abandoning the
+    // slot, or the console is left with VT processing off for whoever writes next. B3.
+    claim_output(slot, 0);
     slot->taken = 0;
     slot->con = INVALID_HANDLE_VALUE;
     slot->ownsCon = 0;
@@ -352,9 +363,9 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env,
     snprintf(h->lastError, sizeof h->lastError, "feed: %s", bad);
     return 0;
   }
-  rc_feed(h->g, units + off, len);
+  rc_feed(h->g, units, len);
   sync_mouse(h, h->g->carried.mouseModes != 0);
-  env->ReleasePrimitiveArrayCritical(text, (jchar *)units, 0);
+  free(units);
   return 1;
 }
 
