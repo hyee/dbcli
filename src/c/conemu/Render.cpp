@@ -225,8 +225,8 @@ int rc_validate_grid(const RcGrid *g, char *msg, int len)
   {
     if (g->carried.leftMargin < 0 || g->carried.rightMargin >= g->cols || g->carried.leftMargin >= g->carried.rightMargin)
       RC_BAD("margins %d..%d are not an ordered span inside 0..%d", g->carried.leftMargin, g->carried.rightMargin, g->cols - 1);
-    if (g->cx < g->carried.leftMargin || g->cx > g->carried.rightMargin)
-      RC_BAD("cursor column %d is outside the margins %d..%d", g->cx, g->carried.leftMargin, g->carried.rightMargin);
+    // HPR and CHA (origin off) address the page, not the DECSLRM band (I33).
+    // CUF/CUP still clamp; the cursor sitting outside the band is not a broken grid.
   }
   if (g->cy < g->rows - g->winRows || g->cy >= g->rows)
     RC_BAD("cursor row %d outside the viewport %d..%d", g->cy, g->rows - g->winRows, g->rows - 1);
@@ -340,6 +340,7 @@ static void fill_row(RcGrid *g, int row, int from, uint16_t attr)
 }
 
 static void region(const RcGrid *g, int *top, int *bot);
+static void col_span(const RcGrid *g, int *left, int *right);
 static int  rect_of(const RcGrid *g, int t, int l, int b, int r, int *rt, int *rl, int *rb, int *rr);
 static void rect_fill(RcGrid *g, int rt, int rl, int rb, int rr, uint16_t ch, int prot);
 static void rect_selective_erase(RcGrid *g, int rt, int rl, int rb, int rr);
@@ -468,17 +469,25 @@ static void columns_shift(RcGrid *g, int n, int insert)
 static void insert_cells(RcGrid *g, int row, int col, int n)
 {
   if (row < 0 || row >= g->rows || col < 0 || col >= g->cols || n <= 0) return;
-  if (n > g->cols - col) n = g->cols - col;
+  // ICH/IRM shift only inside the right margin, the way columns_shift does for
+  // DECIC (MSFT adaptDispatch.cpp:660-666; wezterm ICH "past the right margin
+  // are lost"). Outside the vertical region the page width is the band.
+  int top, bot, x0, x1;
+  region(g, &top, &bot);
+  if (row >= top && row <= bot) col_span(g, &x0, &x1);
+  else { x0 = 0; x1 = g->cols - 1; }
+  if (col < x0 || col > x1) return;
+  if (n > x1 - col + 1) n = x1 - col + 1;
   // The DECSCA shadow travels with the cells, exactly as columns_shift does for
   // DECIC/DECDC; fill_span below clears the protection of the n blanked cells.
-  for (int c = g->cols - 1; c >= col + n; c--)
+  for (int c = x1; c >= col + n; c--)
   {
     RC_CELLS(g, row)[c] = RC_CELLS(g, row)[c - n];
     RC_PROT(g, row)[c] = RC_PROT(g, row)[c - n];
   }
   fill_span(g, row, col, col + n - 1, g->attr);
-  heal_pairs(g, row, 0, g->cols - 1);
-  mark_dirty(g, row, col, g->cols - 1);
+  heal_pairs(g, row, col - 1, x1 + 1);
+  mark_dirty(g, row, col, x1);
 }
 
 static void row_reset_state(RcGrid *g, int row)
@@ -998,6 +1007,19 @@ static void clxy(RcGrid *g, int row, int col)
   g->cx = col;
 }
 
+// HPR/VPR (I33) and CHA/HPA with origin off: the page, not the scroll band.
+// CUF/CUB/CUP keep clxy, which honours DECSTBM/DECSLRM.
+static void clxy_view(RcGrid *g, int row, int col)
+{
+  const int top = gutter(g), bot = g->rows - 1, right = g->cols - 1;
+  if (row < top) row = top;
+  if (row > bot) row = bot;
+  if (col < 0) col = 0;
+  if (col > right) col = right;
+  g->cy = row;
+  g->cx = col;
+}
+
 static void set_margins(RcGrid *g, int left, int right)
 {
   if (left <= 0) left = 1;
@@ -1390,9 +1412,9 @@ case 'B': move_row(g, arg(g, 0, 1)); break;
 
 case 'C': clxy(g, g->cy, g->cx + arg(g, 0, 1)); break;
 
-case 'a': clxy(g, g->cy, g->cx + arg(g, 0, 1)); break;
+case 'a': clxy_view(g, g->cy, g->cx + arg(g, 0, 1)); break;
 
-case 'e': clxy(g, g->cy + arg(g, 0, 1), g->cx); break;
+case 'e': clxy_view(g, g->cy + arg(g, 0, 1), g->cx); break;
 
 case 'D': clxy(g, g->cy, step_back_col(g, arg(g, 0, 1))); break;
 
@@ -1400,7 +1422,17 @@ case 'E': move_row(g, arg(g, 0, 1)); g->cx = col_left(g); break;
 
 case 'F': move_row(g, -arg(g, 0, 1)); g->cx = col_left(g); break;
 
-case 'G': clxy(g, g->cy, arg(g, 0, 1) - 1); break;
+case 'G': case '`':
+    {
+      // CHA/HPA: under DECOM, origin-relative like CUP/VPA (MSFT
+      // adaptDispatch.cpp:351-355; ghostty setCursorPos). With origin off they
+      // address the page, not the DECSLRM band -- clxy would pin them to it.
+      int r0, c0;
+      origin_base(g, &r0, &c0);
+      if (g->carried.originMode) clxy(g, g->cy, c0 + arg(g, 0, 1) - 1);
+      else clxy_view(g, g->cy, arg(g, 0, 1) - 1);
+      break;
+    }
 
 case 'H': case 'f':
     {
@@ -1454,7 +1486,14 @@ case 'J':
         break;
       }
       if (mode == 0) { fill_row(g, g->cy, g->cx, g->attr); for (int r = g->cy + 1; r < g->rows; r++) fill_row(g, r, 0, g->attr); }
-      else if (mode == 1) { for (int r = top; r < g->cy; r++) fill_row(g, r, 0, g->attr); fill_row(g, g->cy, 0, g->attr); }
+      else if (mode == 1)
+      {
+        // ED 1 includes the cursor cell and nothing to its right -- the same
+        // span DECSED 1 already uses, and the three oracles (MSFT FromBeginning
+        // {0,row,col+1,row+1}; ghostty eraseLine(.left); wezterm EL-to-start).
+        for (int r = top; r < g->cy; r++) fill_row(g, r, 0, g->attr);
+        fill_span(g, g->cy, 0, g->cx, g->attr);
+      }
       else
       {
         for (int r = top; r < g->rows; r++) fill_row(g, r, 0, g->attr);
@@ -1514,16 +1553,25 @@ case '@': case 'P':
         if (final == '@') insert_cells(g, g->cy, g->cx, n);
         else
         {
-          // DCH moves the DECSCA shadow with the cells (cf. columns_shift);
-          // fill_span clears the protection of the n cells blanked at the tail.
-          for (int c = g->cx; c + n < g->cols; c++)
+          // DCH is ICH's inverse: same band (right margin, or the page if the
+          // row is outside DECSTBM), same DECSCA shadow (F6).
+          int top, bot, x0, x1;
+          region(g, &top, &bot);
+          if (g->cy >= top && g->cy <= bot) col_span(g, &x0, &x1);
+          else { x0 = 0; x1 = g->cols - 1; }
+          if (g->cx >= x0 && g->cx <= x1)
           {
-            RC_CELLS(g, g->cy)[c] = RC_CELLS(g, g->cy)[c + n];
-            RC_PROT(g, g->cy)[c] = RC_PROT(g, g->cy)[c + n];
+            int k = n;
+            if (k > x1 - g->cx + 1) k = x1 - g->cx + 1;
+            for (int c = g->cx; c + k <= x1; c++)
+            {
+              RC_CELLS(g, g->cy)[c] = RC_CELLS(g, g->cy)[c + k];
+              RC_PROT(g, g->cy)[c] = RC_PROT(g, g->cy)[c + k];
+            }
+            fill_span(g, g->cy, x1 - k + 1, x1, g->attr);
+            heal_pairs(g, g->cy, g->cx - 1, x1 + 1);
+            mark_dirty(g, g->cy, g->cx, x1);
           }
-          fill_span(g, g->cy, g->cols - n, g->cols - 1, g->attr);
-          heal_pairs(g, g->cy, 0, g->cols - 1);
-          mark_dirty(g, g->cy, g->cx, g->cols - 1);
         }
       }
       break;
@@ -1832,7 +1880,7 @@ static void csi_dispatch(RcGrid *g, uint8_t final)
       else if (!g->csiColon) ignored(g, RC_UN_MODE);
       break;
 
-    case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G': case 'H': case 'f': case 'd': case 'a': case 'e': csi_cursor(g, final); break;
+    case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G': case '`': case 'H': case 'f': case 'd': case 'a': case 'e': csi_cursor(g, final); break;
     case 'J': case 'K': case 'L': case 'M': case 'S': case 'T': case 'X': case '@': case 'P': case 'b': csi_edit(g, final); break;
     case 'r': case 's': case 'u': csi_region(g, final); break;
     case 'h': case 'l': csi_mode(g, final); break;

@@ -57,10 +57,10 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|---|
 | `CSI A B C D` | CUU/CUD/CUF/CUB | movement, clamped to the scroll region when one is set; leftward movement steps off a wide glyph's trailing half |
 | `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
-| `CSI G`, `` CSI ` `` | CHA/HPA | absolute column |
+| `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set |
 | `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; clamped inside the margins when margins exist |
-| `CSI d` | VPA | absolute row, region-relative under DECOM exactly like CUP (MSFT `adaptDispatch.cpp:344-347`, ghostty `Terminal.zig:2555`) |
-| `CSI a` / `CSI e` | HPR/VPR | relative column / row |
+| `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP |
+| `CSI a` / `CSI e` | HPR/VPR | relative column / row, clamped to the viewport — a left/right or top/bottom band does not stop them (CUF/CUD do) |
 | `CSI s` / `CSI u` | save / restore | `u` restores only without a private byte — `CSI ?u` is somebody else's protocol and is refused, not misread as a cursor jump |
 | `CSI ?1048 h/l` | save / restore | the same slot as `ESC 7`/`ESC 8` |
 
@@ -68,10 +68,10 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 
 | Sequence | Name | Behaviour |
 |---|---|---|
-| `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed; form 2 also homes the cursor |
+| `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed. Form 1 includes the cursor cell and leaves the rest of that row; form 2 also homes the cursor |
 | `CSI K` 0/1/2 | EL | erases the line; erasing to the end also clears that row's wrap claim |
 | `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside it; after a shift that happened the cursor sits at column 0 of its own row |
-| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row; a wide glyph's two halves move as one unit and a pair the shift split is healed; the DECSCA protection shadow travels with the shifted cells, as it does for DECIC/DECDC |
+| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row, stopping at the right margin when one is set (characters past it are lost, not shifted); a wide glyph's two halves move as one unit and a pair the shift split is healed; the protection pen travels with the shifted cells, as it does for insert/delete column |
 | `CSI X` | ECH | erases cells **on the cursor's row only** |
 | `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, and a wide glyph costs two cells |
 | `CSI S` / `CSI T` | SU/SD | scroll the region; with no region this is the whole-model scroll, carrying history with it |

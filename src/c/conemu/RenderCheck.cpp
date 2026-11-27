@@ -2457,6 +2457,18 @@ static void geo_erase()
   eq_text(&g, 2, 10, "", "including the last");
   eq_u("ED 0 left row 1 blank", RC_CELLS(&g, 1)[0].ch, ' ', "");
 
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "ABCDEFGH");
+  put(&g, "\033[2;1H1234567890");
+  put(&g, "\033[3;1HXYZ");
+  put(&g, "\033[2;4H\033[1J");
+  eq_text(&g, 0, 8, "", "ED 1 clears every row above the cursor");
+  eq_text(&g, 1, 4, "    ", "ED 1 includes the cursor cell and nothing to its right");
+  eq_text(&g, 1, 10, "    567890", "the rest of the cursor's row stays");
+  eq_text(&g, 2, 3, "XYZ", "rows below are not this erase");
+  eq_u("ED 1 does not home the cursor", (unsigned)g.cx, 3, "form 2 homes; form 1 does not");
+  eq_u("ED 1 leaves the cursor on its row", (unsigned)g.cy, 1, "");
+
   const uint16_t wide = 0x4E00;
   rc_reset(&g, 10, 3, 0x07);
   putu(&g, &wide, 1);
@@ -2566,6 +2578,12 @@ static void geo_cursor()
 
   rc_reset(&g, 20, 6, 0x07);
   const unsigned supBefore = g.nUnsupported[RC_UN_SUP];
+  put(&g, "\033[H\033[5G");
+  eq_u("CHA lands on the asked column", (unsigned)g.cx, 4, "`CSI 5G` is 1-based");
+  put(&g, "\033[H\033[5`");
+  eq_u("HPA is the same address as CHA", (unsigned)g.cx, 4, "the other spelling of an absolute column");
+  eq_u("and HPA is not an unknown CSI", g.nUnsupported[RC_UN_SUP], supBefore, "both finals are this dispatch");
+
   put(&g, "\033[H\033[3a");
   eq_u("HPR moves the column", (unsigned)g.cx, 3, "`CSI 3a` from column 0");
   eq_u("and leaves the row alone", (unsigned)g.cy, 0, "");
@@ -2592,6 +2610,26 @@ static void geo_cursor()
   put(&g, "\033[3;5r\033[5;1H\033[2e");
   eq_u("a VPR aimed past a region near the bottom stops at the screen, not past it", (unsigned)g.cy, 5,
        "region rows 3..5, cursor on its bottom, asked for two more");
+
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[?69h\033[5;10s");
+  eq_u("setup: a left/right band homes to its left edge", (unsigned)g.cx, 4, "");
+  put(&g, "\033[8a");
+  eq_u("HPR is not confined by the right margin", (unsigned)g.cx, 12,
+       "I33: HPR/VPR clamp to the viewport, not the scroll band -- CUF would have stopped at column 9");
+  put(&g, "\033[?69h\033[5;10s\033[8C");
+  eq_u("CUF still stops at the right margin", (unsigned)g.cx, 9, "the confined twin; HPR is the one that walks out");
+  put(&g, "\033[2G");
+  eq_u("CHA without origin addresses the page, not the band", (unsigned)g.cx, 1,
+       "column 2 is left of the margin; origin off means the page's left edge is the origin");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[?69h\033[?6h\033[5;10s");
+  eq_u("setup: origin plus a band homes onto the left margin", (unsigned)g.cx, 4, "");
+  put(&g, "\033[3G");
+  eq_u("CHA under origin is counted from the left margin", (unsigned)g.cx, 6,
+       "left 4 + 3 - 1, the same arithmetic VPA uses on rows");
+  put(&g, "\033[5`");
+  eq_u("HPA under origin is the same column as CHA", (unsigned)g.cx, 8, "left 4 + 5 - 1");
 
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
@@ -4917,6 +4955,21 @@ static void audit_1112_regressions()
   put(&g, "\033[1\"q\033[1;3HP\033[0\"q\033[1;1H\033[1P");
   eq_u("F6: DCH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
   eq_u("F6: DCH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+
+  // ICH/DCH shift only inside the right margin. The DECSCA shadow still rides
+  // (F5/F6); cells past the band do not.
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "ABCDEFGHIJKLMNOP");
+  put(&g, "\033[?69h\033[5;10s\033[1;5H\033[2@");
+  eq_u("ICH inside the band shifted E two columns right", RC_CELLS(&g, 0)[6].ch, 'E', "");
+  eq_u("ICH does not pull content past the right margin", RC_CELLS(&g, 0)[10].ch, 'K',
+       "K was already outside the band");
+  eq_u("and the page's last glyph stays put", RC_CELLS(&g, 0)[15].ch, 'P', "");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "ABCDEFGHIJKLMNOP");
+  put(&g, "\033[?69h\033[5;10s\033[1;5H\033[2P");
+  eq_u("DCH does not pull content past the right margin leftward", RC_CELLS(&g, 0)[10].ch, 'K', "");
+  eq_u("DCH blanked the band's tail, not the page's", RC_CELLS(&g, 0)[8].ch, ' ', "");
 
   // F7: a wide astral glyph obeys the same right margin as put_cell, wraps
   // instead of writing past it, and leaves the cursor inside the margins.
