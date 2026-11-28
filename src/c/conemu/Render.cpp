@@ -314,6 +314,7 @@ static void heal_pairs(RcGrid *g, int row, int from, int to)
     if (!bad) continue;
     RC_CELLS(g, row)[c].ch = ' ';
     RC_CELLS(g, row)[c].attr = g->attr;
+    RC_PROT(g, row)[c] = 0;
     mark_dirty(g, row, c, c);
   }
 }
@@ -1453,9 +1454,12 @@ case 'd':
       // VPA is absolute like CUP, so under DECOM it is relative to the region
       // top, not the page top (MSFT adaptDispatch.cpp:344-347 via
       // _CursorMovePosition; ghostty Terminal.zig:2555-2563 setCursorPos).
+      // Origin off: the page, not DECSLRM -- clxy would pin a column HPR just
+      // walked out of (MSFT VerticalLinePositionAbsolute clampInMargins=false).
       int r0, c0;
       origin_base(g, &r0, &c0);
-      clxy(g, r0 + arg(g, 0, 1) - 1, g->cx);
+      if (g->carried.originMode) clxy(g, r0 + arg(g, 0, 1) - 1, g->cx);
+      else clxy_view(g, r0 + arg(g, 0, 1) - 1, g->cx);
       break;
     }
 
@@ -1507,13 +1511,18 @@ case 'K':
       int mode = arg(g, 0, 0);
       if (g->priv == '?')
       {
-        if (mode == 0) rect_selective_erase(g, g->cy, g->cx, g->cy, col_right(g));
-        else if (mode == 1) rect_selective_erase(g, g->cy, col_left(g), g->cy, g->cx);
+        // DECSEL is EL's selective twin: the line, not the DECSLRM band
+        // (MSFT SelectiveEraseInLine 892-908 starts at 0 / GetLineWidth).
+        if (mode == 0) rect_selective_erase(g, g->cy, g->cx, g->cy, g->cols - 1);
+        else if (mode == 1) rect_selective_erase(g, g->cy, 0, g->cy, g->cx);
         else rect_selective_erase(g, g->cy, 0, g->cy, g->cols - 1);
         break;
       }
-      if (mode == 0) fill_span(g, g->cy, g->cx, col_right(g), g->attr);
-      else if (mode == 1) fill_span(g, g->cy, col_left(g), g->cx, g->attr);
+      // EL 0/1 erase the line width, not the left/right band -- same shape as
+      // ED 1 on the cursor row (MSFT EraseInLine 806-813; ghostty eraseLine
+      // 3501-3535; wezterm ToEnd cx..cols / ToStart 0..cx+1).
+      if (mode == 0) fill_span(g, g->cy, g->cx, g->cols - 1, g->attr);
+      else if (mode == 1) fill_span(g, g->cy, 0, g->cx, g->attr);
       else fill_row(g, g->cy, 0, g->attr);
       break;
     }

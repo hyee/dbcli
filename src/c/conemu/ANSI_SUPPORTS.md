@@ -59,7 +59,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
 | `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set |
 | `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; clamped inside the margins when margins exist |
-| `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP |
+| `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP; without origin it addresses the page and does not pull the column back into a left/right band |
 | `CSI a` / `CSI e` | HPR/VPR | relative column / row, clamped to the viewport — a left/right or top/bottom band does not stop them (CUF/CUD do) |
 | `CSI s` / `CSI u` | save / restore | `u` restores only without a private byte — `CSI ?u` is somebody else's protocol and is refused, not misread as a cursor jump |
 | `CSI ?1048 h/l` | save / restore | the same slot as `ESC 7`/`ESC 8` |
@@ -69,7 +69,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | Sequence | Name | Behaviour |
 |---|---|---|
 | `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed. Form 1 includes the cursor cell and leaves the rest of that row; form 2 also homes the cursor |
-| `CSI K` 0/1/2 | EL | erases the line; erasing to the end also clears that row's wrap claim |
+| `CSI K` 0/1/2 | EL | erases the line (the page width, not a left/right band); form 0 also clears that row's wrap claim |
 | `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside it; after a shift that happened the cursor sits at column 0 of its own row |
 | `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row, stopping at the right margin when one is set (characters past it are lost, not shifted); a wide glyph's two halves move as one unit and a pair the shift split is healed; the protection pen travels with the shifted cells, as it does for insert/delete column |
 | `CSI X` | ECH | erases cells **on the cursor's row only** |
@@ -83,7 +83,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI Pt;Pl;Pb;Pr $ {` | DECSERA | selective erase: unprotected cells lose their text and keep their attributes |
 | `CSI … $ v` | DECCRA | copy a rectangle to a destination, direction-correct when they overlap, clipped by the page |
 | `CSI Ps }` / `CSI Ps ~` | DECIC / DECDC | insert/delete columns within the region's rows; refused for a cursor outside the margins |
-| `CSI ? Ps J` / `CSI ? Ps K` | DECSED / DECSEL | the selective twins of ED/EL: unprotected text goes, attributes stay, protected cells are untouched |
+| `CSI ? Ps J` / `CSI ? Ps K` | DECSED / DECSEL | the selective twins of ED/EL: unprotected text goes, attributes stay, protected cells are untouched; DECSEL 0/1 is the line width, the same way EL is |
 | `CSI Ps " q` | DECSCA | the protection pen: `1` protects what is written next, `0`/`2` clear |
 
 ### 2.5 DEC private modes

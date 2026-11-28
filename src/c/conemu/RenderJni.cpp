@@ -905,16 +905,25 @@ JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray t
     if (!fn) { FreeLibrary(mod); mod = NULL; return -3; }
   }
   if (!text || len <= 0) return 0;
+  if (len > env->GetArrayLength(text)) return -4;
 
-  const jchar *chars = (const jchar *)env->GetPrimitiveArrayCritical(text, NULL);
-  if (!chars) return -4;
+  // Copy out before CreateFileW / WriteProcessed3. Blocking inside a
+  // GetPrimitiveArrayCritical region pins the array and can stall the GC --
+  // the same rule copyChars (B2) already follows on the main write path.
+  jchar *p = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
+  if (!p) return -4;
+  wchar_t *buf = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
+  if (buf) memcpy(buf, p, (size_t)len * sizeof(wchar_t));
+  env->ReleasePrimitiveArrayCritical(text, p, 0);
+  if (!buf) return -4;
+
   HANDLE con = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-  if (con == INVALID_HANDLE_VALUE) { env->ReleasePrimitiveArrayCritical(text, (void *)chars, 0); return -5; }
+  if (con == INVALID_HANDLE_VALUE) { free(buf); return -5; }
   DWORD written = 0;
-  const BOOL ok = fn((LPCWSTR)chars, (DWORD)len, &written, con);
+  const BOOL ok = fn((LPCWSTR)buf, (DWORD)len, &written, con);
   CloseHandle(con);
-  env->ReleasePrimitiveArrayCritical(text, (void *)chars, 0);
+  free(buf);
   return ok ? (jint)written : (jint)-6;
 }
 

@@ -2469,6 +2469,25 @@ static void geo_erase()
   eq_u("ED 1 does not home the cursor", (unsigned)g.cx, 3, "form 2 homes; form 1 does not");
   eq_u("ED 1 leaves the cursor on its row", (unsigned)g.cy, 1, "");
 
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "ABCDEFGHIJKLMNOP");
+  put(&g, "\033[?69h\033[5;10s\033[1;7H\033[1K");
+  eq_u("EL 1 with a band still erases left of the band", RC_CELLS(&g, 0)[0].ch, ' ',
+       "MSFT FromBeginning {0,row,col+1}; ghostty eraseLine .left starts at 0");
+  eq_u("EL 1 erases through the cursor", RC_CELLS(&g, 0)[6].ch, ' ', "");
+  eq_u("EL 1 leaves the cell after the cursor", RC_CELLS(&g, 0)[7].ch, 'H', "");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "ABCDEFGHIJKLMNOP");
+  put(&g, "\033[?69h\033[5;10s\033[1;7H\033[0K");
+  eq_u("EL 0 with a band still erases past the right margin", RC_CELLS(&g, 0)[10].ch, ' ',
+       "wezterm ToEnd is cx..cols");
+  eq_u("EL 0 leaves the cell before the cursor", RC_CELLS(&g, 0)[5].ch, 'F', "");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "ABCDEFGHIJKLMNOP");
+  put(&g, "\033[?69h\033[5;10s\033[1;7H\033[?1K");
+  eq_u("DECSEL 1 with a band still erases left of the band", RC_CELLS(&g, 0)[0].ch, ' ',
+       "MSFT SelectiveEraseInLine FromBeginning starts at 0");
+
   const uint16_t wide = 0x4E00;
   rc_reset(&g, 10, 3, 0x07);
   putu(&g, &wide, 1);
@@ -2630,6 +2649,14 @@ static void geo_cursor()
        "left 4 + 3 - 1, the same arithmetic VPA uses on rows");
   put(&g, "\033[5`");
   eq_u("HPA under origin is the same column as CHA", (unsigned)g.cx, 8, "left 4 + 5 - 1");
+
+  rc_reset(&g, 20, 8, 0x07);
+  put(&g, "\033[?69h\033[5;10s\033[8a");
+  eq_u("setup: HPR left the band", (unsigned)g.cx, 12, "");
+  put(&g, "\033[3d");
+  eq_u("VPA without origin keeps an out-of-band column", (unsigned)g.cx, 12,
+       "MSFT VerticalLinePositionAbsolute clampInMargins=false; CHA origin-off already uses the page");
+  eq_u("VPA without origin still moved the row", (unsigned)g.cy, 2, "page-relative, gutter 0 + 3 - 1");
 
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
@@ -3900,16 +3927,18 @@ static void geo_margins()
   put(&g, "\033[1;1HABCDEFGHIJKLMNOPQRST");
   put(&g, "\033[?69h\033[5;16s");
   put(&g, "\033[1;7H\033[0K");
-  eq_u("EL erases to the right margin", RC_CELLS(&g, 0)[15].ch, ' ', "");
-  eq_u("and no further: column 16 keeps its glyph", RC_CELLS(&g, 0)[16].ch, 'Q', "");
+  eq_u("EL 0 erases through the right margin", RC_CELLS(&g, 0)[15].ch, ' ', "");
+  eq_u("and the rest of the row: column 16 is gone too", RC_CELLS(&g, 0)[16].ch, ' ',
+       "MSFT adaptDispatch.cpp:809-810 ToEnd fills through GetLineWidth, not DECSLRM");
   eq_u("the cells left of the cursor survive", RC_CELLS(&g, 0)[5].ch, 'F', "");
   eq_u("and the untouched head of the row is still text", RC_CELLS(&g, 0)[0].ch, 'A',
-       "a left margin is not a request to erase what it hides");
+       "EL 0 is from the cursor, so a left margin is not a request to erase what it hides");
 
   put(&g, "\033[?7l\033[1;15Hxyz");
   eq_u("with wrap off the cursor is pinned at the right margin", (unsigned)g.cx, 15, "");
   eq_u("the last glyph stands on the margin", RC_CELLS(&g, 0)[15].ch, 'z', "");
-  eq_u("and nothing was written past it", RC_CELLS(&g, 0)[16].ch, 'Q', "still the original Q");
+  eq_u("and nothing was written past it", RC_CELLS(&g, 0)[16].ch, ' ',
+       "EL 0 already blanked the page tail; wrap-off must not put a glyph there");
   put(&g, "\033[?7l\033[1;16H");
   {
     const uint16_t wide = 0x4E00;
@@ -4955,6 +4984,20 @@ static void audit_1112_regressions()
   put(&g, "\033[1\"q\033[1;3HP\033[0\"q\033[1;1H\033[1P");
   eq_u("F6: DCH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
   eq_u("F6: DCH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
+
+  // heal_pairs blanks a split wide pair's orphan, and the DECSCA shadow goes with it
+  // (fill_span already clears prot; a healed cell is the same kind of blank).
+  rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[1\"q");
+  {
+    const uint16_t wide = 0x3042;
+    putu(&g, &wide, 1);
+  }
+  put(&g, "\033[0\"q\033[1;1HX");
+  eq_u("heal_pairs blanked the orphan trailing half", RC_CELLS(&g, 0)[1].ch, ' ', "");
+  eq_u("heal_pairs cleared the orphan's protection", (unsigned)RC_PROT(&g, 0)[1], 0u,
+       "a split pair is not a protected cell any more");
+  eq_u("the glyph that replaced the head is unprotected", (unsigned)RC_PROT(&g, 0)[0], 0u, "");
 
   // ICH/DCH shift only inside the right margin. The DECSCA shadow still rides
   // (F5/F6); cells past the band do not.
