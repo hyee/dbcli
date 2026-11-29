@@ -26,3 +26,22 @@ library does not own.
 **Witness.** `CapsDump` on `windows-render.caps` asserts the two strings and the decoded bytes
 `ESC [ 4 h` / `ESC [ 4 l`. The same program on `windows-conemu.caps` still asserts both are absent.
 `terminfo_check.sh` requires the jline source copy and the jar copy to match the mirror.
+
+---
+
+## 2026-11-29 — `windows-render.caps` advertises wrap, tabs and OSC 4
+
+**Files.** The same three copies of `windows-render.caps` as the IRM entry above.
+
+**Why it cannot live only in render.dll.** `ColorPalette.setColor` emits `initialize_color` only when
+`can_change` is set; without `ccc`/`initc` a session that selected `windows-render` never sent OSC 4
+even though the renderer honours it. `smam`/`rmam` and `hts`/`tbc` are the same honesty rule: the
+model already does autowrap and the tab table.
+
+**Why not `windows-conemu.caps`.** That entry still describes sessions ConEmu's parser may read.
+
+**Spelling.** `smam=\E[?7h` / `rmam=\E[?7l` (never `\E[7h`). `hts=\EH`, `tbc=\E[3g`.
+`initc` is `ColorPalette.XTERM_INITC` (`OSC 4 ; n ; rgb:RR/GG/BB ST`). `ccc` is the boolean.
+
+**Witness.** CapsDump render-entry arm asserts the strings and tputs bytes; the conemu arm still
+asserts all six absent. Three-copy identity is the terminfo gate.

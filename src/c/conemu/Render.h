@@ -139,7 +139,7 @@ int rc_b64_decode(const uint16_t *src, int n, uint8_t *dst, int cap);
 enum RcReport { RC_REP_NONE = -1, RC_REP_DSR = 0, RC_REP_CPR = 1, RC_REP_DA = 2, RC_REP_DA2 = 3,
                 RC_REP_DECRPM = 4, RC_REP_OSC = 5,
                 RC_REP_WINOP = 6,
-                RC_REP_TITLE = 7, RC_REP_XTVER = 8 };
+                RC_REP_TITLE = 7, RC_REP_XTVER = 8, RC_REP_DECRQSS = 9 };
 
 #define RC_REPORT_MAX 64
 

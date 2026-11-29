@@ -520,12 +520,19 @@ public class Render {
         tail("and the row was erased again", winT + 6, 1, DEF);
 
         a = stats(handle);
-        paint("DCS counted", "\u001bP1;2$q+\u001b\\");
+        paint("DCS counted", "\u001bXq\u001b\\");
         b = stats(handle);
         gate("the DCS family has its own counter", b[S_UN + 8] - a[S_UN + 8] == 1,
                 "dcs=" + (b[S_UN + 8] - a[S_UN + 8]));
         gate("and it set no title", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
         gate("no console call failed on any of it", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
+
+        a = stats(handle);
+        paint("DECRQSS answers rather than voting DCS", "\u001bP1;2$q+\u001b\\");
+        b = stats(handle);
+        gate("DCS $ q is not a silent DCS discard", b[S_UN + 8] - a[S_UN + 8] == 0,
+                "dcs=" + (b[S_UN + 8] - a[S_UN + 8]));
+        gate("and it set no title either", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
 
         gotoRow(8);
         a = stats(handle);

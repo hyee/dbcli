@@ -347,6 +347,8 @@ static void rect_fill(RcGrid *g, int rt, int rl, int rb, int rr, uint16_t ch, in
 static void rect_selective_erase(RcGrid *g, int rt, int rl, int rb, int rr);
 static void rect_copy(RcGrid *g, int st, int sl, int sb, int sr, int dt, int dl);
 static void columns_shift(RcGrid *g, int n, int insert);
+static void margin_hscroll(RcGrid *g, int insertLeft);
+static void rect_cara(RcGrid *g, int reverse);
 
 static int rect_of(const RcGrid *g, int t, int l, int b, int r,
                    int *rt, int *rl, int *rb, int *rr)
@@ -464,6 +466,44 @@ static void columns_shift(RcGrid *g, int n, int insert)
     }
     mark_dirty(g, r, g->cx, x1);
     heal_pairs(g, r, g->cx - 1, x1 + 1);
+  }
+}
+
+static void margin_hscroll(RcGrid *g, int insertLeft)
+{
+  int top, bot, x0, x1;
+  region(g, &top, &bot);
+  col_span(g, &x0, &x1);
+  const int span = x1 - x0 + 1;
+  if (span <= 0) return;
+  for (int r = top; r <= bot; r++)
+  {
+    if (insertLeft)
+    {
+      if (span > 1)
+      {
+        memmove(&RC_CELLS(g, r)[x0 + 1], &RC_CELLS(g, r)[x0],
+                (size_t)(span - 1) * sizeof(RcCell));
+        memmove(&RC_PROT(g, r)[x0 + 1], &RC_PROT(g, r)[x0], (size_t)(span - 1));
+      }
+      RC_CELLS(g, r)[x0].ch = ' ';
+      RC_CELLS(g, r)[x0].attr = g->attr;
+      RC_PROT(g, r)[x0] = 0;
+    }
+    else
+    {
+      if (span > 1)
+      {
+        memmove(&RC_CELLS(g, r)[x0], &RC_CELLS(g, r)[x0 + 1],
+                (size_t)(span - 1) * sizeof(RcCell));
+        memmove(&RC_PROT(g, r)[x0], &RC_PROT(g, r)[x0 + 1], (size_t)(span - 1));
+      }
+      RC_CELLS(g, r)[x1].ch = ' ';
+      RC_CELLS(g, r)[x1].attr = g->attr;
+      RC_PROT(g, r)[x1] = 0;
+    }
+    mark_dirty(g, r, x0, x1);
+    heal_pairs(g, r, x0 - 1, x1 + 1);
   }
 }
 
@@ -1634,6 +1674,84 @@ case 'T':
   }
 }
 
+static void rect_cara(RcGrid *g, int reverse)
+{
+  int rt, rl, rb, rr;
+  if (!rect_of(g, g->nArgs > 0 ? g->args[0] : 0, g->nArgs > 1 ? g->args[1] : 0,
+               g->nArgs > 2 ? g->args[2] : 0, g->nArgs > 3 ? g->args[3] : 0,
+               &rt, &rl, &rb, &rr)) return;
+  const int *ps = g->args + 4;
+  const int pn = g->nArgs > 4 ? g->nArgs - 4 : 0;
+  const uint16_t CHAR_BITS = (uint16_t)(RC_LVB_UNDERSCORE | RC_LVB_REVERSE);
+
+  if (reverse)
+  {
+    uint16_t xor_bits = 0;
+    if (!pn) return;
+    for (int i = 0; i < pn; i++)
+    {
+      const int v = ps[i] < 0 ? 0 : ps[i];
+      if (v == 0) xor_bits ^= CHAR_BITS;
+      else if (v == 4) xor_bits ^= RC_LVB_UNDERSCORE;
+      else if (v == 7) xor_bits ^= RC_LVB_REVERSE;
+    }
+    if (!xor_bits) return;
+    for (int r = rt; r <= rb; r++)
+    {
+      for (int c = rl; c <= rr; c++)
+        RC_CELLS(g, r)[c].attr = (uint16_t)(RC_CELLS(g, r)[c].attr ^ xor_bits);
+      mark_dirty(g, r, rl, rr);
+    }
+    return;
+  }
+
+  if (!pn) return;
+  const RcSgr saved = g->sgr;
+  const uint16_t savedAttr = g->attr;
+  sgr_reset(g, 0);
+  const uint16_t attrDef = g->attr;
+  sgr_apply(g, ps, pn);
+  const uint16_t attrOff = g->attr;
+  sgr_reset(g, 0);
+  g->sgr.underline = 1;
+  g->sgr.inverse = 1;
+  g->attr = rc_attr(g, &g->sgr);
+  const unsigned long colonAfter = g->nUnsupported[RC_UN_COLON];
+  sgr_apply(g, ps, pn);
+  const uint16_t attrOn = g->attr;
+  g->nUnsupported[RC_UN_COLON] = colonAfter;
+  g->sgr = saved;
+  g->attr = savedAttr;
+
+  uint16_t orMask = (uint16_t)(attrOff & CHAR_BITS);
+  uint16_t andMask = (uint16_t)((attrOn & CHAR_BITS) & (uint16_t)~orMask);
+  andMask = (uint16_t)(andMask | (uint16_t)~CHAR_BITS);
+
+  int paint_fg = 0, paint_bg = 0, paint_reset = 0;
+  for (int i = 0; i < pn; i++)
+  {
+    const int v = ps[i] < 0 ? 0 : ps[i];
+    if (v == 0) paint_reset = 1;
+    else if (v == 38 || v == 39 || (v >= 30 && v <= 37) || (v >= 90 && v <= 97)) paint_fg = 1;
+    else if (v == 48 || v == 49 || (v >= 40 && v <= 47) || (v >= 100 && v <= 107)) paint_bg = 1;
+  }
+  if (paint_reset) { paint_fg = 1; paint_bg = 1; }
+  (void)attrDef;
+
+  for (int r = rt; r <= rb; r++)
+  {
+    for (int c = rl; c <= rr; c++)
+    {
+      uint16_t a = RC_CELLS(g, r)[c].attr;
+      a = (uint16_t)((a & andMask) ^ orMask);
+      if (paint_fg) a = (uint16_t)((a & (uint16_t)~0x0Fu) | (attrOff & 0x0Fu));
+      if (paint_bg) a = (uint16_t)((a & (uint16_t)~0xF0u) | (attrOff & 0xF0u));
+      RC_CELLS(g, r)[c].attr = a;
+    }
+    mark_dirty(g, r, rl, rr);
+  }
+}
+
 static void csi_region(RcGrid *g, uint8_t final)
 {
   switch (final)
@@ -1654,6 +1772,7 @@ case 'u':
 
 case 'r':
     {
+      if (interim_is(g, '$') && !g->priv) { rect_cara(g, 0); break; }
       if (g->priv && g->nArgs) { xt_restore(g, g->args[0]); break; }
       const int top = gutter(g);
       const int page = g->rows - top;
@@ -1679,12 +1798,16 @@ static void csi_mode(RcGrid *g, uint8_t final)
 case 'h': case 'l':
     {
       const int on = (final == 'h');
-      const int v = g->nArgs ? g->args[0] : 0;
-      const RcModeSpec *m = rc_mode_find(v);
-      if (!m || !mode_spelling_ok(m, g->priv))
-        ignored(g, RC_UN_MODE);
-      else
-        mode_set(g, m, on);
+      const int n = g->nArgs ? g->nArgs : 1;
+      for (int i = 0; i < n; i++)
+      {
+        const int v = g->nArgs ? g->args[i] : 0;
+        const RcModeSpec *m = rc_mode_find(v);
+        if (!m || !mode_spelling_ok(m, g->priv))
+          ignored(g, RC_UN_MODE);
+        else
+          mode_set(g, m, on);
+      }
       break;
     }
 
@@ -1724,6 +1847,7 @@ case 'n':
 
 case 't':
     {
+      if (interim_is(g, '$') && !g->priv) { rect_cara(g, 1); break; }
       const int fn = arg(g, 0, 0);
       if (fn == 18 && g->nArgs <= 1)
         arm_report(g, RC_REP_WINOP, g->winRows, g->cols, 0);
@@ -2059,6 +2183,24 @@ static void esc_dispatch(RcGrid *g, uint8_t interim, uint8_t final)
     }
     case 'g': ignored(g, RC_UN_MODE); break;
     case 'H': g->carried.tabStop[g->cx] = 1; break;
+    case '6':
+    {
+      int top, bot, x0, x1;
+      region(g, &top, &bot);
+      col_span(g, &x0, &x1);
+      if (g->cx == x0 && g->cy >= top && g->cy <= bot) margin_hscroll(g, 1);
+      else if (g->cx > 0) g->cx--;
+      break;
+    }
+    case '9':
+    {
+      int top, bot, x0, x1;
+      region(g, &top, &bot);
+      col_span(g, &x0, &x1);
+      if (g->cx == x1 && g->cy >= top && g->cy <= bot) margin_hscroll(g, 0);
+      else if (g->cx < g->cols - 1) g->cx++;
+      break;
+    }
     case '=': case '>': ignored(g, RC_UN_MODE); break;
     default: unsupported(g, RC_UN_SUP); break;
   }
@@ -2693,11 +2835,57 @@ const char *rc_osc_family_name(int i)
 int rc_osc_family_owns(int i, int code)
 { return (i >= 0 && i < rc_osc_family_count()) ? rc_osc_families[i].owns(code) : 0; }
 
+static int try_decrqss(RcGrid *g)
+{
+  int i = 0;
+  while (i + 1 < g->nOsc && !(g->osc[i] == '$' && g->osc[i + 1] == 'q')) i++;
+  if (i + 1 >= g->nOsc) return 0;
+  const int id0 = i + 2;
+  const int idn = g->nOsc - id0;
+  int status = 0;
+  int mode = 0;
+  uint16_t y = 0, x = 0;
+  if (idn == 1 && g->osc[id0] == 'm') { status = 1; mode = 'm'; }
+  else if (idn == 1 && g->osc[id0] == 'r')
+  {
+    int top, bot;
+    region(g, &top, &bot);
+    status = 1; mode = 'r';
+    y = (uint16_t)(top - gutter(g) + 1);
+    x = (uint16_t)(bot - gutter(g) + 1);
+  }
+  else if (idn == 1 && g->osc[id0] == 's')
+  {
+    int left, right;
+    col_span(g, &left, &right);
+    status = 1; mode = 's';
+    y = (uint16_t)(left + 1);
+    x = (uint16_t)(right + 1);
+  }
+  else if (idn == 2 && g->osc[id0] == ' ' && g->osc[id0 + 1] == 'q')
+  { status = 1; mode = 'q'; y = (uint16_t)g->cursorShape; }
+  else if (idn == 2 && g->osc[id0] == '"' && g->osc[id0 + 1] == 'q')
+  { status = 1; mode = '"'; y = (uint16_t)g->carried.penProt; }
+  arm_report(g, RC_REP_DECRQSS, mode, status, 0);
+  if (g->reportLen > 0)
+  {
+    struct RcReportItem *it = &g->report[(g->reportHead + g->reportLen - 1) % RC_REPORT_MAX];
+    it->y = y;
+    it->x = x;
+  }
+  return 1;
+}
+
 static void osc_finish(RcGrid *g, int terminated)
 {
   const int kind = g->oscKind;
   g->oscKind = RC_OSC_NONE;
-  if (kind == RC_OSC_DCS) { unsupported(g, RC_UN_DCS); return; }
+  if (kind == RC_OSC_DCS)
+  {
+    if (terminated && g->escInterim == 'P' && try_decrqss(g)) return;
+    unsupported(g, RC_UN_DCS);
+    return;
+  }
 
   int sep = -1;
   const int code = osc_code_of(g, &sep);
@@ -3068,7 +3256,7 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
       {
         if (u == '[') { cap_push(g, u); csi_start(g); i++; continue; }
         if (u == ']') { osc_start(g, RC_OSC_NONE); i++; continue; }
-        if (u == 'P' || u == 'X' || u == '^' || u == '_') { osc_start(g, RC_OSC_DCS); i++; continue; }
+        if (u == 'P' || u == 'X' || u == '^' || u == '_') { g->escInterim = (int)u; osc_start(g, RC_OSC_DCS); i++; continue; }
         if (u == '(' || u == ')' || u == '*' || u == '+' || u == '~' || u == '%')
         { g->mode = RC_ESC_INTERIM; g->escInterim = u; i++; continue; }
         if (u == 'N' || u == 'O') { g->mode = RC_GROUND; i++; continue; }

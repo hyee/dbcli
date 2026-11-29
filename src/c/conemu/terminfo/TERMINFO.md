@@ -45,10 +45,10 @@ check, and the reason is about the session a program would actually get.
 
 | Left out | Why |
 |---|---|
-| `smam` / `rmam` (autowrap on/off) | the renderer models it, but the entry also describes sessions read by ConEmu's own parser, which ignores the sequence. Declaring it would be a claim about a parser this library does not own. |
+| `smam` / `rmam` (autowrap on/off) | **`windows-conemu`:** omitted — ConEmu's own parser ignores the sequence. **`windows-render`:** `smam=\E[?7h` / `rmam=\E[?7l` (DECSET/DECRST 7, never the ANSI `CSI 7 h/l`). |
 | `smir` / `rmir` / `mir` (insert mode) | **`windows-conemu`:** omitted — the other parser discards it. **`windows-render`:** `smir=\E[4h` / `rmir=\E[4l` are advertised (ANSI IRM, never `CSI ?4`); `mir` stays out because a reader that can move during insert already has ICH. |
-| `hts` / `tbc` (tab stops) | the tab *table* is modelled, but the same other-parser argument applies, and declaring a stop that the reader cannot rely on is worse than declaring the default interval alone -- which is what `it#8` does. |
-| `initc` / `ccc` (colour initialisation) | the palette really changes here, but a program asking "can this terminal set colours?" gets an answer that also covers sessions where it cannot. |
+| `hts` / `tbc` (tab stops) | **`windows-conemu`:** omitted — declaring a stop the other parser drops is worse than `it#8` alone. **`windows-render`:** `hts=\EH` / `tbc=\E[3g`; the tab table is this renderer's. |
+| `initc` / `ccc` (colour initialisation) | **`windows-conemu`:** omitted — a `ccc` answer would also cover sessions where the palette cannot change. **`windows-render`:** `ccc` and `initc` in the OSC 4 `rgb:` form (`ColorPalette.XTERM_INITC`); `setColor` only emits when `canChange()` is true. |
 | `smkx` / `rmkx` (keypad transmit mode) | an input-side mode, and input in this terminal arrives as console records, not as a mode a stream can switch. |
 | `blink`, `invis`, `ncv` | the console attribute this library writes has no such bit. There is no way to draw it, so there is nothing to advertise. |
 | `flash` | it would flash a window the renderer does not own. Leaving it out makes readers fall back to the bell, which is the right answer. |

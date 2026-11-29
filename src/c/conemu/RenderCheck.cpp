@@ -427,7 +427,9 @@ static void gm_osc_family()
 
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P1;2$q+\033\\\033Xq\033\\\033^q\033\\\033_q\033\\");
-  eq_u("DCS family counted", g.nUnsupported[RC_UN_DCS], 4, "ESC P, X, ^ and _");
+  eq_u("DCS family counted", g.nUnsupported[RC_UN_DCS], 3, "X, ^ and _; ESC P $ q is DECRQSS, which answers rather than voting DCS");
+  eq_u("unknown DECRQSS still armed a reply", (unsigned)rc_report_pending(&g), 1,
+       "DEC STD 070: unknown id is DCS 0 $ r ST, not a silent discard");
   eq_title(&g, NULL, "and none of them set a title");
 
   rc_reset(&g, 20, 4, 0x07);
@@ -4141,6 +4143,19 @@ static void geo_irm()
   eq_u("IRM is the ANSI spelling, so neither 4h nor 4l is unknown", (unsigned)un(&g, RC_UN_MODE), 0, "");
 
   rc_reset(&g, 10, 3, 0x07);
+  put(&g, "\033[?25;7l");
+  eq_u("sm list: cursor hidden", (unsigned)g.carried.cursorVisible, 0,
+       "every parameter of SM/RM acts, not only args[0]");
+  eq_u("sm list: wrap off too", (unsigned)g.carried.wrapMode, 0,
+       "jline and friends send CSI ?25;7h as one sequence");
+  put(&g, "\033[?25;7h");
+  eq_u("sm list: cursor restored", (unsigned)g.carried.cursorVisible, 1, "");
+  eq_u("sm list: wrap restored", (unsigned)g.carried.wrapMode, 1, "");
+  put(&g, "\033[4;20h");
+  eq_u("sm list: ANSI IRM from a list", (unsigned)g.carried.insertMode, 1, "");
+  eq_u("sm list: ANSI LNM from the same list", (unsigned)g.carried.lnm, 1, "");
+
+  rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
   put(&g, "\033[1;2H\033[?4hX");
   eq_text(&g, 0, 8, "AXCD    ", "`?4h` is DECSCLM, not IRM: X overwrote B, the tail did not ride");
@@ -4216,6 +4231,69 @@ static void geo_irm()
        "it is terminal state, like DECAWM and the tab table (I38's ruling on the other axis)");
   put(&g, "\033[?1049l");
   eq_u("and leaving finds it where it was", (unsigned)g.carried.insertMode, 1, "");
+}
+
+static void geo_index_margins(void)
+{
+  static RcGrid g;
+
+  rc_reset(&g, 8, 3, 0x07);
+  put(&g, "ABCDEFGH");
+  put(&g, "\033[1;1H\0336");
+  eq_u("decbi: at the left of the page, the cursor stays", (unsigned)g.cx, 0,
+       "MSFT adaptDispatch.cpp:2572-2576: at the left margin the rectangle scrolls, the cursor does not");
+  eq_u("decbi: the first cell is a blank opened at the left", (unsigned)RC_CELLS(&g, 0)[0].ch, ' ',
+       "BackIndex at the left margin scrolls the rectangle right");
+  eq_u("decbi: A rode one column right", (unsigned)RC_CELLS(&g, 0)[1].ch, 'A', "");
+  eq_u("decbi: H fell off the right edge", (unsigned)RC_CELLS(&g, 0)[7].ch, 'G', "");
+
+  rc_reset(&g, 8, 3, 0x07);
+  put(&g, "ABCDEFGH");
+  put(&g, "\033[1;4H\0336");
+  eq_u("decbi: away from the margin the cursor steps left", (unsigned)g.cx, 2, "");
+  eq_text(&g, 0, 8, "ABCDEFGH", "the row is not a scroll");
+
+  rc_reset(&g, 8, 3, 0x07);
+  put(&g, "ABCDEFGH");
+  put(&g, "\033[1;8H\0339");
+  eq_u("decfi: at the right of the page, the cursor stays", (unsigned)g.cx, 7,
+       "MSFT adaptDispatch.cpp:2603 not past the end of the line");
+  eq_u("decfi: A fell off the left", (unsigned)RC_CELLS(&g, 0)[0].ch, 'B',
+       "ForwardIndex at the right margin scrolls the rectangle left");
+  eq_u("decfi: a blank opened at the right", (unsigned)RC_CELLS(&g, 0)[7].ch, ' ', "");
+}
+
+static void geo_decrqss(void)
+{
+  static RcGrid g;
+  struct RcReportItem it;
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033P$qm\033\\");
+  eq_u("rqss: SGR arms a reply", (unsigned)rc_report_pending(&g), 1, "DCS $ q m");
+  eq_u("rqss: the kind is DECRQSS, not DCS-discard", (unsigned)rc_report_take(&g, &it), (unsigned)RC_REP_DECRQSS, "");
+  eq_u("rqss: SGR is a valid id (DEC STD 070: 1)", (unsigned)it.status, 1u, "");
+  eq_u("rqss: and it is not a silent DCS", (unsigned)un(&g, RC_UN_DCS), 0, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033[2;3r\033P$qr\033\\");
+  eq_u("rqss: DECSTBM arms a reply", (unsigned)rc_report_pending(&g), 1, "");
+  rc_report_take(&g, &it);
+  eq_u("rqss: DECSTBM is valid", (unsigned)it.status, 1u, "");
+  eq_u("rqss: the region top is in the payload", (unsigned)it.y, 2u, "1-based, as the setting itself is");
+  eq_u("rqss: the region bottom is in the payload", (unsigned)it.x, 3u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033P$q+\033\\");
+  eq_u("rqss: unknown id still answers", (unsigned)rc_report_pending(&g), 1,
+       "MSFT adaptDispatch.cpp:4287 DCS 0 $ r ST");
+  rc_report_take(&g, &it);
+  eq_u("rqss: unknown is status 0", (unsigned)it.status, 0u, "not a vote in RC_UN_DCS");
+  eq_u("rqss: unknown does not vote DCS", (unsigned)un(&g, RC_UN_DCS), 0, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033Pq#0;2;0;0;0;0;1Y\033\\");
+  eq_u("sixel is still a DCS discard", (unsigned)un(&g, RC_UN_DCS), 1, "only $ q is DECRQSS");
 }
 
 static void geo_colon()
@@ -5534,6 +5612,35 @@ static void plan_rect_family(void)
 
   putraw(&g, "\033[1\"q\033[!p");
   eq_u("reset: DECSTR clears the pen", (unsigned)g.carried.penProt, 0, "");
+
+  rc_reset_hist(&g, 40, 6, 6, 0x07);
+  putraw(&g, "\033[2;10r");
+  eq_u("cara: a real region is set first", (unsigned)g.carried.regSet, 1, "");
+  const int keepTop = g.carried.regTop, keepBot = g.carried.regBot;
+  putraw(&g, "ABCD");
+  putraw(&g, "\033[1;1;1;1;4$r");
+  eq_u("cara: $r is not DECSTBM", (unsigned)g.carried.regSet, 1,
+       "MSFT adaptDispatch.cpp:1049 DECCARA; an interim $ must not fall into case r");
+  eq_u("cara: the region top stayed", (unsigned)g.carried.regTop, (unsigned)keepTop, "");
+  eq_u("cara: the region bottom stayed", (unsigned)g.carried.regBot, (unsigned)keepBot, "");
+  eq_u("cara: the glyph is untouched", (unsigned)RC_CELLS(&g, 6)[0].ch, 'A', "attributes, not text");
+  eq_u("cara: underline landed on the named cell",
+       (unsigned)(RC_CELLS(&g, 6)[0].attr & RC_LVB_UNDERSCORE), (unsigned)RC_LVB_UNDERSCORE, "");
+  eq_u("cara: the neighbour kept its attributes",
+       (unsigned)(RC_CELLS(&g, 6)[1].attr & RC_LVB_UNDERSCORE), 0u, "B is outside the 1x1 rect");
+
+  rc_reset_hist(&g, 40, 6, 6, 0x07);
+  putraw(&g, "AB");
+  putraw(&g, "\033[1;1;1;1;7$t");
+  eq_u("rara: the glyph is untouched", (unsigned)RC_CELLS(&g, 6)[0].ch, 'A', "");
+  eq_u("rara: reverse toggled on the named cell",
+       (unsigned)(RC_CELLS(&g, 6)[0].attr & RC_LVB_REVERSE), (unsigned)RC_LVB_REVERSE,
+       "MSFT adaptDispatch.cpp:1099 DECRARA XORs the named bits");
+  eq_u("rara: the neighbour is not reversed",
+       (unsigned)(RC_CELLS(&g, 6)[1].attr & RC_LVB_REVERSE), 0u, "");
+  putraw(&g, "\033[1;1;1;1;7$t");
+  eq_u("rara: a second reverse cancels",
+       (unsigned)(RC_CELLS(&g, 6)[0].attr & RC_LVB_REVERSE), 0u, "XOR twice is identity");
 }
 
 static void adopt_anchor(void)
@@ -6244,6 +6351,8 @@ int main(int argc, char **argv)
   geo_margins();
   geo_windowops();
   geo_irm();
+  geo_index_margins();
+  geo_decrqss();
   geo_colon();
   geo_edit();
   geo_jline_stream();

@@ -47,6 +47,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
 | `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
 | `ESC H` | HTS | claims the cursor's column as a tab stop |
+| `ESC 6` / `ESC 9` | DECBI / DECFI | at the left/right margin, inside the vertical region, the margin rectangle scrolls one column (blank opened with the live pen); otherwise the cursor moves one column and stops at the line edge (MSFT `adaptDispatch.cpp:2560-2607`) |
 | `ESC N` / `ESC O` | SS2 / SS3 | the introducer is consumed and the next byte prints as ordinary text — nothing is eaten |
 | `ESC # 8` | DECALN | screen-alignment test: fills the viewport with `E` and clears the scroll region and origin mode with it |
 | `ESC g`, `ESC =`, `ESC >` | visual bell, keypad | counted, nothing happens: this library owns no window to flash and no input encoding to switch |
@@ -85,10 +86,12 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI Ps }` / `CSI Ps ~` | DECIC / DECDC | insert/delete columns within the region's rows; refused for a cursor outside the margins |
 | `CSI ? Ps J` / `CSI ? Ps K` | DECSED / DECSEL | the selective twins of ED/EL: unprotected text goes, attributes stay, protected cells are untouched; DECSEL 0/1 is the line width, the same way EL is |
 | `CSI Ps " q` | DECSCA | the protection pen: `1` protects what is written next, `0`/`2` clear |
+| `CSI Pt;Pl;Pb;Pr;… $ r` | DECCARA | change attributes inside the rectangle; glyphs stay. The SGR list after the four corners is applied as a mask (underline/reverse on the console LVB bits, plus a colour nibble when the list names one). A `$ r` is never DECSTBM |
+| `CSI Pt;Pl;Pb;Pr;… $ t` | DECRARA | XOR the named character attributes inside the rectangle (param `0` flips underline and reverse); a second pass cancels. Glyphs stay |
 
 ### 2.5 DEC private modes
 
-Only the first parameter of an `h`/`l` list acts.
+Every parameter of an `h`/`l` list is applied. An unknown number is counted and skipped; it does not abort the rest of the list.
 
 | Mode | Behaviour |
 |---|---|
@@ -161,6 +164,7 @@ this library has to speak to a program without owning its input handle.
 | `CSI > q` | XTVERSION: this library's name and build stamp, as a device control string |
 | `OSC 4;i;?`, `OSC 10;?`, `OSC 11;?` | the effective colour, as `rgb:RRRR/GGGG/BBBB` |
 | `CSI ? N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not |
+| `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the current setting for SGR (`m`), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`) and DECSCA (`"q`); **0** `$ r` ST for any other `Pt`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
 
 ### 2.10 Text: width, glyphs, wrapping
 
@@ -228,7 +232,6 @@ All of the following are consumed and counted — none of them changes anything 
 | Item | Why |
 |---|---|
 | `CSI 3J` (erase scrollback) | behaves as `2J` — the user's scrollback is not this library's to delete |
-| DECCARA / DECRARA (attribute rectangles) | not modelled; everything else in the rectangular family is (§2.4) |
 | DECRQCRA (rectangle checksum) | nobody else in the reference set has it either |
 
 ### 3.5 Reports
@@ -245,7 +248,7 @@ All of the following are consumed and counted — none of them changes anything 
 
 | Item | Why |
 |---|---|
-| DCS / SOS / PM / APC payloads | the container works; the payload is consumed and discarded whole |
+| DCS / SOS / PM / APC payloads | the container works; the payload is consumed and discarded whole, except `DCS $ q` (DECRQSS, §2.9) |
 | Sixel, kitty graphics, iTerm2 images | there is no pixel plane in front of a buffer this library does not own |
 | OSC 8 hyperlinks | a link is a range, not a cell; the sequence alone buys a user nothing visible |
 | OSC 52 clipboard **read** | answering would place the user's clipboard into the next command line |

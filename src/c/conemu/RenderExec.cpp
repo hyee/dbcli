@@ -215,6 +215,43 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
       w_lit(out, &n, cap, RENDER_BUILD);
       w_lit(out, &n, cap, "\x1b\\");
       break;
+    case RC_REP_DECRQSS:
+      w_lit(out, &n, cap, "\x1bP");
+      w_dec(out, &n, cap, (int)it->status);
+      w_lit(out, &n, cap, "$r");
+      if (it->status)
+      {
+        switch (it->mode)
+        {
+          case 'm':
+            w_lit(out, &n, cap, "0m");
+            break;
+          case 'r':
+            w_dec(out, &n, cap, it->y);
+            w_lit(out, &n, cap, ";");
+            w_dec(out, &n, cap, it->x);
+            w_lit(out, &n, cap, "r");
+            break;
+          case 's':
+            w_dec(out, &n, cap, it->y);
+            w_lit(out, &n, cap, ";");
+            w_dec(out, &n, cap, it->x);
+            w_lit(out, &n, cap, "s");
+            break;
+          case 'q':
+            w_dec(out, &n, cap, it->y);
+            w_lit(out, &n, cap, " q");
+            break;
+          case '"':
+            w_dec(out, &n, cap, it->y);
+            w_lit(out, &n, cap, "\"q");
+            break;
+          default:
+            break;
+        }
+      }
+      w_lit(out, &n, cap, "\x1b\\");
+      break;
     case RC_REP_DA:
       w_lit(out, &n, cap, "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42c");
       break;

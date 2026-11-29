@@ -6,12 +6,12 @@
 # agree, that the compile is clean, and that the shipped copies are byte-identical to the mirror. Change
 # one and you change all three; the gate is the thing that says whether you did.
 #
-# What is deliberately not in here, and why, is spelled out in `TERMINFO.md`. The short version: a
-# capability that describes the *other* parser a session might be read by is a claim about something this
-# renderer does not control, so `smam`/`rmam`, `hts`/`tbc`, `initc`/`ccc` and `flash` stay out even though
-# the renderer models some of them. `smir`/`rmir` are in: this entry is selected only for render.dll, and
-# the spelling is ANSI `CSI 4 h/l` (IRM), never the private `CSI ?4 h/l` (DECSCLM). `xenl` is absent
-# because it was measured absent.
+# What is deliberately not in here, and why, is spelled out in `TERMINFO.md`. This entry is selected
+# only for render.dll, so it may name sequences the native model really honours: `smir`/`rmir` as
+# ANSI `CSI 4 h/l` (never the private `CSI ?4 h/l`, which is DECSCLM), `smam`/`rmam` as `CSI ?7 h/l`
+# (never the ANSI `CSI 7 h/l`), `hts`/`tbc`, and `initc`/`ccc` in the OSC 4 rgb form jline's
+# ColorPalette already emits. `flash` stays out (no window to flash). `xenl` is absent because it
+# was measured absent.
 # `kmous` is in: the reports it names are produced here, and a session that selects another report
 # encoding says so with its own mode.
 #
@@ -20,7 +20,7 @@
 # decoder and asserts what reaches the wire.
 
 windows-render|render.dll's own entry, forked from windows-conemu (same dialect at the fork, free to diverge): ANSI as the native renderer paints it (margin wrap is immediate, so no xenl; every erase fills with the colours on the pen; the replies it advertises are replies it really sends),
-	am, bce, msgr,
+	am, bce, ccc, msgr,
 	colors#256, cols#80, it#8, lines#24, pairs#64,
 	bel=^G, bold=\E[1m, cbt=\E[Z, clear=\E[H\E[2J,
 	cr=^M, cub=\E[%p1%dD, cub1=^H, cud=\E[%p1%dB, cud1=\E[B,
@@ -32,7 +32,9 @@ windows-render|render.dll's own entry, forked from windows-conemu (same dialect 
 	il=\E[%p1%dL, il1=\E[L,
 	dl=\E[%p1%dM, dl1=\E[M,
 	ich=\E[%p1%d@, ich1=\E[@, dch=\E[%p1%dP, dch1=\E[P, ech=\E[%p1%dX, rep=%p1%c\E[%p2%{1}%-%db,
-	smir=\E[4h, rmir=\E[4l,
+	smir=\E[4h, rmir=\E[4l, smam=\E[?7h, rmam=\E[?7l,
+	hts=\EH, tbc=\E[3g,
+	initc=\E]4;%p1%d;rgb\:%p2%{255}%*%{1000}%/%2.2X/%p3%{255}%*%{1000}%/%2.2X/%p4%{255}%*%{1000}%/%2.2X\E\\,
 	el=\E[K, ed=\E[J, el1=\E[1K,
 	home=\E[H, hpa=\E[%i%p1%dG, vpa=\E[%i%p1%dd,
 	ind=^J, indn=\E[%p1%dS, rin=\E[%p1%dT, ri=\EM, nel=\EE, ht=^I,

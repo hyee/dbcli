@@ -143,11 +143,24 @@ public class CapsDump
     {
       expect( "smir advertised (ANSI IRM, never CSI ?4)", raw( strs, Capability.enter_insert_mode ), "\\E[4h" );
       expect( "rmir advertised (ANSI IRM, never CSI ?4)", raw( strs, Capability.exit_insert_mode ), "\\E[4l" );
+      expect( "smam advertised (DECSET 7, never CSI 7)", raw( strs, Capability.enter_am_mode ), "\\E[?7h" );
+      expect( "rmam advertised (DECRST 7)", raw( strs, Capability.exit_am_mode ), "\\E[?7l" );
+      expect( "hts advertised (renderer owns the tab table)", raw( strs, Capability.set_tab ), "\\EH" );
+      expect( "tbc advertised (CSI 3g clears the table)", raw( strs, Capability.clear_all_tabs ), "\\E[3g" );
+      expect( "initc advertised (OSC 4 rgb, ColorPalette.XTERM_INITC)", raw( strs, Capability.initialize_color ),
+              "\\E]4;%p1%d;rgb\\:%p2%{255}%*%{1000}%/%2.2X/%p3%{255}%*%{1000}%/%2.2X/%p4%{255}%*%{1000}%/%2.2X\\E\\\\" );
+      expect( "ccc advertised", bools.contains( Capability.can_change ), true );
     }
     else
     {
       expect( "smir NOT advertised (windows-conemu: other parser discards IRM)", raw( strs, Capability.enter_insert_mode ), null );
       expect( "rmir NOT advertised (windows-conemu: other parser discards IRM)", raw( strs, Capability.exit_insert_mode ), null );
+      expect( "smam NOT advertised", raw( strs, Capability.enter_am_mode ), null );
+      expect( "rmam NOT advertised", raw( strs, Capability.exit_am_mode ), null );
+      expect( "hts NOT advertised (no reader; CEAnsi drops ESC H)", raw( strs, Capability.set_tab ), null );
+      expect( "tbc NOT advertised (no reader; CEAnsi drops CSI 3g)", raw( strs, Capability.clear_all_tabs ), null );
+      expect( "initc NOT advertised", raw( strs, Capability.initialize_color ), null );
+      expect( "ccc NOT advertised", bools.contains( Capability.can_change ), false );
     }
     expect( "in NOT advertised", bools.contains( Capability.insert_null_glitch ), false );
     expect( "mc5i NOT advertised", bools.contains( Capability.prtr_silent ), false );
@@ -155,8 +168,6 @@ public class CapsDump
     expect( "max_colors", ints.get( Capability.max_colors ), 256 );
     expect( "init_tabs", ints.get( Capability.init_tabs ), 8 );
     expect( "cbt advertised (the Shift-Tab name a reader binds)", raw( strs, Capability.back_tab ), "\\E[Z" );
-    expect( "hts NOT advertised (no reader; CEAnsi drops ESC H)", raw( strs, Capability.set_tab ), null );
-    expect( "tbc NOT advertised (no reader; CEAnsi drops CSI 3g)", raw( strs, Capability.clear_all_tabs ), null );
     expect( "smacs", raw( strs, Capability.enter_alt_charset_mode ), "\\E(0" );
     expect( "rmacs", raw( strs, Capability.exit_alt_charset_mode ), "\\E(B" );
     expect( "acsc pairs (xterm's identity map)", raw( strs, Capability.acs_chars ).length() / 2, 26 );
@@ -170,10 +181,6 @@ public class CapsDump
     expect( "u6 (the answer's shape, with %i)", raw( strs, Capability.user6 ), "\\E[%i%d;%dR" );
     expect( "u7 (the query)", raw( strs, Capability.user7 ), "\\E[6n" );
     expect( "kmous (the X10 prefix the default family sends; xterm-256color declares \\E[<, the SGR prefix -- a deliberate divergence)", raw( strs, Capability.key_mouse ), "\\E[M" );
-    expect( "initc NOT advertised", raw( strs, Capability.initialize_color ), null );
-    expect( "ccc NOT advertised", bools.contains( Capability.can_change ), false );
-    expect( "smam NOT advertised", raw( strs, Capability.enter_am_mode ), null );
-    expect( "rmam NOT advertised", raw( strs, Capability.exit_am_mode ), null );
     expect( "ich1 (Display line editing)", raw( strs, Capability.insert_character ), "\\E[@" );
     expect( "dch1 (Display line editing)", raw( strs, Capability.delete_character ), "\\E[P" );
     expect( "parm_ich", raw( strs, Capability.parm_ich ), "\\E[%p1%d@" );
@@ -222,6 +229,13 @@ public class CapsDump
     {
       expect( "smir bytes are CSI 4 h, not CSI ?4 h", Curses.tputs( raw( strs, Capability.enter_insert_mode ) ), E + "[4h" );
       expect( "rmir bytes are CSI 4 l, not CSI ?4 l", Curses.tputs( raw( strs, Capability.exit_insert_mode ) ), E + "[4l" );
+      expect( "smam bytes are CSI ?7 h, not CSI 7 h", Curses.tputs( raw( strs, Capability.enter_am_mode ) ), E + "[?7h" );
+      expect( "rmam bytes are CSI ?7 l, not CSI 7 l", Curses.tputs( raw( strs, Capability.exit_am_mode ) ), E + "[?7l" );
+      expect( "hts bytes are ESC H", Curses.tputs( raw( strs, Capability.set_tab ) ), E + "H" );
+      expect( "tbc bytes are CSI 3 g", Curses.tputs( raw( strs, Capability.clear_all_tabs ) ), E + "[3g" );
+      expect( "initc(1,1000,0,0) is OSC 4 rgb",
+              Curses.tputs( raw( strs, Capability.initialize_color ), 1, 1000, 0, 0 ),
+              E + "]4;1;rgb:FF/00/00" + E + "\\" );
     }
     expect( "setaf(3) first arm", Curses.tputs( raw( strs, Capability.set_a_foreground ), 3 ), E + "[33m" );
     expect( "setaf(9) second arm", Curses.tputs( raw( strs, Capability.set_a_foreground ), 9 ), E + "[91m" );
