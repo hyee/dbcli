@@ -1518,7 +1518,7 @@ static void geo_gaps(void)
   put(&g, "\033[7");
   put(&g, "\033[3;18H");
   put(&g, "\033[2;4r\033[3;17s");
-  put(&g, "\033[?4h");
+  put(&g, "\033[4h");
   const int savedY = g.cy, savedX = g.cx;
   put(&g, "\033#8");
   eq_u("the cursor is at the window's top row, not at the saved place", (unsigned)g.cy,
@@ -1547,7 +1547,7 @@ static void geo_gaps(void)
   put(&g, "x");
   eq_u("a write after the fill lands at the top-left", (unsigned)RC_CELLS(&g, g.rows - g.winRows)[0].ch,
        (unsigned)'x', "the cursor is where DECALN left it, and the row was not re-filled");
-  put(&g, "\033[?4$p");
+  put(&g, "\033[4$p");
   {
     struct RcReportItem it;
     rc_report_take(&g, &it);
@@ -3676,25 +3676,25 @@ static void geo_decrpm_unmodelled()
   }
 
   rc_reset(&g, 20, 6, 0x07);
-  put(&g, "\033[?1h\033[?4h\033[?6h\033[?69h\033[?2004h\033[?2026h\033[?2048h\033[?1$p\033[?4$p\033[?6$p\033[?69$p"
+  put(&g, "\033[?1h\033[?6h\033[?69h\033[?2004h\033[?2026h\033[?2048h\033[?1$p\033[?6$p\033[?69$p"
           "\033[?2004$p\033[?2026$p\033[?2048$p");
-  eq_u("every state-holding id answers", (unsigned)rc_report_pending(&g), 7,
+  eq_u("every state-holding id answers", (unsigned)rc_report_pending(&g), 6,
        "if one of these drops, the caller reads NOT_SUPPORTED for a mode we do hold."
-       " ?3 is deliberately NOT in this seven: it answers from a permanent 4, never from a bit, and its"
-       " legs are geo_deccolm");
+       " ?3 is deliberately NOT in this six: it answers from a permanent 4, never from a bit, and its"
+       " legs are geo_deccolm. ?4 is DECSCLM, not IRM, so it is not in this list either.");
   eq_u("and answering them votes nothing", g.nUnsupported[RC_UN_MODE], 0, "");
   {
     struct RcReportItem it;
     int bad = 0;
-    for (int q = 0; q < 7; q++)
+    for (int q = 0; q < 6; q++)
     {
       if (!rc_report_take(&g, &it) || it.status != 1) bad = q + 1;
     }
-    eq_u("and all seven answer set, DEC's way", (unsigned)bad, 0u,
-         "the value IS the slot that went wrong (1-based): 0 = every one of the seven answered 1 = set, which is"
+    eq_u("and all six answer set, DEC's way", (unsigned)bad, 0u,
+         "the value IS the slot that went wrong (1-based): 0 = every one of the six answered 1 = set, which is"
          " what the payload earned by setting them. A 2 here is the pre-#93 inversion (this build used to send"
          " 2 for set) or a bit lost between the DECSET and the query");
-    eq_u("the queue gave up all seven", (unsigned)rc_report_pending(&g), 0u, "");
+    eq_u("the queue gave up all six", (unsigned)rc_report_pending(&g), 0u, "");
   }
   grid_ok(&g, "geo_decrpm_silence");
 }
@@ -4130,23 +4130,26 @@ static void geo_irm()
 
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
-  put(&g, "\033[1;2H\033[?4hX");
+  put(&g, "\033[1;2H\033[4hX");
   eq_text(&g, 0, 8, "AXBCD   ", "a written glyph opens room for itself and the tail rides right");
   eq_u("and the cursor stands after the glyph it wrote", (unsigned)g.cx, 2, "");
   put(&g, "Y");
   eq_text(&g, 0, 8, "AXYBCD  ", "the next one pushes again from where the cursor is now");
-  put(&g, "\033[?4lZ");
-  eq_text(&g, 0, 8, "AXYZCD  ", "`?4l` is back to overwriting: the cell under the cursor is replaced, not moved");
+  put(&g, "\033[4lZ");
+  eq_text(&g, 0, 8, "AXYZCD  ", "`4l` is back to overwriting: the cell under the cursor is replaced, not moved");
   eq_u("and the row's tail did not ride along", (unsigned)g.cx, 4, "one column for one glyph, no push");
+  eq_u("IRM is the ANSI spelling, so neither 4h nor 4l is unknown", (unsigned)un(&g, RC_UN_MODE), 0, "");
 
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
-  put(&g, "\033[1;2H\033[4hX");
-  eq_text(&g, 0, 8, "AXBCD   ", "the ANSI spelling of the same mode (MSFT registers 4, ghostty tags it ansi)");
-  eq_u("and it was not counted as an unknown mode", (unsigned)un(&g, RC_UN_MODE), 0, "");
+  put(&g, "\033[1;2H\033[?4hX");
+  eq_text(&g, 0, 8, "AXCD    ", "`?4h` is DECSCLM, not IRM: X overwrote B, the tail did not ride");
+  eq_u("and insertMode stayed off", (unsigned)g.carried.insertMode, 0, "");
+  eq_u("the private spelling is an unmodelled mode", (unsigned)un(&g, RC_UN_MODE), 1,
+       "ghostty modes.zig: CSI 4 h = insert, CSI ?4 h = slow_scroll; this library has no DECSCLM surface");
 
   rc_reset(&g, 6, 3, 0x07);
-  put(&g, "\033[?4hABCDEF");
+  put(&g, "\033[4hABCDEF");
   eq_text(&g, 0, 6, "ABCDEF", "each glyph opened room for itself until the row was full, and the last one "
                               "reached the margin where there is nothing left to push");
   put(&g, "\033[1;5HZ");
@@ -4159,7 +4162,7 @@ static void geo_irm()
     const uint16_t wide = 0x3042;
     put(&g, "AB");
     putu(&g, &wide, 1);
-    put(&g, "\033[?4h");
+    put(&g, "\033[4h");
     put(&g, "\033[1;3H");
     put(&g, "X");
     eq_u("the glyph stands where the cursor was", RC_CELLS(&g, 0)[2].ch, 'X',
@@ -4174,25 +4177,25 @@ static void geo_irm()
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "ABCDEFGHIJKLMNOP");
   rc_clear_dirty(&g);
-  put(&g, "\033[?4h\033[1;5HZ");
+  put(&g, "\033[4h\033[1;5HZ");
   eq_u("an IRM write claims from the cursor", (unsigned)RC_LO(&g, 0), 4, "where its first changed cell is");
   eq_u("to the end of the row", (unsigned)RC_HI(&g, 0), 19, "P moved one column right, so the screen must hear about it");
 
   rc_reset(&g, 20, 6, 0x07);
   {
     struct RcReportItem it;
-    put(&g, "\033[?4$p");
-    rc_report_take(&g, &it);
-    eq_u("a fresh grid is in replace mode", (unsigned)it.status, 2, "off is a state, not an absence");
-    put(&g, "\033[?4h\033[?4$p");
-    rc_report_take(&g, &it);
-    eq_u("`?4h` is the difference the reply carries", (unsigned)it.status, 1, "");
     put(&g, "\033[4$p");
     rc_report_take(&g, &it);
-    eq_u("and the ANSI spelling answers the same question", (unsigned)it.status, 1,
-         "the mode was set by that spelling, so a probe using it must not be told the number is unknown");
-    eq_u("with nothing left counted", (unsigned)un(&g, RC_UN_MODE), 0,
-         "IRM is modelled, so neither `4h` nor `4$p` is a mode this build cannot name");
+    eq_u("a fresh grid is in replace mode", (unsigned)it.status, 2, "off is a state, not an absence");
+    put(&g, "\033[4h\033[4$p");
+    rc_report_take(&g, &it);
+    eq_u("`4h` is the difference the reply carries", (unsigned)it.status, 1, "");
+    put(&g, "\033[?4$p");
+    rc_report_take(&g, &it);
+    eq_u("the private query is not IRM", (unsigned)it.status, 0,
+         "DECSCLM is unmodelled; answering 1/2 would be the old alias");
+    eq_u("IRM itself still has no unknown vote", (unsigned)un(&g, RC_UN_MODE), 0,
+         "the ANSI spelling is modelled; the private query is answered 0 without a set/reset");
     put(&g, "\033[2026$p");
     eq_u("while a number with no ANSI registration is still counted", (unsigned)un(&g, RC_UN_MODE), 1,
          "ANSI 2026 does not exist; answering it would be inventing the spelling (the rest of the "
@@ -4200,13 +4203,13 @@ static void geo_irm()
   }
 
   rc_reset(&g, 10, 3, 0x07);
-  put(&g, "\033[?4hAB");
+  put(&g, "\033[4hAB");
   put(&g, "\033[1;2H\033c");
   eq_u("RIS is back in replace mode", (unsigned)g.carried.insertMode, 0, "");
-  put(&g, "\033[?4h");
+  put(&g, "\033[4h");
   put(&g, "\033[!p");
   eq_u("and so is DECSTR", (unsigned)g.carried.insertMode, 0, "the same list MSFT's SoftReset works through");
-  put(&g, "\033[?4h");
+  put(&g, "\033[4h");
   eq_u("the mode is on again for the alt's sake", (unsigned)g.carried.insertMode, 1, "setup");
   put(&g, "\033[?1049h");
   eq_u("entering the alternate screen does not change it", (unsigned)g.carried.insertMode, 1,
@@ -5413,12 +5416,12 @@ static void plan_xt_modes(void)
   eq_u("xt: one slot, last save wins", (unsigned)(g.carried.mouseModes & 0x0002u), 0,
        "the second save recorded off, so the restore closed the bit the h had opened (bit 1 is ?1000)");
 
-  putraw(&g, "\033[?4h\033[?4s\033[?4l\033c\033[?4h");
-  putraw(&g, "\033[?4r");
-  eq_u("xt: RIS cleared the table", (unsigned)g.carried.insertMode, 0, "no save survived, so the restore reads off");
-  putraw(&g, "\033[?4h\033[?4s\033[?4l\033[!p");
-  putraw(&g, "\033[?4r");
-  eq_u("xt: DECSTR kept the table", (unsigned)g.carried.insertMode, 1, "the save outlived the soft reset");
+  putraw(&g, "\033[?2004h\033[?2004s\033[?2004l\033c\033[?2004h");
+  putraw(&g, "\033[?2004r");
+  eq_u("xt: RIS cleared the table", (unsigned)g.carried.bracketedPaste, 0, "no save survived, so the restore reads off");
+  putraw(&g, "\033[?2004h\033[?2004s\033[?2004l\033[!p");
+  putraw(&g, "\033[?2004r");
+  eq_u("xt: DECSTR kept the table", (unsigned)g.carried.bracketedPaste, 1, "the save outlived the soft reset");
 
   rc_reset_hist(&g, 80, 24, 24, 0x07);
   putraw(&g, "\033[?2026h\033[?2026s\033[?2026r");

@@ -1215,6 +1215,7 @@ enum
 
 #define RC_MSP_PRIV 0
 #define RC_MSP_BOTH 1
+#define RC_MSP_ANSI 2
 
 typedef struct RcModeSpec
 {
@@ -1233,7 +1234,10 @@ static constexpr RcModeSpec rc_modes[] =
   {     1, RC_MOD_CURSORKEYS, RC_MSP_PRIV, 1, 1, 0, 1, 1 },
   {     2, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
   {     3, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  {     4, RC_MOD_INSERT,     RC_MSP_BOTH, 1, 1, 0, 1, 1 },
+  // IRM is ANSI-only (`CSI 4 h/l`). `CSI ?4 h` is DECSCLM (slow scroll); this
+  // library has no such surface, so the private spelling is ignored, not aliased
+  // onto insert (ghostty modes.zig: insert ansi=true, slow_scroll private 4).
+  {     4, RC_MOD_INSERT,     RC_MSP_ANSI, 0, 1, 0, 1, 1 },
   {     6, RC_MOD_ORIGIN,     RC_MSP_PRIV, 0, 1, 0, 1, 1 },
   {     7, RC_MOD_WRAP,       RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {     9, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
@@ -1393,10 +1397,17 @@ static void mode_reset_walk(RcGrid *g, int ris)
   }
 }
 
-static int mode_status(const RcGrid *g, int id, int *out)
+static int mode_spelling_ok(const RcModeSpec *m, uint8_t priv)
+{
+  if (priv == '?') return m->spell == RC_MSP_PRIV || m->spell == RC_MSP_BOTH;
+  if (priv == 0) return m->spell == RC_MSP_ANSI || m->spell == RC_MSP_BOTH;
+  return 0;
+}
+
+static int mode_status(const RcGrid *g, int id, uint8_t priv, int *out)
 {
   const RcModeSpec *m = rc_mode_find(id);
-  if (!m) return 0;
+  if (!m || !mode_spelling_ok(m, priv)) return 0;
   if (m->fld == RC_MOD_NONE) { *out = (m->num == 2) ? 3 : 4; return 1; }
   if (m->fld == RC_MOD_SAVECUR || m->fld == RC_MOD_REFUSED) return 0;
   *out = mode_get(g, m) ? 1 : 2;
@@ -1670,7 +1681,7 @@ case 'h': case 'l':
       const int on = (final == 'h');
       const int v = g->nArgs ? g->args[0] : 0;
       const RcModeSpec *m = rc_mode_find(v);
-      if (!m || (g->priv != '?' && !(g->priv == 0 && m->spell == RC_MSP_BOTH)))
+      if (!m || !mode_spelling_ok(m, g->priv))
         ignored(g, RC_UN_MODE);
       else
         mode_set(g, m, on);
@@ -1690,7 +1701,7 @@ case 'p':
       if (interim_is(g, '$') && g->nArgs == 1 &&
           (g->priv == '?' || (g->priv == 0 && g->args[0] == 4)))
       {
-        if (!mode_status(g, g->args[0], &st)) st = 0;
+        if (!mode_status(g, g->args[0], g->priv, &st)) st = 0;
         arm_report(g, RC_REP_DECRPM, g->args[0], st, 0);
       }
       else if (interim_is(g, '!') && !g->priv && !g->nArgs) soft_reset(g);

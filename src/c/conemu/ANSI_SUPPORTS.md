@@ -96,7 +96,7 @@ Only the first parameter of an `h`/`l` list acts.
 | `?47`, `?1047`, `?1049` | the alternate screen — one behaviour for all three spellings. Entering snapshots the main viewport (cells, row state and DECSCA protection) and clears; leaving restores all of it; the alternate screen has no scrollback of its own, but the main screen's pending scroll debt is kept and paid, so the lines that scrolled out stay in the host's scrollback |
 | `?1048` | save / restore the cursor |
 | `?7` | autowrap. Off, the last cell is overwritten in place, no row below is started, and a glyph that cannot fit is dropped whole rather than split |
-| `?4` and `4` | insert mode (IRM): an ordinary written glyph opens room for itself |
+| `4` | insert mode (IRM): an ordinary written glyph opens room for itself. The private spelling `?4` is DECSCLM (slow scroll) and is not modelled — it does not arm insert |
 | `20` | linefeed/newline mode (LNM): set (the default, console parity) LF/VT/FF also return the column; reset they only move down. RIS restores the set default; DECSTR leaves it |
 | `?1` | application cursor keys: stored and answerable; the key bytes themselves belong to the input side |
 | `?6`, `?69` | origin mode and the margin gate — see §2.4 |
@@ -106,7 +106,7 @@ Only the first parameter of an `h`/`l` list acts.
 | `?9`, `?1000`, `?1002`, `?1003`, `?1005`, `?1006`, `?1015`, `?1016` | mouse tracking and encoding: one bit each; the console's own mouse input is genuinely armed; the report format is the armed one (legacy X10, UTF-8 coordinates, SGR, urxvt, SGR-with-pixels) — see §2.12 |
 | `?1004` | focus tracking, reported as `CSI I` / `CSI O` — see §2.12 |
 | `?1001` | recognised and refused |
-| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. One slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, insert, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
+| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. One slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
 
 ### 2.6 Cursor shape and soft reset
 
@@ -216,6 +216,7 @@ All of the following are consumed and counted — none of them changes anything 
 | Item | Why |
 |---|---|
 | `?12` cursor blink, `?8` columns, keypad and meta-key modes | want a blink bit, a second column mode, or a key *producer* — the input side is not this library's |
+| `?4` DECSCLM (slow scroll) | no such surface; the query answers **0**. It is not an alias of IRM (`CSI 4 h`) |
 | `?3` 132 columns, `?40` | means resizing the user's window; the query for it answers **4** (permanently reset) |
 | `?5` reverse video as a screen-wide mode | collides with how the console's own attributes are folded and re-imported |
 | `?45` reverse wraparound, `?2005` background-colour erase | each contradicts the wrap/erase contract this renderer advertises |

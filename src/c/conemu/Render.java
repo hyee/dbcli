@@ -2151,15 +2151,15 @@ public class Render {
         if (!standardGeometry("the insert-mode leg")) return;
         final long[] a = stats(handle);
         paint("a row of text", "\u001b[10;1HABCDEFGH");
-        paint("IRM on, home to column 5, write one glyph", "\u001b[?4h\u001b[10;5HZ");
+        paint("IRM on, home to column 5, write one glyph", "\u001b[4h\u001b[10;5HZ");
         cell("the glyph stands where the cursor was", winT + 9, 4, 'Z', DEF);
         cell("and E, which the write displaced, is one column right of it", winT + 9, 5, 'E', DEF);
         cell("with the rest of the row riding along", winT + 9, 7, 'G', DEF);
-        paint("IRM off: the next cell is overwritten, not pushed", "\u001b[?4lY");
+        paint("IRM off: the next cell is overwritten, not pushed", "\u001b[4lY");
         cell("Y took the column under the cursor", winT + 9, 5, 'Y', DEF);
         cell("and what stood there moved nobody", winT + 9, 6, 'F', DEF);
 
-        paint("restate it, arm the mode, home the cursor", "\u001b[10;1HABCDEFGH\u001b[?4h\u001b[10;5H");
+        paint("restate it, arm the mode, home the cursor", "\u001b[10;1HABCDEFGH\u001b[4h\u001b[10;5H");
         gate("the rebuild is accepted", readopt(handle) == 1, "readopt refused");
         paint("one glyph, with nobody having re-armed the mode", "X");
         cell("X is at the cursor", winT + 9, 4, 'X', DEF);

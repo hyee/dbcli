@@ -11,6 +11,7 @@ windows-render|render.dll's own entry -- measured against the native renderer; f
 	il=\E[%p1%dL, il1=\E[L,
 	dl=\E[%p1%dM, dl1=\E[M,
 	ich=\E[%p1%d@, ich1=\E[@, dch=\E[%p1%dP, dch1=\E[P, ech=\E[%p1%dX, rep=%p1%c\E[%p2%{1}%-%db,
+	smir=\E[4h, rmir=\E[4l,
 	el=\E[K, ed=\E[J, el1=\E[1K,
 	home=\E[H, hpa=\E[%i%p1%dG, vpa=\E[%i%p1%dd,
 	ind=^J, indn=\E[%p1%dS, rin=\E[%p1%dT, ri=\EM, nel=\EE, ht=^I,

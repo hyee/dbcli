@@ -46,7 +46,7 @@ check, and the reason is about the session a program would actually get.
 | Left out | Why |
 |---|---|
 | `smam` / `rmam` (autowrap on/off) | the renderer models it, but the entry also describes sessions read by ConEmu's own parser, which ignores the sequence. Declaring it would be a claim about a parser this library does not own. |
-| `smir` / `rmir` / `mir` (insert mode) | same shape as autowrap: the mode works here, the other parser discards it. |
+| `smir` / `rmir` / `mir` (insert mode) | **`windows-conemu`:** omitted — the other parser discards it. **`windows-render`:** `smir=\E[4h` / `rmir=\E[4l` are advertised (ANSI IRM, never `CSI ?4`); `mir` stays out because a reader that can move during insert already has ICH. |
 | `hts` / `tbc` (tab stops) | the tab *table* is modelled, but the same other-parser argument applies, and declaring a stop that the reader cannot rely on is worse than declaring the default interval alone -- which is what `it#8` does. |
 | `initc` / `ccc` (colour initialisation) | the palette really changes here, but a program asking "can this terminal set colours?" gets an answer that also covers sessions where it cannot. |
 | `smkx` / `rmkx` (keypad transmit mode) | an input-side mode, and input in this terminal arrives as console records, not as a mode a stream can switch. |

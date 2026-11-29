@@ -137,7 +137,18 @@ public class CapsDump
     expect( "am advertised", bools.contains( Capability.auto_right_margin ), true );
     expect( "xenl NOT advertised (wrap is immediate)", bools.contains( Capability.eat_newline_glitch ), false );
     expect( "bce advertised", bools.contains( Capability.back_color_erase ), true );
-    expect( "mir NOT advertised (IRM has no body)", bools.contains( Capability.move_insert_mode ), false );
+    expect( "mir NOT advertised (cursor motion during IRM is ICH, not a boolean)", bools.contains( Capability.move_insert_mode ), false );
+    boolean renderEntry = text.startsWith( "windows-render" );
+    if ( renderEntry )
+    {
+      expect( "smir advertised (ANSI IRM, never CSI ?4)", raw( strs, Capability.enter_insert_mode ), "\\E[4h" );
+      expect( "rmir advertised (ANSI IRM, never CSI ?4)", raw( strs, Capability.exit_insert_mode ), "\\E[4l" );
+    }
+    else
+    {
+      expect( "smir NOT advertised (windows-conemu: other parser discards IRM)", raw( strs, Capability.enter_insert_mode ), null );
+      expect( "rmir NOT advertised (windows-conemu: other parser discards IRM)", raw( strs, Capability.exit_insert_mode ), null );
+    }
     expect( "in NOT advertised", bools.contains( Capability.insert_null_glitch ), false );
     expect( "mc5i NOT advertised", bools.contains( Capability.prtr_silent ), false );
     expect( "ncv NOT advertised", ints.get( Capability.no_color_video ), null );
@@ -207,6 +218,11 @@ public class CapsDump
     expect( "ich(1)", Curses.tputs( raw( strs, Capability.parm_ich ), 1 ), E + "[1@" );
     expect( "dch(2)", Curses.tputs( raw( strs, Capability.parm_dch ), 2 ), E + "[2P" );
     expect( "ich1()", Curses.tputs( raw( strs, Capability.insert_character ) ), E + "[@" );
+    if ( renderEntry )
+    {
+      expect( "smir bytes are CSI 4 h, not CSI ?4 h", Curses.tputs( raw( strs, Capability.enter_insert_mode ) ), E + "[4h" );
+      expect( "rmir bytes are CSI 4 l, not CSI ?4 l", Curses.tputs( raw( strs, Capability.exit_insert_mode ) ), E + "[4l" );
+    }
     expect( "setaf(3) first arm", Curses.tputs( raw( strs, Capability.set_a_foreground ), 3 ), E + "[33m" );
     expect( "setaf(9) second arm", Curses.tputs( raw( strs, Capability.set_a_foreground ), 9 ), E + "[91m" );
     expect( "setaf(196) third arm", Curses.tputs( raw( strs, Capability.set_a_foreground ), 196 ), E + "[38;5;196m" );
