@@ -172,7 +172,7 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
       break;
     }
     case RC_REP_DECRPM:
-      w_lit(out, &n, cap, "\x1b[?");
+      w_lit(out, &n, cap, it->x == (uint16_t)'?' ? "\x1b[?" : "\x1b[");
       w_dec(out, &n, cap, it->mode);
       w_lit(out, &n, cap, ";");
       w_dec(out, &n, cap, it->status);
@@ -224,8 +224,12 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
         switch (it->mode)
         {
           case 'm':
-            w_lit(out, &n, cap, "0m");
+          {
+            char sgr[80];
+            rc_sgr_decrqss(g, sgr, (int)sizeof sgr);
+            w_lit(out, &n, cap, sgr);
             break;
+          }
           case 'r':
             w_dec(out, &n, cap, it->y);
             w_lit(out, &n, cap, ";");

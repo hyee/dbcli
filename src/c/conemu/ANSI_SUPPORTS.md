@@ -100,7 +100,7 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | `?1048` | save / restore the cursor |
 | `?7` | autowrap. Off, the last cell is overwritten in place, no row below is started, and a glyph that cannot fit is dropped whole rather than split |
 | `4` | insert mode (IRM): an ordinary written glyph opens room for itself. The private spelling `?4` is DECSCLM (slow scroll) and is not modelled — it does not arm insert |
-| `20` | linefeed/newline mode (LNM): set (the default, console parity) LF/VT/FF also return the column; reset they only move down. RIS restores the set default; DECSTR leaves it |
+| `20` | linefeed/newline mode (LNM), **ANSI only** (`CSI 20 h/l`). Set (the default, console parity) LF/VT/FF also return the column; reset they only move down. RIS restores the set default; DECSTR leaves it. `CSI ?20` is not LNM |
 | `?1` | application cursor keys: stored and answerable; the key bytes themselves belong to the input side |
 | `?6`, `?69` | origin mode and the margin gate — see §2.4 |
 | `?2004` | bracketed paste: stored and reported; the paste markers themselves are injected by the host program |
@@ -163,8 +163,8 @@ this library has to speak to a program without owning its input handle.
 | `CSI 22 t` / `CSI 23 t` | push / pop the title, two levels deep |
 | `CSI > q` | XTVERSION: this library's name and build stamp, as a device control string |
 | `OSC 4;i;?`, `OSC 10;?`, `OSC 11;?` | the effective colour, as `rgb:RRRR/GGGG/BBBB` |
-| `CSI ? N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not |
-| `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the current setting for SGR (`m`), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`) and DECSCA (`"q`); **0** `$ r` ST for any other `Pt`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
+| `CSI ? N $ p` / `CSI N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not. The reply keeps the query's spelling: private modes answer `CSI ? N ; Ps $ y`, ANSI IRM (`4`) and LNM (`20`) answer without the question mark |
+| `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the current setting for SGR (`m`, the live pen as `0` plus the bits that differ from the default), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`, `0` when nobody has claimed a shape), and DECSCA (`"q`); **0** `$ r` ST for any other `Pt`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
 
 ### 2.10 Text: width, glyphs, wrapping
 

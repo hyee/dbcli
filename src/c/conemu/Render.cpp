@@ -927,6 +927,54 @@ static void sgr_apply(RcGrid *g, const int *a, int n)
   g->attr = rc_attr(g, s);
 }
 
+int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
+{
+  if (!out || cap < 3) return 0;
+  int n = 0;
+  out[n++] = '0';
+  const RcSgr *s = &g->sgr;
+  const int defFg = attr_to_index(g->carried.defAttr & 0x0F);
+  const int defBg = attr_to_index((g->carried.defAttr >> 4) & 0x0F);
+  const auto add = [&](const char *t)
+  {
+    while (*t && n + 1 < cap) out[n++] = *t++;
+  };
+  const auto addn = [&](int v)
+  {
+    char b[12];
+    snprintf(b, sizeof b, "%d", v);
+    add(b);
+  };
+  if (s->bold) add(";1");
+  if (s->italic) add(";3");
+  if (s->underline) add(";4");
+  if (s->inverse) add(";7");
+  if (s->crossed) add(";9");
+  if (s->fgKind == RC_CLR8B) { add(";38:5:"); addn(s->fg & 0xFF); }
+  else if (s->fgKind == RC_CLR24B)
+  {
+    add(";38:2::"); addn(s->fg & 0xFF); add(":"); addn((s->fg >> 8) & 0xFF); add(":"); addn((s->fg >> 16) & 0xFF);
+  }
+  else if (s->fg != defFg || s->brightFore)
+  {
+    add(";");
+    addn((s->brightFore || (s->fg & 8)) ? (90 + (s->fg & 7)) : (30 + (s->fg & 7)));
+  }
+  if (s->bgKind == RC_CLR8B) { add(";48:5:"); addn(s->bg & 0xFF); }
+  else if (s->bgKind == RC_CLR24B)
+  {
+    add(";48:2::"); addn(s->bg & 0xFF); add(":"); addn((s->bg >> 8) & 0xFF); add(":"); addn((s->bg >> 16) & 0xFF);
+  }
+  else if (s->bg != defBg || s->brightBack)
+  {
+    add(";");
+    addn((s->brightBack || (s->bg & 8)) ? (100 + (s->bg & 7)) : (40 + (s->bg & 7)));
+  }
+  if (n + 1 < cap) out[n++] = 'm';
+  out[n] = 0;
+  return n;
+}
+
 struct RcCensus { const char *name; const char *sentence; int suspect; };
 
 #define RC_CENSUS_ROW(tok, label, word, sentence, suspect) { label, sentence, suspect },
@@ -1026,7 +1074,7 @@ static void arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int 
   struct RcReportItem *it = &g->report[(g->reportHead + g->reportLen) % RC_REPORT_MAX];
   it->kind = (uint8_t)kind;
   it->y = (uint16_t)(kind == RC_REP_OSC ? idx : g->cy);
-  it->x = (uint16_t)g->cx;
+  it->x = (uint16_t)(kind == RC_REP_DECRPM ? (unsigned)g->priv : (unsigned)g->cx);
   it->mode = (uint32_t)mode;
   it->status = (uint32_t)status;
   g->reportLen++;
@@ -1284,7 +1332,7 @@ static constexpr RcModeSpec rc_modes[] =
   // LNM (mode 20): LF/VT/FF also return the column only when set. ANSI mode. RIS
   // restores the console-parity default (set); DECSTR leaves it (MSFT SoftReset does
   // not touch LineFeed). C2.
-  {    20, RC_MOD_LNM,        RC_MSP_BOTH, 0, 1, 1, 0, 1 },
+  {    20, RC_MOD_LNM,        RC_MSP_ANSI, 0, 1, 1, 0, 1 },
   {    25, RC_MOD_VISIBLE,    RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {    47, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
   {    69, RC_MOD_DECLRMM,    RC_MSP_PRIV, 0, 1, 0, 1, 1 },
@@ -1822,7 +1870,7 @@ case 'p':
     {
       int st = 0;
       if (interim_is(g, '$') && g->nArgs == 1 &&
-          (g->priv == '?' || (g->priv == 0 && g->args[0] == 4)))
+          (g->priv == '?' || (g->priv == 0 && (g->args[0] == 4 || g->args[0] == 20))))
       {
         if (!mode_status(g, g->args[0], g->priv, &st)) st = 0;
         arm_report(g, RC_REP_DECRPM, g->args[0], st, 0);
@@ -2863,7 +2911,7 @@ static int try_decrqss(RcGrid *g)
     x = (uint16_t)(right + 1);
   }
   else if (idn == 2 && g->osc[id0] == ' ' && g->osc[id0 + 1] == 'q')
-  { status = 1; mode = 'q'; y = (uint16_t)g->cursorShape; }
+  { status = 1; mode = 'q'; y = (uint16_t)(g->cursorShape < 0 ? 0 : g->cursorShape); }
   else if (idn == 2 && g->osc[id0] == '"' && g->osc[id0 + 1] == 'q')
   { status = 1; mode = '"'; y = (uint16_t)g->carried.penProt; }
   arm_report(g, RC_REP_DECRQSS, mode, status, 0);

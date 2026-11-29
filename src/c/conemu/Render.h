@@ -371,6 +371,7 @@ int  rc_scroll_room(const RcGrid *g);
 void rc_feed(RcGrid *g, const uint16_t *units, int n);
 
 uint16_t rc_attr(const RcGrid *g, const RcSgr *s);
+int rc_sgr_decrqss(const RcGrid *g, char *out, int cap);
 
 int rc_width(uint32_t cp);
 

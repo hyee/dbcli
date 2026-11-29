@@ -4154,6 +4154,22 @@ static void geo_irm()
   put(&g, "\033[4;20h");
   eq_u("sm list: ANSI IRM from a list", (unsigned)g.carried.insertMode, 1, "");
   eq_u("sm list: ANSI LNM from the same list", (unsigned)g.carried.lnm, 1, "");
+  put(&g, "\033[20l");
+  eq_u("ANSI 20l really drops LNM", (unsigned)g.carried.lnm, 0, "");
+  put(&g, "\033[?20h");
+  eq_u("private 20 is not LNM", (unsigned)g.carried.lnm, 0,
+       "MSFT DispatchTypes.hpp:521 ANSIStandardMode(20); CSI ?20 is somebody else's number");
+  eq_u("the private spelling is an unmodelled mode", (unsigned)un(&g, RC_UN_MODE), 1, "");
+  put(&g, "\033[20h");
+  eq_u("ANSI 20h is the only spelling that restores it", (unsigned)g.carried.lnm, 1, "");
+  {
+    struct RcReportItem it;
+    put(&g, "\033[20$p");
+    rc_report_take(&g, &it);
+    eq_u("DECRQM of ANSI 20 answers set", (unsigned)it.status, 1, "LNM is modelled; CSI 20 $ p is the query");
+    eq_u("and the reply is the ANSI spelling, not private", (unsigned)it.x, 0u,
+         "MSFT ANSIStandardMode(20): CSI 20;1$y, no question mark");
+  }
 
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
@@ -4274,6 +4290,31 @@ static void geo_decrqss(void)
   eq_u("rqss: the kind is DECRQSS, not DCS-discard", (unsigned)rc_report_take(&g, &it), (unsigned)RC_REP_DECRQSS, "");
   eq_u("rqss: SGR is a valid id (DEC STD 070: 1)", (unsigned)it.status, 1u, "");
   eq_u("rqss: and it is not a silent DCS", (unsigned)un(&g, RC_UN_DCS), 0, "");
+  {
+    char sgr[80];
+    rc_sgr_decrqss(&g, sgr, (int)sizeof sgr);
+    eq_u("rqss: a default pen is just 0m", (unsigned)strcmp(sgr, "0m"), 0u,
+         "MSFT adaptDispatch.cpp:4328 starts from 0 and omits colours that are still the default");
+  }
+  put(&g, "\033[1;4;31m");
+  {
+    char sgr[80];
+    rc_sgr_decrqss(&g, sgr, (int)sizeof sgr);
+    eq_u("rqss: bold+underline+red survive the report", (unsigned)strcmp(sgr, "0;1;4;31m"), 0u,
+         "the payload is the live pen, not a hardcoded reset");
+  }
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033P$q q\033\\");
+  rc_report_take(&g, &it);
+  eq_u("rqss: default DECSCUSR reports 0, not 65535", (unsigned)it.y, 0u,
+       "cursorShape -1 is 'no claim'; DEC STD 070 restores the default with 0");
+  put(&g, "\033[3 q\033P$q q\033\\");
+  rc_report_take(&g, &it);
+  eq_u("rqss: an underline cursor is 3", (unsigned)it.y, 3u, "");
+  put(&g, "\033[1\"q\033P$q\"q\033\\");
+  rc_report_take(&g, &it);
+  eq_u("rqss: DECSCA 1 is protected", (unsigned)it.y, 1u, "MSFT adaptDispatch.cpp:4462");
 
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[2;3r\033P$qr\033\\");
