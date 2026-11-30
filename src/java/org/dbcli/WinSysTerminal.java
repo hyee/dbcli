@@ -677,6 +677,27 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
                            info.cursorPosition.y - info.window.top };
     }
 
+    /* Whether the cursor's buffer row has fallen below the window's own bottom row -- the shape a console
+       takes when the user wheels or drags the scrollbar up into history and leaves the prompt behind. It
+       costs one GetConsoleScreenBufferInfo, the same query getSize() already answers, and it is the very
+       test conhost applies to itself before it snaps the view back on output (`SnapOnOutput` asks
+       `_viewport.IsInBounds(cursor)`; measured here 2026-10-13: one wheel notch of -360 moved srWindow
+       51..80 -> 42..71 while the cursor stayed on row 80).
+
+       Do NOT substitute "the window is not at the end of the buffer": the window follows the cursor down a
+       buffer that is far taller than it (measured 9001 rows against a 30-row window, window at 51..80 with
+       nothing written below), so that predicate reads "scrolled away" from the first second of the session
+       and would suppress every repaint.
+
+       A failed query answers false -- a terminal that cannot answer keeps today's behaviour, drawing. */
+    public boolean isCursorBelowWindow() {
+        CONSOLE_SCREEN_BUFFER_INFO info = new CONSOLE_SCREEN_BUFFER_INFO();
+        if (GetConsoleScreenBufferInfo(outConsole, info) == 0) {
+            return false;
+        }
+        return info.cursorPosition.y > info.window.bottom;
+    }
+
     public void disableScrolling() {
         strings.remove(InfoCmp.Capability.insert_line);
         strings.remove(InfoCmp.Capability.parm_insert_line);

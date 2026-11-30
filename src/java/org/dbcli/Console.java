@@ -382,10 +382,26 @@ public final class Console {
                 col = rc[0];
                 row = rc[1];
             } else {
-                org.jline.terminal.Cursor c = terminal.getCursorPosition(i -> { });
-                if (c == null) return;
-                col = c.getX();
-                row = c.getY();
+                /* No lift on a VT, because there is no read that would pay for it.
+                   terminal.getCursorPosition() on a posix terminal is CursorSupport.getCursorPosition: it
+                   writes `user7` and then loops on terminal.reader().read() with NO timeout, handing every
+                   byte that is not part of the reply to the `discarded` consumer -- and the caller here
+                   passes an empty one, while the LineReader is reading the very same reader. A 1 Hz tick
+                   would therefore fight the line editor for the user's keystrokes once per second, and the
+                   timer thread would block outright on a terminal that never answers.
+                   Nor is there anything to ask: no VT reports its scrollback offset (checked against
+                   ghostty/wezterm/microsoft-terminal 2026-10-13 -- the queryable set is DSR 5/6, DECRQM,
+                   DECRQSS, XTWINOPS sizes and colours), and a cursor-position report answers the cursor's
+                   row on the screen, which a user's wheel-up does not move. So on a VT the window cannot be
+                   "scrolled away" from here at all.
+                   And the remedy is the debt: this lift buys room with `scroll_forward` x n, each of which
+                   pushes a row into the user's scrollback -- the same line feeds that
+                   StatusTest.barRepaintMustNotFeedLineScrolls keeps out of the bar's own repaint.
+                   NOT settled here: if a VT really can leave the hardware cursor inside the band the bar
+                   re-claims (the conhost shape this was written for), the prompt lands on the bar's row and
+                   there is no read left to catch it. Settle that with a pty leg on Linux, not with another
+                   round-trip. */
+                return;
             }
             int windowRows = terminal.getHeight();
             int bandTop = windowRows - 1 - barRows;
@@ -712,6 +728,29 @@ public final class Console {
             // already current; the consumer's own exit repaint brings the bar back with it. A real title
             // ("set status on") must keep taking this path.
             if ("flush".equals(title) && (this.status.isClosed() || this.status.isSuspended())) {
+                return false;
+            }
+            // A tick must not repaint a bar the user cannot see. What this guard is NOT: it is not the fix for
+            // a measured overwrite. Measured 2026-10-13 with a real wheel (cache/barscroll/where2b.log): on a
+            // conhost whose window is scrolled nine rows above the prompt, one heartbeat repaint -- save_cursor,
+            // `CSI <rows>;1H`, a full-width row, restore_cursor -- landed on the PROMPT's buffer row (80), not
+            // on the scrolled window's bottom row (71), and every history row in between came back unchanged.
+            // conhost resolves CUP against `GetVirtualViewport()` (`_virtualBottom`, whose own comment says it
+            // is "not affected by the user scrolling"), i.e. it already keeps the two apart the way ghostty and
+            // wezterm do. What does re-anchor onto the history is `SetConsoleWindowInfo` (cache/barscroll/legE.log:
+            // same repaint, landed on row 71, and the restore left the caller's cursor there) -- so a program
+            // that moves the window, not a user who wheels it, produces that shape. #98's report is therefore
+            // still open, and its old repro (SetConsoleWindowInfo as a "mechanical equivalent of the wheel")
+            // does not stand.
+            // So this guard buys two things that are true regardless: no full-width write goes out for rows
+            // nobody is looking at (the multi-tab "activity" tick report in the reference notes is exactly that
+            // write), and a console whose window was moved under us -- by anything, including a geometry
+            // restore -- is left where the user put it instead of being painted over. A real title still draws:
+            // it means the user typed, and every host in scope returns the view to the cursor on a keystroke.
+            // Skipping the whole tick also skips restore/resize/update, so nothing has to be undone on the way
+            // back -- the first in-view tick takes the full branch (prevTime has moved on) and redraws the rows.
+            if ("flush".equals(title) && terminal instanceof WinSysTerminal
+                    && ((WinSysTerminal) terminal).isCursorBelowWindow()) {
                 return false;
             }
             // The off branch suspends, and Status.update() returns while suspended -- so a real title, which
