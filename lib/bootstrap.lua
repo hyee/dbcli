@@ -147,11 +147,6 @@ end
 local legacy_asked=charset==nil or not says_utf8(charset)
 local force_streams=is_win or (not legacy_asked and not says_utf8(env_or("LC_ALL",env_or("LC_CTYPE",os.getenv("LANG") or ''))))
 local options ={'-server',
-                --'-noverify' lived here for years and never did anything: it is a launcher word,
-                --not a VM option, and JNI_CreateJavaVM is handed it as one -- with javavm.c setting
-                --ignoreUnrecognized=JNI_TRUE it is discarded without a word. The VM's own echo of
-                --its accepted flags is identical with and without it ('-Xverify:none', which the VM
-                --does parse, is visibly not). Bytecode verification has therefore always been on.
                 '-Xms64m',
                 '-Xmx'..math.max(128,math.min(math.floor((dlldir=='x86' and freem or luv.get_total_memory())/1024/1024*0.75),dlldir=='x86' and 512 or 2048))..'m',
                 '-XX:+UseStringDeduplication',
@@ -166,14 +161,7 @@ local options ={'-server',
                 '-Duser.language=en','-Duser.region=US','-Duser.country=US',
                 '-Djava.security.egd=file:/dev/./urandom',
                 '-Dsecurerandom.source=file:/dev/./urandom',
-                --JLine writes ESC[9999E at startup whenever the terminal type is windows-conemu, as
-                --ConEmu's "activate extended fonts" signal. That type is what a plain console without VTP
-                --gets -- a conhost that cannot parse the escapes itself takes the native renderer, and the
-                --renderer reads this sequence as the CNL it looks like, so nothing here has to know about
-                --ConEmuHk's parser. The point is the same either way: on a console that is not really
-                --ConEmu the cursor lands on the last line and the banner prints at the bottom with an
-                --empty screen above it. Only inside a real ConEmu window (ConEmuPID is set there) does
-                --that signal mean anything.
+
                 not os.getenv("ConEmuPID") and '-Dorg.jline.terminal.conemu.disable-activate=true' or nil,
                 --'-Djava.awt.headless=true',
                 force_streams and (java_ver<62 and '-Dsun.stderr.encoding=UTF-8' or '-Dstderr.encoding=UTF-8') or nil,
@@ -186,14 +174,15 @@ local options ={'-server',
                 --begins defining the property itself: absent through 67, 'ms936' at 70 on this ladder.
                 is_win and (java_ver>=69 and '-Dstdin.encoding=UTF-8') or nil,
                 java_ver>=53 and '--add-opens=java.base/java.util=ALL-UNNAMED' or nil,
-                java_ver>=53 and java_ver<61 and '--illegal-access=permit' or nil,
-                java_ver>=53 and '--add-opens=java.sql/java.sql=ALL-UNNAMED' or nil ,
-                java_ver>=53 and '--add-opens=java.base/jdk.internal.loader=ALL-UNNAMED' or nil ,
-                java_ver>=53 and '--add-opens=jdk.zipfs/jdk.nio.zipfs=ALL-UNNAMED' or nil ,
+                java_ver>=53 and '--add-opens=java.base/java.text=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-opens=java.base/java.lang=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-opens=java.base/java.net=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-opens=java.base/java.io=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-opens=java.base/jdk.internal=ALL-UNNAMED' or nil,
+                java_ver>=53 and '--add-opens=java.base/jdk.internal.loader=ALL-UNNAMED' or nil ,
+                java_ver>=53 and java_ver<61 and '--illegal-access=permit' or nil,
+                java_ver>=53 and '--add-opens=java.sql/java.sql=ALL-UNNAMED' or nil ,
+                java_ver>=53 and '--add-opens=jdk.zipfs/jdk.nio.zipfs=ALL-UNNAMED' or nil ,
                 java_ver>=53 and '--add-exports=java.base/jdk.internal.reflect=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED' or nil,
                 java_ver>=53 and '--add-modules=jdk.unsupported' or nil,
