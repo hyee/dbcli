@@ -1,6 +1,3 @@
-/* RenderExec.cpp -- the console executor: reads the console's shape, applies the plan,
-   injects replies, owns the handle lifecycle. No Java_* export lives here. */
-
 #include "RenderExec.h"
 #include <jni.h>
 #include <windows.h>
@@ -274,10 +271,8 @@ int write_input_units(RcHandle *h, const wchar_t *txt, int n)
 {
   INPUT_RECORD rec[160];
   const int room = (int)(sizeof rec / sizeof rec[0]);
-  const int batch = room / 2;  // each unit costs a key-down + key-up record
+  const int batch = room / 2;
   int done = 0;
-  // Inject every unit, in batches. A long reply (a title report can exceed 80 chars)
-  // used to be silently cut off at the first batch. B4.
   while (done < n)
   {
     int cnt = n - done;
@@ -359,11 +354,6 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
     h->nApiErrors++;
     return 0;
   }
-  // Undo only conhost's write-back quirk (it eats a window row), restoring the
-  // geometry to what it was RIGHT BEFORE SetConsoleScreenBufferInfoEx -- the `ex`
-  // read above -- not to an earlier snapshot. A stale pre-flush reference here used
-  // to also undo a viewport slide (or a user scroll) that happened earlier in the
-  // same flush, desyncing the window from the model base (B1).
   CONSOLE_SCREEN_BUFFER_INFO now;
   if (GetConsoleScreenBufferInfo(h->con, &now)
       && (now.srWindow.Left != ex.srWindow.Left || now.srWindow.Top != ex.srWindow.Top
@@ -750,14 +740,6 @@ int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
     *status = OPEN_BIG;
     return 0;
   }
-  /* Batched, not streamed, on every console kind. Under a pseudo-console this used to be 1, which made
-     scroll_up's flush test fire per row: one 40-row dashboard chunk measured 17 flushes and 17
-     rectangles against the classic console's 1 and 1 for the same bytes (ProbeFlush, cache/topfix),
-     and conhost's serializer re-emits every intermediate state it is shown -- the interleaved first
-     refresh of top, #103's scrollback half. The per-scroll urgency bought nothing the chunk-end pay
-     does not: the debt is still paid in real line feeds under a pty, the host's scrollback still
-     grows one row per paid feed, and a chunk longer than the gutter still flushes at the gutter
-     boundary, so streaming survives at the granularity that matters. */
   fresh->streamScrolls = 0;
   RcCarried keep;
   int keepCols = 0, keepRows = 0, keepWin = 0;

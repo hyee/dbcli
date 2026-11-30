@@ -225,8 +225,6 @@ int rc_validate_grid(const RcGrid *g, char *msg, int len)
   {
     if (g->carried.leftMargin < 0 || g->carried.rightMargin >= g->cols || g->carried.leftMargin >= g->carried.rightMargin)
       RC_BAD("margins %d..%d are not an ordered span inside 0..%d", g->carried.leftMargin, g->carried.rightMargin, g->cols - 1);
-    // HPR and CHA (origin off) address the page, not the DECSLRM band (I33).
-    // CUF/CUP still clamp; the cursor sitting outside the band is not a broken grid.
   }
   if (g->cy < g->rows - g->winRows || g->cy >= g->rows)
     RC_BAD("cursor row %d outside the viewport %d..%d", g->cy, g->rows - g->winRows, g->rows - 1);
@@ -510,17 +508,12 @@ static void margin_hscroll(RcGrid *g, int insertLeft)
 static void insert_cells(RcGrid *g, int row, int col, int n)
 {
   if (row < 0 || row >= g->rows || col < 0 || col >= g->cols || n <= 0) return;
-  // ICH/IRM shift only inside the right margin, the way columns_shift does for
-  // DECIC (MSFT adaptDispatch.cpp:660-666; wezterm ICH "past the right margin
-  // are lost"). Outside the vertical region the page width is the band.
   int top, bot, x0, x1;
   region(g, &top, &bot);
   if (row >= top && row <= bot) col_span(g, &x0, &x1);
   else { x0 = 0; x1 = g->cols - 1; }
   if (col < x0 || col > x1) return;
   if (n > x1 - col + 1) n = x1 - col + 1;
-  // The DECSCA shadow travels with the cells, exactly as columns_shift does for
-  // DECIC/DECDC; fill_span below clears the protection of the n blanked cells.
   for (int c = x1; c >= col + n; c--)
   {
     RC_CELLS(g, row)[c] = RC_CELLS(g, row)[c - n];
@@ -669,9 +662,6 @@ static void line_down(RcGrid *g)
 
 static void newline(RcGrid *g)
 {
-  // LF / VT / FF return the column only when LNM (mode 20) is set; otherwise they
-  // just move down -- the VT standard (ghostty Terminal.zig:1846 `if modes.get(.linefeed)
-  // carriageReturn`; MSFT LineFeed(DependsOnMode)). C2.
   if (g->carried.lnm) g->cx = col_left(g);
   line_down(g);
 }
@@ -743,8 +733,6 @@ static void put_pair(RcGrid *g, uint16_t hi, uint16_t lo, int w)
   g->nAstral++;
   if (w >= 2)
   {
-    // Same margin / wrap / IRM / DECSCA contract as put_cell; the only difference
-    // is the two halves carry the surrogate pair (hi, lo) instead of one BMP wchar.
     if (g->cx + 2 > col_right(g) + 1)
     {
       if (!g->carried.wrapMode) { blank_cell(g, g->cy, g->cx); return; }
@@ -1096,8 +1084,6 @@ static void clxy(RcGrid *g, int row, int col)
   g->cx = col;
 }
 
-// HPR/VPR (I33) and CHA/HPA with origin off: the page, not the scroll band.
-// CUF/CUB/CUP keep clxy, which honours DECSTBM/DECSLRM.
 static void clxy_view(RcGrid *g, int row, int col)
 {
   const int top = gutter(g), bot = g->rows - 1, right = g->cols - 1;
@@ -1169,8 +1155,6 @@ static int alt_screen(RcGrid *g, int on)
       for (int r = 0; r < nrows; r++)
       {
         memcpy(&g->snap[(size_t)r * g->cols], &RC_CELLS(g, hist + r)[0], (size_t)g->cols * sizeof(RcCell));
-        // The DECSCA shadow is part of the main screen's state: snapshot it too, or
-        // blank_viewport below clears it and the exit restore leaves it lost.
         memcpy(&g->snapProt[(size_t)r * g->cols], &RC_PROT(g, hist + r)[0], (size_t)g->cols * sizeof(uint8_t));
         g->snapState[r] = RC_ST(g, hist + r);
       }
@@ -1179,10 +1163,6 @@ static int alt_screen(RcGrid *g, int on)
     g->nAltSwitch++;
     g->carried.saveX = g->cx;
     g->carried.saveY = g->cy;
-    // C1: do NOT drop the pending main-screen scroll debt here. The next flush pays
-    // it (slide / buffer scroll) before it paints the blanked alt viewport, while the
-    // host still shows the main screen -- so the lines that scrolled out reach the
-    // host's scrollback. Clearing it used to lose them.
     blank_viewport(g);
     return 1;
   }
@@ -1195,7 +1175,6 @@ static int alt_screen(RcGrid *g, int on)
     RC_ST(g, hist + r) = g->snapState[r];
   }
   g->alt = 0;
-  // C1: likewise keep any debt; alt itself never queues scroll, so this is normally 0.
   clxy(g, g->carried.saveY, g->carried.saveX);
   rc_mark_all_dirty(g);
   return 1;
@@ -1205,9 +1184,6 @@ static void mode_reset_walk(RcGrid *g, int ris);
 
 static void full_reset(RcGrid *g)
 {
-  // RIS restores the default palette too (ghostty Terminal.zig:172 .palette=.default
-  // on reset; xterm RIS resets colors). palTouched=0xFFFF so the executor re-applies
-  // the reset 16 to the console, exactly as OSC 104's full reset does. C4.
   for (int i = 0; i < 256; i++) g->carried.palette[i] = RgbMap[i];
   for (int i = 0; i < 16; i++) g->carried.pal16[i] = (uint32_t)Far3Color::GetStdPalette()[i];
   g->carried.palTouched = 0xFFFF;
@@ -1322,16 +1298,10 @@ static constexpr RcModeSpec rc_modes[] =
   {     1, RC_MOD_CURSORKEYS, RC_MSP_PRIV, 1, 1, 0, 1, 1 },
   {     2, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
   {     3, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  // IRM is ANSI-only (`CSI 4 h/l`). `CSI ?4 h` is DECSCLM (slow scroll); this
-  // library has no such surface, so the private spelling is ignored, not aliased
-  // onto insert (ghostty modes.zig: insert ansi=true, slow_scroll private 4).
   {     4, RC_MOD_INSERT,     RC_MSP_ANSI, 0, 1, 0, 1, 1 },
   {     6, RC_MOD_ORIGIN,     RC_MSP_PRIV, 0, 1, 0, 1, 1 },
   {     7, RC_MOD_WRAP,       RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {     9, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  // LNM (mode 20): LF/VT/FF also return the column only when set. ANSI mode. RIS
-  // restores the console-parity default (set); DECSTR leaves it (MSFT SoftReset does
-  // not touch LineFeed). C2.
   {    20, RC_MOD_LNM,        RC_MSP_ANSI, 0, 1, 1, 0, 1 },
   {    25, RC_MOD_VISIBLE,    RC_MSP_PRIV, 1, 1, 1, 1, 1 },
   {    47, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
@@ -1524,9 +1494,6 @@ case 'F': move_row(g, -arg(g, 0, 1)); g->cx = col_left(g); break;
 
 case 'G': case '`':
     {
-      // CHA/HPA: under DECOM, origin-relative like CUP/VPA (MSFT
-      // adaptDispatch.cpp:351-355; ghostty setCursorPos). With origin off they
-      // address the page, not the DECSLRM band -- clxy would pin them to it.
       int r0, c0;
       origin_base(g, &r0, &c0);
       if (g->carried.originMode) clxy(g, g->cy, c0 + arg(g, 0, 1) - 1);
@@ -1550,11 +1517,6 @@ case 'H': case 'f':
 
 case 'd':
     {
-      // VPA is absolute like CUP, so under DECOM it is relative to the region
-      // top, not the page top (MSFT adaptDispatch.cpp:344-347 via
-      // _CursorMovePosition; ghostty Terminal.zig:2555-2563 setCursorPos).
-      // Origin off: the page, not DECSLRM -- clxy would pin a column HPR just
-      // walked out of (MSFT VerticalLinePositionAbsolute clampInMargins=false).
       int r0, c0;
       origin_base(g, &r0, &c0);
       if (g->carried.originMode) clxy(g, r0 + arg(g, 0, 1) - 1, g->cx);
@@ -1591,9 +1553,6 @@ case 'J':
       if (mode == 0) { fill_row(g, g->cy, g->cx, g->attr); for (int r = g->cy + 1; r < g->rows; r++) fill_row(g, r, 0, g->attr); }
       else if (mode == 1)
       {
-        // ED 1 includes the cursor cell and nothing to its right -- the same
-        // span DECSED 1 already uses, and the three oracles (MSFT FromBeginning
-        // {0,row,col+1,row+1}; ghostty eraseLine(.left); wezterm EL-to-start).
         for (int r = top; r < g->cy; r++) fill_row(g, r, 0, g->attr);
         fill_span(g, g->cy, 0, g->cx, g->attr);
       }
@@ -1610,16 +1569,11 @@ case 'K':
       int mode = arg(g, 0, 0);
       if (g->priv == '?')
       {
-        // DECSEL is EL's selective twin: the line, not the DECSLRM band
-        // (MSFT SelectiveEraseInLine 892-908 starts at 0 / GetLineWidth).
         if (mode == 0) rect_selective_erase(g, g->cy, g->cx, g->cy, g->cols - 1);
         else if (mode == 1) rect_selective_erase(g, g->cy, 0, g->cy, g->cx);
         else rect_selective_erase(g, g->cy, 0, g->cy, g->cols - 1);
         break;
       }
-      // EL 0/1 erase the line width, not the left/right band -- same shape as
-      // ED 1 on the cursor row (MSFT EraseInLine 806-813; ghostty eraseLine
-      // 3501-3535; wezterm ToEnd cx..cols / ToStart 0..cx+1).
       if (mode == 0) fill_span(g, g->cy, g->cx, g->cols - 1, g->attr);
       else if (mode == 1) fill_span(g, g->cy, 0, g->cx, g->attr);
       else fill_row(g, g->cy, 0, g->attr);
@@ -1661,8 +1615,6 @@ case '@': case 'P':
         if (final == '@') insert_cells(g, g->cy, g->cx, n);
         else
         {
-          // DCH is ICH's inverse: same band (right margin, or the page if the
-          // row is outside DECSTBM), same DECSCA shadow (F6).
           int top, bot, x0, x1;
           region(g, &top, &bot);
           if (g->cy >= top && g->cy <= bot) col_span(g, &x0, &x1);
@@ -2262,11 +2214,7 @@ static void esc_charset(RcGrid *g, uint8_t designator, uint8_t c)
     case '(': slot = 0; break;
     case ')': slot = 1; break;
     case '*': slot = 2; break;
-    // ISO 2022 / ECMA-35: '+' designates G3 (MSFT OutputStateMachineEngine.cpp:311-312
-    // Designate94Charset(3); ghostty stream.zig:2727 '+' => .G3). It used to alias G2.
     case '+': slot = 3; break;
-    // '~' is not an ISO 2022 designator (there it is LS1R); kept as a G3 alias the
-    // suite already pins, not a claim of standard behaviour.
     case '~': slot = 3; break;
     default: break;
   }
@@ -2287,8 +2235,6 @@ static void control(RcGrid *g, uint16_t u)
     case 0x07: break;
     case 0x08: if (g->cx > 0) g->cx = step_back_col(g, 1); break;
     case 0x09: g->cx = tab_next(g, g->cx); break;
-    // LF, VT and FF are one function (MSFT OutputStateMachineEngine.cpp:73-77
-    // "LF, FF, and VT are identical in function"; ghostty stream.zig:1390).
     case 0x0A: case 0x0B: case 0x0C: newline(g); break;
     case 0x0D: g->cx = col_left(g); break;
     case 0x0E: g->carried.gshift = 1; break;
@@ -2602,8 +2548,6 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
       if (resource > 12) { unsupported(g, RC_UN_OSC_OTHER); break; }
       if (len == 1 && g->osc[first] == '?')
       {
-        // Resource 12 is cursor colour: there is no surface for it and the set arm
-        // below refuses it, so the query must not answer with the background (C3, I26).
         if (resource == 12) { unsupported(g, RC_UN_OSC_OTHER); continue; }
         const uint32_t q = g->carried.pal16[(resource == 10) ? (g->carried.defAttr & 0xF) : ((g->carried.defAttr >> 4) & 0xF)];
         arm_report(g, RC_REP_OSC, resource, q, 0);
@@ -3456,11 +3400,6 @@ int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAt
   g->carried.cursorVisible = 1;
   g->carried.wrapMode = 1;
   g->carried.insertMode = 0;
-  // C2: LNM is now modelled (mode 20). The default stays SET -- LF returns the
-  // column, the Windows-console behaviour this renderer serves -- but an app can
-  // now reset it (CSI 20 l) for the VT down-only semantics. The VT-terminal default
-  // is reset (ghostty modes.zig linefeed has no .default); keeping it set here is a
-  // deliberate console-parity choice, not an oversight.
   g->carried.lnm = 1;
   g->carried.originMode = 0;
   g->carried.declrmm = 0;

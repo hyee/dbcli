@@ -4,11 +4,6 @@
 static int cursor_height(int style)
 {
   if (style < 0) return 0;
-  // DECSCUSR 0 restores the default cursor, a block -- not an underline. MSFT
-  // adaptDispatch.cpp:3257-3259 (UserDefault -> GetUserDefaultCursorStyle) and
-  // ghostty Terminal.zig:418-421 (.default -> default_style=.block). The console
-  // exposes no query for the user's default size, so default maps to full block.
-  // 1/2 block, 3/4 underline, 5/6 bar (bar goes through rc_cursor_style_for).
   if (style == 0 || style == 1 || style == 2) return 100;
   return 15;
 }

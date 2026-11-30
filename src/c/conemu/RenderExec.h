@@ -1,8 +1,3 @@
-/* RenderExec.h -- the seam between the JNI binding and the console executor.
-   RenderJni.cpp owns the exports, the handle registry and the argument marshalling;
-   RenderExec.cpp owns everything that touches the console or executes the plan. A fact
-   that can only be obtained from a live console belongs to the executor (DESIGN.md 2.1);
-   this header is what lets the two files share one RcHandle without sharing a TU. */
 #ifndef ANSIRENDER_RENDEREXEC_H
 #define ANSIRENDER_RENDEREXEC_H
 
@@ -98,7 +93,6 @@ typedef struct RcHandle
   char lastError[128];
 } RcHandle;
 
-/* counters the executor folds and stats() reads */
 extern RcHandle g_h[4];
 extern int g_openStatus;
 extern unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCalls,
@@ -108,7 +102,6 @@ extern unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCal
     g_totClipRead;
 extern unsigned long g_clipCalls, g_clipFails;
 
-/* the executor surface the JNI side drives */
 int console_window_is_pty(void);
 int clip_apply(const wchar_t *wide, int chars, DWORD *why);
 int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi);
@@ -120,7 +113,6 @@ int refuse(RcHandle *h, int status);
 int paint_and_check(RcHandle *h);
 void sync_region_host(RcHandle *h);
 
-/* executor internals the JNI side drives directly */
 void build_row(const RcGrid *g, int row, int lo, int hi, CHAR_INFO *dst);
 LONG write_rect(HANDLE con, const RcView *v, const RcPlan *p, int top, int nrows,
                 int lo, int hi, const CHAR_INFO *cells);
@@ -137,7 +129,6 @@ int claim_output(RcHandle *h, int on);
 int paint_flush(RcHandle *h);
 void flush_now(void *ctx);
 
-/* lifecycle the JNI side drives (and the executor's give_up chain folds through) */
 void fold_counters(RcHandle *h);
 void drop_model(RcHandle *h);
 void release_all(RcHandle *h);

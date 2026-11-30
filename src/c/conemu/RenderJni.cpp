@@ -48,10 +48,6 @@ static const char *copyChars(JNIEnv *env, jcharArray text, jint off, jint len, u
   *out = NULL;
   if (!text || len <= 0) return "empty";
   if (off < 0 || len > (jint)(env->GetArrayLength(text) - off)) return "bounds";
-  // Copy out and release the critical pointer right away. The callers next run
-  // rc_feed / sync_mouse, which may block (console I/O, realloc); blocking inside a
-  // GetPrimitiveArrayCritical region is forbidden -- it pins the array and can stall
-  // the GC. The returned buffer is a private copy the caller must free. B2.
   jchar *p = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
   if (!p) return "critical";
   uint16_t *buf = (uint16_t *)malloc((size_t)len * sizeof(uint16_t));
@@ -137,10 +133,6 @@ const char *open_name(int status)
   }
 }
 
-/* The carried state a rebuild cannot paste verbatim: the margin pair is re-clamped to the
-   new width (a pair that no longer narrows anything is dropped, the cursor kept inside it),
-   the tab columns the old width never had get the default interval back, and a motion the
-   old window witnessed is not evidence in the new one. */
 const char *decline_name(int r)
 {
   if (r == FLUSH_NOGEOM) return "the console kept changing shape";
@@ -315,8 +307,6 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
   {
     g_openStatus = hist_status;
-    // claim_output(1) above already cleared VTP; give it back before abandoning the
-    // slot, or the console is left with VT processing off for whoever writes next. B3.
     claim_output(slot, 0);
     slot->taken = 0;
     slot->con = INVALID_HANDLE_VALUE;
@@ -436,10 +426,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeMouse0(
     jint buttonState, jint eventFlags, jint ctrlKeyState, jcharArray out)
 {
   (void)cls;
-  /* -2 = "cannot be asked", which is the value NativeRenderer.java:435-436 promises and the only one the
-     caller can obey: 0 means the model decided nothing is due, so a 0 here would swallow the report instead
-     of falling back to the X10 bytes this writer used to emit. Reachable in the window between give_up /
-     drop_model (RenderJni.cpp:82/:104) and the handle being cleared. */
   RcHandle *h = handle(ph);
   if (!h || !h->g) return -2;
   struct RcMouseRec m;
@@ -461,7 +447,7 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeFocus0(
 {
   (void)cls;
   RcHandle *h = handle(ph);
-  if (!h || !h->g) return -2;   /* same contract as encodeMouse0: no model is "cannot ask", not "nothing due" */
+  if (!h || !h->g) return -2;
   uint16_t buf[3];
   const int n = rc_focus_report(h->g, focused != 0, buf, 3);
   if (n <= 0 || !out) return n;
@@ -907,9 +893,6 @@ JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray t
   if (!text || len <= 0) return 0;
   if (len > env->GetArrayLength(text)) return -4;
 
-  // Copy out before CreateFileW / WriteProcessed3. Blocking inside a
-  // GetPrimitiveArrayCritical region pins the array and can stall the GC --
-  // the same rule copyChars (B2) already follows on the main write path.
   jchar *p = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
   if (!p) return -4;
   wchar_t *buf = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));

@@ -3232,12 +3232,7 @@ static void geo_region()
   eq_u("and it still cannot make the frame suspect", (unsigned)g.modelSuspect, 0,
        "a walk over state this model owns is the opposite of an unknown reach");
 
-  /* DECSTBM homes the cursor -- T-03. Its own rc_reset, because the sequence above leaves a region and a
-     suspect count behind, and a leg that inherits state cannot say what it proved. */
   rc_reset(&g, 8, 5, 0x07);
-  /* Park the cursor away from home first. rc_reset leaves it at (0,0) on a buffer with no history, so a
-     "homes it" assertion written against the fresh grid passes without the implementation doing anything
-     -- green either way is the same as having no leg. */
   put(&g, "\033[4;3H");
   eq_u("setup: the cursor is where I put it", (unsigned)g.cy, 3, "");
   eq_u("setup: and in the column I put it", (unsigned)g.cx, 2, "");
@@ -3258,15 +3253,10 @@ static void geo_region()
   eq_u("and homes as well, same dispatch", (unsigned)g.cy, 0u, "");
 }
 
-/* WORK_ORDER_1006 T-11/T-12: what a rebuild keeps and what it drops. build_model (RenderExec.cpp) makes a
-   fresh grid with rc_reset_hist and then copies RcCarried whole -- the legs below replay exactly those two
-   steps on a live grid, so each "survived"/"gone" answer is the model's own, not a paraphrase of it. They
-   assert today's truth: every reason names the defect it pins, and a fix flips the assertion. */
 static void rebuild_consequences()
 {
   static RcGrid g;
 
-  /* T-11a: DECSET ?25 l now survives a rebuild */
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
   eq_u("setup: the stream hid the cursor", (unsigned)g.carried.cursorVisible, 0, "");
@@ -3283,7 +3273,6 @@ static void rebuild_consequences()
        "field it had missed; before the fix rc_reset_hist forced the bit back to 1 and Paint's setVisible "
        "arm lit the host cursor while mode_status kept answering as if the hide were in force");
 
-  /* T-11b: the vertical band now crosses a rebuild like the horizontal one */
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[2;4r\033[3;10s");
   eq_u("setup: the scroll band is armed", (unsigned)g.carried.regSet, 1, "");
@@ -3325,7 +3314,6 @@ static void rebuild_consequences()
        "after the rebase and clamp the band covers the whole (single-row) viewport, and a full-window "
        "band is no band -- same convention DECSTBM itself uses when the stream asks for the whole screen");
 
-  /* T-11c: DECRC after a rebuild returns to the cell DECSC stood on */
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[3;5HX");
   put(&g, "\033" "7");
@@ -3353,7 +3341,6 @@ static void rebuild_consequences()
   eq_u("a gutter-growing rebuild keeps the screen place", (unsigned)g.cy, 8,
        "the viewport moved down six rows, so saved viewport row 2 is absolute row 8 now");
 
-  /* T-12c: RIS records a full window of scroll debt and retires the bare-home arm -- on purpose */
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;1Hr0\033[2;1Hr1\033[3;1Hr2\033[4;1Hr3\033[5;1Hr4");
   put(&g, "\033c");
@@ -4627,10 +4614,6 @@ static void geo_jline_stream()
   eq_u("and `ESC ( B` closes the set, so the letter after it is text", RC_CELLS(&g, 0)[11].ch, 'z',
        "otherwise a plain 'z' would silently become a greater-or-equal");
 
-  /* Recaptured under the 2026-10-05 caps (aligned with xterm-256color): Display.perform picks the
-     single-step cap while cost(single)*n <= cost(multi), so with cub1=^H (1 byte) a 5-column move
-     is still CUB (5 > 4) but a 3-column move is now three backspaces where the old \E[D (3 bytes)
-     made CUB win at every n >= 2. */
   rc_reset(&g, 32, 3, 0x07);
   put(&g, "select * from dual;");
   put(&g, "\033[5Dv$session\033[4P;\010\010\010");
@@ -4638,8 +4621,6 @@ static void geo_jline_stream()
   eq_u("with the cursor on the column jline asked for", (unsigned)g.cx, 21, "");
   eq_text(&g, 1, 3, "   ", "and nothing above or below it moved");
 
-  /* the single-step arm itself: backspaces over a wide glyph step off the trailing half, the same
-     helper CSI D uses, so an edit walking left through CJK lands where jline's model says it is */
   rc_reset(&g, 32, 3, 0x07);
   putu_wide(&g);
   eq_u("the seed leaves the cursor on column 6", (unsigned)g.cx, 6, "");
@@ -5067,15 +5048,10 @@ static int grid_equal(const RcGrid *a, const RcGrid *b, char *why, size_t n)
   return 1;
 }
 
-// Regressions for the 2026-11-12 re-audit (F1..F7). F3 is pinned by the corrected
-// heights[] table in plan_cursor_shape; F4 by the corrected gm_charset leg. Each
-// assertion here was red against the pre-fix source (cache/conemu-audit-1112).
 static void audit_1112_regressions()
 {
   static RcGrid g;
 
-  // F1: VT / FF are line feeds (MSFT OutputStateMachineEngine.cpp:73-77,
-  // ghostty stream.zig:1390). They used to fall to control()'s default no-op.
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "A\vB");
   eq_text(&g, 1, 1, "B", "F1: VT moves the next glyph down a row like LF");
@@ -5083,8 +5059,6 @@ static void audit_1112_regressions()
   put(&g, "A\fB");
   eq_text(&g, 1, 1, "B", "F1: FF moves the next glyph down a row like LF");
 
-  // F2: VPA is absolute, so under DECOM it is region-relative (MSFT
-  // adaptDispatch.cpp:344-347, ghostty Terminal.zig:2555-2563).
   rc_reset(&g, 20, 10, 0x07);
   put(&g, "\033[3;8r\033[?6h\033[4d");
   eq_u("F2: VPA under DECOM lands at region top + 4 - 1", (unsigned)g.cy, 5u, "region 2..7, row 5");
@@ -5092,8 +5066,6 @@ static void audit_1112_regressions()
   put(&g, "\033[3;8r\033[4d");
   eq_u("F2: VPA without DECOM stays page-relative", (unsigned)g.cy, 3u, "gutter 0 + 4 - 1");
 
-  // F5: ICH moves the DECSCA shadow with the cells (cf. columns_shift), so a
-  // later DECSED still spares the shifted protected cell.
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"qP\033[0\"q\033[1;1H\033[1@");
   eq_u("F5: ICH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
@@ -5101,14 +5073,11 @@ static void audit_1112_regressions()
   put(&g, "\033[1;1H\033[?0J");
   eq_u("F5: DECSED spares the shifted protected cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
 
-  // F6: DCH moves the shadow too.
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"q\033[1;3HP\033[0\"q\033[1;1H\033[1P");
   eq_u("F6: DCH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
   eq_u("F6: DCH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
 
-  // heal_pairs blanks a split wide pair's orphan, and the DECSCA shadow goes with it
-  // (fill_span already clears prot; a healed cell is the same kind of blank).
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"q");
   {
@@ -5121,8 +5090,6 @@ static void audit_1112_regressions()
        "a split pair is not a protected cell any more");
   eq_u("the glyph that replaced the head is unprotected", (unsigned)RC_PROT(&g, 0)[0], 0u, "");
 
-  // ICH/DCH shift only inside the right margin. The DECSCA shadow still rides
-  // (F5/F6); cells past the band do not.
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "ABCDEFGHIJKLMNOP");
   put(&g, "\033[?69h\033[5;10s\033[1;5H\033[2@");
@@ -5136,12 +5103,10 @@ static void audit_1112_regressions()
   eq_u("DCH does not pull content past the right margin leftward", RC_CELLS(&g, 0)[10].ch, 'K', "");
   eq_u("DCH blanked the band's tail, not the page's", RC_CELLS(&g, 0)[8].ch, ' ', "");
 
-  // F7: a wide astral glyph obeys the same right margin as put_cell, wraps
-  // instead of writing past it, and leaves the cursor inside the margins.
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?69h\033[1;6s\033[1;6H");
   {
-    const uint16_t pair[2] = { 0xD83D, 0xDE00 }; // U+1F600, width 2
+    const uint16_t pair[2] = { 0xD83D, 0xDE00 };
     putu(&g, pair, 2);
   }
   eq_u("F7: wide astral at the right margin does not write past it", RC_CELLS(&g, 0)[6].ch, ' ', "");
@@ -5151,7 +5116,6 @@ static void audit_1112_regressions()
     g_checks++;
     if (rc_validate_grid(&g, msg, (int)sizeof msg)) { g_fails++; printf("FAIL  F7 grid invariant: %s\n", msg); }
   }
-  // F7: the astral path also carries DECSCA protection on both halves now.
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"q");
   {
@@ -5161,8 +5125,6 @@ static void audit_1112_regressions()
   eq_u("F7: wide astral leading half carries protection", (unsigned)RC_PROT(&g, 0)[0], 1u, "");
   eq_u("F7: wide astral trailing half carries protection", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
 
-  // C2: LNM (mode 20) is modelled now. Default stays set (console parity: LF returns
-  // the column); resetting it gives the VT down-only behaviour, setting it restores.
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "AB\nC");
   eq_u("C2: default LNM set, LF returns to column 0", RC_CELLS(&g, 1)[0].ch, 'C', "console parity");
@@ -5175,13 +5137,11 @@ static void audit_1112_regressions()
   put(&g, "\033[2;1HXY\nZ");
   eq_u("C2: LNM set again, LF returns to column 0", RC_CELLS(&g, 2)[0].ch, 'Z', "");
 
-  // C3: a cursor-colour (resource 12) query must be refused, not answered with the bg.
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033]10;?;?;?\007");
   eq_u("C3: fg and bg answered, cursor-colour query refused", (unsigned)rc_report_pending(&g), 2u,
        "no cursor-colour surface; I26 -- do not answer with the background");
 
-  // C4: RIS restores the default palette (it used to leave the changed colours).
   rc_reset(&g, 20, 6, 0x07);
   {
     const uint32_t orig1 = g.carried.pal16[1];
@@ -5192,8 +5152,6 @@ static void audit_1112_regressions()
     eq_u("C4: RIS marks the palette for re-apply", (unsigned)g.carried.palTouched, 0xFFFFu, "");
   }
 
-  // The alt snapshot must carry the DECSCA shadow too: it used to snapshot only the
-  // cells, so blank_viewport cleared cellProt and the exit restore left it lost.
   rc_reset_hist(&g, 20, 4, 4, 0x07);
   put(&g, "\033[1\"qP\033[0\"qQ");
   eq_u("prot: P protected on the main screen", (unsigned)RC_PROT(&g, 4)[0], 1u, "");
@@ -6187,9 +6145,6 @@ static void plan_cursor_shape(void)
     "blinking block", "steady underline", "steady bar(5)", "blinking bar(6)"
   };
   static const int heights[] = { 0, 100, 100, 100, 15, 15, 15, 15 };
-  // heights[1] (DECSCUSR 0, "the default") is 100, not 15: default restores a block
-  // (MSFT adaptDispatch.cpp:3257-3259, ghostty Terminal.zig:418-421). It was 15 until
-  // the 2026-11-12 F3 fix; the old table pinned the underline-as-default bug.
   char seq[16];
   const int nstyles = (int)(sizeof styles / sizeof styles[0]);
   int was, back, k, st, bar;
