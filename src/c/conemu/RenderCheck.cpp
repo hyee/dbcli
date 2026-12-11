@@ -32,6 +32,15 @@ static void eq_u(const char *what, unsigned got, unsigned want, const char *ctx)
   printf("FAIL  %s: got 0x%X want 0x%X  {%s}\n", what, got, want, ctx);
 }
 
+static void eq_str(const char *what, const char *got, const char *want, const char *ctx)
+{
+  g_checks++;
+  if (got && want && !strcmp(got, want)) return;
+  g_fails++;
+  printf("FAIL  %s: got \"%s\" want \"%s\"  {%s}\n",
+         what, got ? got : "(null)", want ? want : "(null)", ctx);
+}
+
 static void eq_text(const RcGrid *g, int row, int upto, const char *want, const char *ctx)
 {
   g_checks++;
@@ -3796,6 +3805,17 @@ static void geo_inband()
     eq_u("mode carries the viewport's rows", (unsigned)it.mode, 6,
          "not the model's 24 rows -- a program sizing itself to the gutter would paint off screen");
     eq_u("status carries the model's columns", (unsigned)it.status, 20, "the same pair, the same order");
+    {
+      char seq[32], other[32];
+      eq_u("the encoder fills CSI 48", (unsigned)rc_csi_t(seq, (int)sizeof seq, 48, (int)it.mode, (int)it.status),
+           (unsigned)strlen("\033[48;6;20t"), "kind alone cannot see the bytes the reader binds");
+      eq_str("and the bytes are CSI 48 ; rows ; cols t", seq, "\033[48;6;20t",
+             "jline4 InBandResize.RESIZE_SEQ; ghostty size_report.zig mode_2048 (pixels omitted, §3.5)");
+      rc_csi_t(other, (int)sizeof other, 8, (int)it.mode, (int)it.status);
+      eq_u("the 18t spelling of the same numbers is a different string",
+           (unsigned)(strcmp(seq, other) != 0), 1u,
+           "a shared WINOP encoder would make both readers see CSI 8");
+    }
     eq_u("and the queue is empty again", (unsigned)rc_report_pending(&h2), 0, "");
   }
 
@@ -4034,6 +4054,12 @@ static void geo_windowops()
          "the model is 50 rows here and the gutter is not text area: 37 is the answer that can be checked");
     eq_u("columns second, the model row's width", (unsigned)it.status, 132,
          "I7: a model row IS the buffer row, so the answer is the width an application draws into");
+    {
+      char seq[32];
+      rc_csi_t(seq, (int)sizeof seq, 8, (int)it.mode, (int)it.status);
+      eq_str("18t still answers CSI 8 ; rows ; cols t", seq, "\033[8;37;132t",
+             "ghostty size_report.zig csi_18_t; splitting 2048 must not retarget this query");
+    }
   }
   eq_u("with nothing voted", (unsigned)un(&g, RC_UN_REPORT), 0, "it was answered, not skipped");
   put(&g, "\033[18;5t");

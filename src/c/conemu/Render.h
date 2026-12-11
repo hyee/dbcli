@@ -416,6 +416,8 @@ int  rc_report_take(RcGrid *g, struct RcReportItem *out);
 
 int  rc_notify_geometry(RcGrid *g);
 
+int  rc_csi_t(char *out, int cap, int fn, int rows, int cols);
+
 void rc_report_result(RcGrid *g, int written);
 
 int rc_mouse_report(RcGrid *g, const struct RcMouseRec *m, uint16_t *out, int cap);

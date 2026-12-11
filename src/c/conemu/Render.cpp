@@ -3179,6 +3179,17 @@ int rc_notify_geometry(RcGrid *g)
   return g->reportLen > before;
 }
 
+int rc_csi_t(char *out, int cap, int fn, int rows, int cols)
+{
+  if (!out || cap < 2) return 0;
+  if (fn < 0) fn = 0;
+  if (rows < 0) rows = 0;
+  if (cols < 0) cols = 0;
+  const int n = snprintf(out, (size_t)cap, "\x1b[%d;%d;%dt", fn, rows, cols);
+  if (n < 0 || n >= cap) { out[0] = 0; return 0; }
+  return n;
+}
+
 void rc_feed(RcGrid *g, const uint16_t *units, int n)
 {
   int i = 0;

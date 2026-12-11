@@ -176,19 +176,14 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
       w_lit(out, &n, cap, "$y");
       break;
     case RC_REP_WINOP:
-      w_lit(out, &n, cap, "\x1b[8;");
-      w_dec(out, &n, cap, (int)it->mode);
-      w_lit(out, &n, cap, ";");
-      w_dec(out, &n, cap, (int)it->status);
-      w_lit(out, &n, cap, "t");
-      break;
     case RC_REP_INBAND:
-      w_lit(out, &n, cap, "\x1b[48;");
-      w_dec(out, &n, cap, (int)it->mode);
-      w_lit(out, &n, cap, ";");
-      w_dec(out, &n, cap, (int)it->status);
-      w_lit(out, &n, cap, "t");
+    {
+      char seq[32];
+      rc_csi_t(seq, (int)sizeof seq, kind == RC_REP_INBAND ? 48 : 8,
+               (int)it->mode, (int)it->status);
+      w_lit(out, &n, cap, seq);
       break;
+    }
     case RC_REP_OSC:
     {
       const uint32_t c = it->status;
