@@ -5519,6 +5519,16 @@ static void plan_xt_modes(void)
   putraw(&g, "\033[?9999r");
   eq_u("xt: unknown id leaves the region alone", (unsigned)g.carried.regSet, 1,
        "`? 9999 r` is a counted refusal, not a nonsense margin");
+
+  rc_reset_hist(&g, 80, 24, 24, 0x07);
+  putraw(&g, "\033[?25h\033[?7h\033[?25;7s\033[?25;7l");
+  eq_u("xt list: both modes off after the joint reset", (unsigned)g.carried.cursorVisible, 0, "");
+  eq_u("xt list: wrap off too", (unsigned)g.carried.wrapMode, 0, "");
+  putraw(&g, "\033[?25;7r");
+  eq_u("xt list: restore brings the cursor back", (unsigned)g.carried.cursorVisible, 1,
+       "ghostty stream.zig:2333-2343 walks every XTSAVE parameter, not args[0] only");
+  eq_u("xt list: and wrap too", (unsigned)g.carried.wrapMode, 1,
+       "CSI ?25;7s is one sequence, the same shape SM/RM already honour");
 }
 
 static void plan_rect_family(void)

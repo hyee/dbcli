@@ -109,7 +109,7 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | `?9`, `?1000`, `?1002`, `?1003`, `?1005`, `?1006`, `?1015`, `?1016` | mouse tracking and encoding: one bit each; the console's own mouse input is genuinely armed; the report format is the armed one (legacy X10, UTF-8 coordinates, SGR, urxvt, SGR-with-pixels) — see §2.12 |
 | `?1004` | focus tracking, reported as `CSI I` / `CSI O` — see §2.12 |
 | `?1001` | recognised and refused |
-| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. One slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
+| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. Every parameter of the list is applied (ghostty `stream.zig:2333-2343` / `:2294-2303`); one slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
 
 ### 2.6 Cursor shape and soft reset
 
@@ -163,7 +163,7 @@ this library has to speak to a program without owning its input handle.
 | `CSI 22 t` / `CSI 23 t` | push / pop the title, two levels deep |
 | `CSI > q` | XTVERSION: this library's name and build stamp, as a device control string |
 | `OSC 4;i;?`, `OSC 10;?`, `OSC 11;?` | the effective colour, as `rgb:RRRR/GGGG/BBBB` |
-| `CSI ? N $ p` / `CSI N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not. The reply keeps the query's spelling: private modes answer `CSI ? N ; Ps $ y`, ANSI IRM (`4`) and LNM (`20`) answer without the question mark |
+| `CSI ? N $ p` / `CSI N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not. The reply keeps the query's spelling: private modes answer `CSI ? N ; Ps $ y`; an ANSI query answers without the question mark only when that number is an ANSI mode (today IRM `4` and LNM `20`) |
 | `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the current setting for SGR (`m`, the live pen as `0` plus the bits that differ from the default), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`, `0` when nobody has claimed a shape), and DECSCA (`"q`); **0** `$ r` ST for any other `Pt`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
 
 ### 2.10 Text: width, glyphs, wrapping

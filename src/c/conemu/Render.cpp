@@ -1757,7 +1757,11 @@ static void csi_region(RcGrid *g, uint8_t final)
   switch (final)
   {
 case 's':
-      if (g->priv) { if (g->nArgs) xt_save(g, g->args[0]); else ignored(g, RC_UN_MODE); }
+      if (g->priv)
+      {
+        if (g->nArgs) { for (int i = 0; i < g->nArgs; i++) xt_save(g, g->args[i]); }
+        else ignored(g, RC_UN_MODE);
+      }
       else if (g->carried.declrmm) set_margins(g, arg(g, 0, 1), arg(g, 1, g->cols));
       else { g->carried.saveX = g->cx; g->carried.saveY = g->cy; g->carried.saveOrigin = g->carried.originMode; }
 
@@ -1773,7 +1777,11 @@ case 'u':
 case 'r':
     {
       if (interim_is(g, '$') && !g->priv) { rect_cara(g, 0); break; }
-      if (g->priv && g->nArgs) { xt_restore(g, g->args[0]); break; }
+      if (g->priv && g->nArgs)
+      {
+        for (int i = 0; i < g->nArgs; i++) xt_restore(g, g->args[i]);
+        break;
+      }
       const int top = gutter(g);
       const int page = g->rows - top;
       int r0, c0;
@@ -1821,11 +1829,15 @@ static void csi_report(RcGrid *g, uint8_t final)
 case 'p':
     {
       int st = 0;
-      if (interim_is(g, '$') && g->nArgs == 1 &&
-          (g->priv == '?' || (g->priv == 0 && (g->args[0] == 4 || g->args[0] == 20))))
+      if (interim_is(g, '$') && g->nArgs == 1)
       {
-        if (!mode_status(g, g->args[0], g->priv, &st)) st = 0;
-        arm_report(g, RC_REP_DECRPM, g->args[0], st, 0);
+        const RcModeSpec *asked = rc_mode_find(g->args[0]);
+        if (g->priv == '?' || (g->priv == 0 && asked && mode_spelling_ok(asked, 0)))
+        {
+          if (!mode_status(g, g->args[0], g->priv, &st)) st = 0;
+          arm_report(g, RC_REP_DECRPM, g->args[0], st, 0);
+        }
+        else ignored(g, RC_UN_MODE);
       }
       else if (interim_is(g, '!') && !g->priv && !g->nArgs) soft_reset(g);
       else if (interim_is(g, '$')) ignored(g, RC_UN_MODE);
