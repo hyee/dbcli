@@ -3791,8 +3791,8 @@ static void geo_inband()
        "one geometry is one report; a second flush must not repeat it (the seam gates on what it last told)");
   {
     const int kind = rc_report_take(&h2, &it);
-    eq_u("the kind is the one 18t answers with", (unsigned)kind, (unsigned)RC_REP_WINOP,
-         "no new report kind: one geometry gets one name (I42)");
+    eq_u("the kind is the in-band notice, not the 18t answer", (unsigned)kind, (unsigned)RC_REP_INBAND,
+         "CSI 18 t and mode 2048 ask two questions about the same numbers (I42)");
     eq_u("mode carries the viewport's rows", (unsigned)it.mode, 6,
          "not the model's 24 rows -- a program sizing itself to the gutter would paint off screen");
     eq_u("status carries the model's columns", (unsigned)it.status, 20, "the same pair, the same order");

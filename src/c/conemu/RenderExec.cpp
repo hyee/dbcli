@@ -182,6 +182,13 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
       w_dec(out, &n, cap, (int)it->status);
       w_lit(out, &n, cap, "t");
       break;
+    case RC_REP_INBAND:
+      w_lit(out, &n, cap, "\x1b[48;");
+      w_dec(out, &n, cap, (int)it->mode);
+      w_lit(out, &n, cap, ";");
+      w_dec(out, &n, cap, (int)it->status);
+      w_lit(out, &n, cap, "t");
+      break;
     case RC_REP_OSC:
     {
       const uint32_t c = it->status;

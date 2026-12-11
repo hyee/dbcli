@@ -134,7 +134,7 @@ One line each; the gate suites pin them, and "no gate" is stated rather than imp
 | I39 | Row identity is order, not storage: a pool plus per-row indirection, with every per-row fact read through that order. |
 | I40 | A caller-settable mode is state to hold, answer, reset and carry — the refusal that described the implementation instead of the terminal was the tell (IRM). |
 | I41 | Parameter separators are grammar, not private markers; a count names the arm that dropped it. |
-| I42 | A reply is a claim about the reader's world: answer only where the model holds the number, and one geometry has one name. |
+| I42 | A reply is a claim about the reader's world: answer only where the model holds the number. One geometry question has one name: `CSI 18 t` answers `CSI 8 ; rows ; cols t`; mode 2048 notifies `CSI 48 ; rows ; cols t`. They are two questions about the same numbers. |
 | I43 | Margins are state: DECOM moves the base and the band; DECLRMM decides *which sequence* `CSI s` is. |
 | I44 | A full-screen takeover banks the viewport first: a bare CUP to the viewport top while self-scrolled content is still visible pushes history up before painting. |
 

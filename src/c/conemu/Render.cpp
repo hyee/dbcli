@@ -3175,7 +3175,7 @@ int rc_notify_geometry(RcGrid *g)
 {
   if (!g) return 0;
   const int before = g->reportLen;
-  arm_report(g, RC_REP_WINOP, g->winRows, g->cols, 0);
+  arm_report(g, RC_REP_INBAND, g->winRows, g->cols, 0);
   return g->reportLen > before;
 }
 

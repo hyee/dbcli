@@ -2128,8 +2128,8 @@ public class Render {
         gate("the rebuild is accepted", readopt(handle) == 1, "readopt refused");
         final long[] before = stats(handle);
         paint("the next chunk", "\u001b[1;1HIB");
-        eqInput("arrives with one unsolicited report, spelled like 18t and carrying the new viewport",
-                "\u001b[8;" + newRows + ";" + BUF_W + "t");
+        eqInput("arrives with one unsolicited report, spelled CSI 48 and carrying the new viewport",
+                "\u001b[48;" + newRows + ";" + BUF_W + "t");
         final long[] c = stats(handle);
         gate("it is counted as a reply written, not as a refusal", c[S_REPLIED] - before[S_REPLIED] == 1,
                 "written=" + (c[S_REPLIED] - before[S_REPLIED]) + " full-queue refusals="

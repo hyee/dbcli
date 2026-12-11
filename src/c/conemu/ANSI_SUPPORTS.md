@@ -105,7 +105,7 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | `?6`, `?69` | origin mode and the margin gate — see §2.4 |
 | `?2004` | bracketed paste: stored and reported; the paste markers themselves are injected by the host program |
 | `?2026` | synchronised output: while open nothing reaches the screen and damage accumulates; the closing sequence (or a 100 ms timeout, or a full scrollback gutter) paints one combined frame. Query replies are never withheld |
-| `?2048` | in-band resize reports: while on, a window resize whose shape differs from the last one reported emits `CSI 8 ; rows ; cols t` through the reply channel |
+| `?2048` | in-band resize reports: while on, a window resize whose shape differs from the last one reported emits `CSI 48 ; rows ; cols t` through the reply channel (ghostty `size_report.zig` `mode_2048`, jline4 `InBandResize.RESIZE_SEQ`). Pixels are omitted (§3.5). Enabling the mode itself sends nothing |
 | `?9`, `?1000`, `?1002`, `?1003`, `?1005`, `?1006`, `?1015`, `?1016` | mouse tracking and encoding: one bit each; the console's own mouse input is genuinely armed; the report format is the armed one (legacy X10, UTF-8 coordinates, SGR, urxvt, SGR-with-pixels) — see §2.12 |
 | `?1004` | focus tracking, reported as `CSI I` / `CSI O` — see §2.12 |
 | `?1001` | recognised and refused |
@@ -239,10 +239,10 @@ All of the following are consumed and counted — none of them changes anything 
 | Item | Why |
 |---|---|
 | `CSI ? 6 n` (extended cursor report) | answering the plain question with the extended spelling reports a position nobody asked for |
-| `14t` / `16t` (pixels), `19t`, `20t` | pixel figures here would be fabricated measurements; one geometry has one name |
+| `14t` / `16t` (pixels), `19t`, `20t` | pixel figures here would be fabricated measurements |
 | device-status beyond 5/6, answerback, terminal-parameter request | each would state a fact about a device this library is not |
 | termcap query (`XTGETTCAP`) | the capability table this session has is the terminfo entry; two sources for one table drift |
-| `?2048` report contents | rows and columns only, never pixels; nothing is sent at the moment of enabling |
+| `?2048` report contents | rows and columns only, never pixels; nothing is sent at the moment of enabling. The unsolicited notice is `CSI 48 ; rows ; cols t`, not the `CSI 8` spelling that answers `CSI 18 t` |
 
 ### 3.6 Graphics, hyperlinks and payload protocols
 
