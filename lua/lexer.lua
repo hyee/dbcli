@@ -62,7 +62,7 @@ end
 
 function lexer:read(data,file,seq)
     env.checkerr(file,'Please specify the input file path.')
-    local f=io.open(file,'rb')
+    local f=os.open(file,'rb')
     env.checkerr(f,"Unable to open file: %s",file)
     
     local start_line,end_line,target=self:check_file(f,file,tonumber(seq))
@@ -243,11 +243,12 @@ function lexer:read(data,file,seq)
         env.checkerr(root.file,"Please open the "..self.name.." trace file firstly.")
         local f=root.handler
         if io.type(f)~='file' then
+            local path=root.file
             root.handler=nil
-            f=io.open(root.file,'rb')
+            f=os.open(path,'rb')
             if not f then
                 root.file=nil
-                env.raise("Unable to open file: %s",root.file)
+                env.raise("Unable to open file: %s",path)
             end
         end
         local c=floor((lineno-root.start_line)/batch_size)
@@ -271,7 +272,9 @@ function lexer:read(data,file,seq)
         local function next()
             lineno=lineno+1
             if lineno>end_line then return end
-            return f:read('*l'):rtrim(),lineno
+            local s=f:read('*l')
+            if not s then return end
+            return s:rtrim(),lineno
         end
         return next
     end
@@ -280,7 +283,8 @@ function lexer:read(data,file,seq)
         env.checkerr(lineno,'Invalid lineno')
         lineno=math.min(root.end_line,math.max(root.start_line,lineno))
         local f=root.seek(lineno)
-        return f:read('*l'):rtrim()
+        local s=f:read('*l')
+        return s and s:rtrim() or s
     end
     
     for i,h in ipairs(priors) do

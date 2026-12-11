@@ -457,7 +457,7 @@ local function extract_qb()
                         if not root.qbs then root.qbs={seq={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,[0]=0}} end
                         if not root.qbs[qb] then
                             root.qbs.seq[1]=root.qbs.seq[1]+1
-                            local chain=line:match('%((.+)%)$')
+                            local chain=line:match('%((.+)%)$') or ''
                             local fmt='%s%03X'
                             local seq,str,parent=0,''
                             local obj={name=qb,seq=root.qbs.seq[1],chain=chain,depth=1,lineno=lineno,childs={},ops={}}
@@ -518,12 +518,13 @@ local function extract_qb()
             end
 
             if not root.qbs then return line,0 end
+            local qb=root.current_qb and root.qbs[root.current_qb]
             --record the unparsed sql line for each qb
-            if line:find('^QUERY BLOCK TEXT') or line:find('****** UNPARSED QUERY IS ******',1,true) and not line:find('^Stmt') and not line:find('^Final') then
-                if not root.qbs[root.current_qb].sql then
-                    root.qbs[root.current_qb].sql={}
+            if qb and (line:find('^QUERY BLOCK TEXT') or line:find('****** UNPARSED QUERY IS ******',1,true) and not line:find('^Stmt') and not line:find('^Final')) then
+                if not qb.sql then
+                    qb.sql={}
                 end
-                table.insert(root.qbs[root.current_qb].sql,lineno+1)
+                table.insert(qb.sql,lineno+1)
             --collect the statement-level complete query (e.g. the VPD/security-rewritten text) for 'sql'
             elseif line:find('****** UNPARSED QUERY IS ******',1,true) and (line:find('^Stmt') or line:find('^Final query')) then
                 root.stmt_sql=root.stmt_sql or {}
@@ -1679,6 +1680,7 @@ local function extract_spd()
             --Handle the SPD info in QB/Statement level
             elseif line:find('^SPD: *BEGIN') then
                 qb=line:find(' statement ') and 'STATEMENT' or qb
+                if not qb then return false end
                 self.data.in_spd=qb
                 self.data.has_spd=false
                 q=self.data.qbs[qb]
@@ -1692,6 +1694,11 @@ local function extract_spd()
                 return true
             elseif line:find('^SPD: *END') then
                 q=self.data.qbs[self.data.in_spd]
+                if not q then
+                    self.data.in_spd=nil
+                    self.data.has_spd=false
+                    return false
+                end
                 if self.data.has_spd then
                     q[2]=lineno+1
                 elseif q.has_spd then
@@ -1713,6 +1720,7 @@ local function extract_spd()
                         q[dirid]=lineno
                     end
                 else--For join/table level
+                    if not qb then return false end
                     local obj={qb=qb,tb=root.current_tb,jo=root.current_jo,alias=root.current_alias}
                     if not q then
                         q={qb=qb,lineno-1,links={},has_spd=false,count=0}

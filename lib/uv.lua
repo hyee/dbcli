@@ -51,6 +51,112 @@ function os.read(file,size)
     return chunk
 end
 
+if not io._uv_type then io._uv_type=io.type end
+function io.type(h)
+    if type(h)=='table' and rawget(h,'__uvfile') then
+        return rawget(h,'__closed') and 'closed file' or 'file'
+    end
+    return io._uv_type(h)
+end
+
+function os.open(file,mode)
+    if type(file)=="string" then
+        file=file:gsub('^"(.*)"$','%1')
+    end
+    file=env.resolve_file(file)
+    local fd,err=uv.fs.open(file,'r',tonumber('644',8))
+    if not fd then return nil,err end
+    local file_pos,unread,closed=0,'',false
+    local obj={__uvfile=true,path=file}
+    function obj:close()
+        if closed then return end
+        closed=true
+        obj.__closed=true
+        uv.fs.close(fd)
+    end
+    function obj:seek(whence,offset)
+        if closed then return nil,'closed' end
+        whence=whence or 'cur'
+        offset=offset or 0
+        local cur=file_pos-#unread
+        if whence=='set' then
+            cur=offset
+        elseif whence=='cur' then
+            cur=cur+offset
+        elseif whence=='end' then
+            local st=uv.fs.fstat(fd)
+            if not st then return nil end
+            cur=st.size+offset
+        else
+            return nil,'invalid whence'
+        end
+        if cur<0 then cur=0 end
+        if cur~=file_pos-#unread then
+            unread,file_pos='',cur
+        end
+        return cur
+    end
+    function obj:read(fmt)
+        if closed then return nil end
+        fmt=fmt or '*l'
+        if fmt=='*a' or fmt=='a' then
+            local st=uv.fs.fstat(fd)
+            if not st then return nil end
+            local rest=unread
+            unread=''
+            local need=st.size-file_pos
+            if need>0 then
+                local chunk=uv.fs.read(fd,need,file_pos)
+                file_pos=file_pos+(chunk and #chunk or 0)
+                if chunk then rest=rest..chunk end
+            end
+            return rest
+        end
+        if fmt=='*l' or fmt=='l' then
+            while true do
+                local nl=unread:find('\n',1,true)
+                if nl then
+                    local line=unread:sub(1,nl-1)
+                    unread=unread:sub(nl+1)
+                    return line
+                end
+                local chunk=uv.fs.read(fd,65536,file_pos)
+                if not chunk or #chunk==0 then
+                    if unread=='' then return nil end
+                    local line=unread
+                    unread=''
+                    return line
+                end
+                file_pos=file_pos+#chunk
+                unread=unread..chunk
+            end
+        end
+        if type(fmt)=='number' then
+            local n=fmt
+            if n<=0 then return '' end
+            if #unread>=n then
+                local s=unread:sub(1,n)
+                unread=unread:sub(n+1)
+                return s
+            end
+            local s=unread
+            unread=''
+            local chunk=uv.fs.read(fd,n-#s,file_pos)
+            if chunk and #chunk>0 then
+                file_pos=file_pos+#chunk
+                s=s..chunk
+            end
+            if s=='' then return nil end
+            return s
+        end
+        return nil
+    end
+    function obj:lines()
+        return function() return self:read('*l') end
+    end
+    return obj
+end
+
 local function noop() end
 function uv.async_read(path, maxsize, callback,...)
     local fd, onStat, onRead, onChunk, pos, chunks

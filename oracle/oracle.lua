@@ -26,6 +26,7 @@ oracle.module_list={
     "pdb",
     "adb",
     "parse10053",
+    "parse10046",
     "loader"
 }
 
