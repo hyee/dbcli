@@ -2,32 +2,32 @@
 
 Sample Outputs:
 ===============
-ORCL> ora tbs                                                                                                                                  
+ORCL> ora tbs
       TABLESPACE_NAME   File(s)  MAX_SIZE   FILE_SIZE  HWM_SPACE USED_SPACE FREE_SPACE TOTAL_FREE USED(%) IOPS  MBPS   LATENCY FSFI(%) LOCATION
     ------------------- ------- ---------- ---------- ---------- ---------- ---------- ---------- ------- ---- ------- ------- ------- --------
-    TOTAL(Permanent)    13       353.95 GB    4.68 GB    2.93 GB    2.91 GB    1.77 GB  351.05 GB    0.82    0 1.22 KB   957us      36 /u01    
-      SYSAUX            1         32.00 GB    1.29 GB    1.23 GB    1.22 GB   66.64 MB   30.78 GB    3.82    0  704  B   952us    58.7 /u01    
-      SYSTEM            1         32.00 GB 1010.00 MB 1002.00 MB 1001.80 MB    8.20 MB   31.02 GB    3.06    0  122  B     1ms   82.81 /u01    
-      MITIREP_1203      1         32.00 GB  330.00 MB  292.00 MB  291.30 MB   38.70 MB   31.72 GB    0.89    0    0  B           83.27 /u01    
-      USERS             2         64.00 GB  312.00 MB  164.12 MB  164.22 MB  147.78 MB   63.84 GB    0.25    0    0  B           84.09 /u01    
-      ODIDEMO           1         32.00 GB  300.00 MB  127.00 MB  106.80 MB  193.20 MB   31.90 GB    0.33    0    0  B           38.63 /u01    
-      OGG_ODI_USER      1       1000.00 MB  200.00 MB   61.87 MB   61.92 MB  138.08 MB  938.08 MB    6.19    0    0  B             100 /u01    
-      UNDOTBS1          1         32.00 GB    1.05 GB   53.00 MB   52.23 MB    1.00 GB   31.95 GB    0.16    0  418  B   811us   84.06 /u01    
-      OGG_IAS_OPSS      1         32.00 GB   60.00 MB   38.37 MB   38.42 MB   21.58 MB   31.96 GB    0.12    0    0  B             100 /u01    
-      FERMATDATA        1         32.00 GB   10.00 MB    1.81 MB    1.86 MB    8.14 MB   32.00 GB    0.01    0    0  B             100 /u01    
-      FERMATINDEXES     1         32.00 GB   10.00 MB    1.69 MB    1.73 MB    8.27 MB   32.00 GB    0.01    0    0  B             100 /u01    
-      OGG_IAS_IAU       1         32.00 GB   60.00 MB    1.62 MB    1.67 MB   58.33 MB   32.00 GB    0.01    0    0  B             100 /u01    
-      OGG_STB           1       1000.00 MB  100.00 MB    1.25 MB    1.30 MB   98.70 MB  998.70 MB    0.13    0    0  B             100 /u01    
-    TOTAL(Temporary)    4         65.07 GB  730.00 MB  730.00 MB    2.00 MB  728.00 MB   65.07 GB       0                              /u01    
-      TEMP              1         32.00 GB  500.00 MB  500.00 MB    2.00 MB  498.00 MB   32.00 GB    0.01                              /u01    
-      OGG_ODI_TEMP      1       1000.00 MB  100.00 MB  100.00 MB       0  B  100.00 MB 1000.00 MB       0                              /u01    
-      OGG_IAS_TEMP      1        100.00 MB  100.00 MB  100.00 MB       0  B  100.00 MB  100.00 MB       0                              /u01    
-      MITIREP_1203_TEMP 1         32.00 GB   30.00 MB   30.00 MB       0  B   30.00 MB   32.00 GB       0                              /u01    
-                                                                                                                         
-ORCL> ora tbs SYSTEM                                                                                                                           
-    TABLESPACE_NAME File(s) MAX_SIZE  FILE_SIZE  HWM_SPACE USED_SPACE FREE_SPACE TOTAL_FREE USED(%) IOPS  MBPS  LATENCY FSFI(%)                
+    TOTAL(Permanent)    13       353.95 GB    4.68 GB    2.93 GB    2.91 GB    1.77 GB  351.05 GB    0.82    0 1.22 KB   957us      36 /u01
+      SYSAUX            1         32.00 GB    1.29 GB    1.23 GB    1.22 GB   66.64 MB   30.78 GB    3.82    0  704  B   952us    58.7 /u01
+      SYSTEM            1         32.00 GB 1010.00 MB 1002.00 MB 1001.80 MB    8.20 MB   31.02 GB    3.06    0  122  B     1ms   82.81 /u01
+      MITIREP_1203      1         32.00 GB  330.00 MB  292.00 MB  291.30 MB   38.70 MB   31.72 GB    0.89    0    0  B           83.27 /u01
+      USERS             2         64.00 GB  312.00 MB  164.12 MB  164.22 MB  147.78 MB   63.84 GB    0.25    0    0  B           84.09 /u01
+      ODIDEMO           1         32.00 GB  300.00 MB  127.00 MB  106.80 MB  193.20 MB   31.90 GB    0.33    0    0  B           38.63 /u01
+      OGG_ODI_USER      1       1000.00 MB  200.00 MB   61.87 MB   61.92 MB  138.08 MB  938.08 MB    6.19    0    0  B             100 /u01
+      UNDOTBS1          1         32.00 GB    1.05 GB   53.00 MB   52.23 MB    1.00 GB   31.95 GB    0.16    0  418  B   811us   84.06 /u01
+      OGG_IAS_OPSS      1         32.00 GB   60.00 MB   38.37 MB   38.42 MB   21.58 MB   31.96 GB    0.12    0    0  B             100 /u01
+      FERMATDATA        1         32.00 GB   10.00 MB    1.81 MB    1.86 MB    8.14 MB   32.00 GB    0.01    0    0  B             100 /u01
+      FERMATINDEXES     1         32.00 GB   10.00 MB    1.69 MB    1.73 MB    8.27 MB   32.00 GB    0.01    0    0  B             100 /u01
+      OGG_IAS_IAU       1         32.00 GB   60.00 MB    1.62 MB    1.67 MB   58.33 MB   32.00 GB    0.01    0    0  B             100 /u01
+      OGG_STB           1       1000.00 MB  100.00 MB    1.25 MB    1.30 MB   98.70 MB  998.70 MB    0.13    0    0  B             100 /u01
+    TOTAL(Temporary)    4         65.07 GB  730.00 MB  730.00 MB    2.00 MB  728.00 MB   65.07 GB       0                              /u01
+      TEMP              1         32.00 GB  500.00 MB  500.00 MB    2.00 MB  498.00 MB   32.00 GB    0.01                              /u01
+      OGG_ODI_TEMP      1       1000.00 MB  100.00 MB  100.00 MB       0  B  100.00 MB 1000.00 MB       0                              /u01
+      OGG_IAS_TEMP      1        100.00 MB  100.00 MB  100.00 MB       0  B  100.00 MB  100.00 MB       0                              /u01
+      MITIREP_1203_TEMP 1         32.00 GB   30.00 MB   30.00 MB       0  B   30.00 MB   32.00 GB       0                              /u01
+
+ORCL> ora tbs SYSTEM
+    TABLESPACE_NAME File(s) MAX_SIZE  FILE_SIZE  HWM_SPACE USED_SPACE FREE_SPACE TOTAL_FREE USED(%) IOPS  MBPS  LATENCY FSFI(%)
     --------------- ------- -------- ---------- ---------- ---------- ---------- ---------- ------- ---- ------ ------- ------- ---------------
-    SYSTEM          1       32.00 GB 1010.00 MB 1002.00 MB 1001.80 MB    8.20 MB   31.02 GB    3.06    0 122  B     1ms   82.81 /u01           
+    SYSTEM          1       32.00 GB 1010.00 MB 1002.00 MB 1001.80 MB    8.20 MB   31.02 GB    3.06    0 122  B     1ms   82.81 /u01
                     #1      32.00 GB 1010.00 MB 1002.00 MB 1001.80 MB    8.20 MB   31.02 GB    3.06    0 122  B     1ms   82.81 /u01/app/oracle
 
     --[[
@@ -86,16 +86,17 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
               decode(grouping_id(TABLESPACE_NAME,file_id),0,MAX(F.ATTRS),1,MAX(T.ATTRS)) attrs
       FROM( SELECT a.*,row_number() over(partition by tablespace_name,loc order by 1) loc_seq
             FROM (
-                SELECT /*+no_merge no_expand outline_leaf no_push_pred(a) use_hash(b a c) 
-                         opt_param('_optimizer_sortmerge_join_enabled','false') 
+                SELECT /*+no_merge no_expand outline_leaf no_push_pred(a) use_hash(b a c)
+                         opt_param('_optimizer_sortmerge_join_enabled','false')
                          opt_param('optimizer_index_cost_adj' 1000)
+                         opt_param('optimizer_adaptive_plans' 'false')
                          table_stats(SYS.X$KTFBFE SAMPLE BLOCKS=512)
-                         table_stats(SYS.X$KTFBUE SAMPLE BLOCKS=512) 
+                         table_stats(SYS.X$KTFBUE SAMPLE BLOCKS=512)
                          table_stats(SYS.SEG$ SAMPLE BLOCKS=1024)
                       */
                        TABLESPACE_NAME,FILE_ID,&cname,
                        SUM(a.BYTES) FREE_BYTES,
-                       max(b.bytes/b.blocks) blocksiz, 
+                       max(b.bytes/b.blocks) blocksiz,
                        max(a.blocks) m_blocks,
                        sum(a.blocks) s_blocks,
                        count(a.blocks) c_blocks,
@@ -111,8 +112,8 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                           DECODE(ONLINE_STATUS,'ONLINE','',ONLINE_STATUS||',')||
                           'NEXT('||DECODE(AUTOEXTENSIBLE,'YES',TRIM(DBMS_XPLAN.FORMAT_SIZE2(INCREMENT_BY*b.BYTES/b.BLOCKS)),'0')||')'||
                           '',',+',','))) attrs
-                FROM   &CON.FREE_SPACE a 
-                LEFT JOIN (select /*+no_merge*/ 
+                FROM   &CON.FREE_SPACE a
+                LEFT JOIN (select /*+no_merge*/
                               file_id,&cid2 &cname,
                               SUM((PHYSICAL_READS+PHYSICAL_WRITES)*60/INTSIZE_CSEC) IOPS,
                               SUM((PHYSICAL_BLOCK_READS+PHYSICAL_BLOCK_WRITES)*60/INTSIZE_CSEC) MBPS,
@@ -120,7 +121,7 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                        FROM gv$filemetric
                        GROUP BY file_id,&cid) c
                 USING (FILE_ID,&cid)
-                RIGHT JOIN (select b.*,row_number() over(partition by TABLESPACE_NAME,regexp_substr(b.file_name, '^.[^\\/]+') order by 1) seq from &CON.DATA_FILES b) b 
+                RIGHT JOIN (select b.*,row_number() over(partition by TABLESPACE_NAME,regexp_substr(b.file_name, '^.[^\\/]+') order by 1) seq from &CON.DATA_FILES b) b
                 USING (TABLESPACE_NAME,FILE_ID,&cid)
                 WHERE  (:V1 IS NULL OR TABLESPACE_NAME=upper(:V1))
                 GROUP  BY TABLESPACE_NAME,FILE_ID,&cname
@@ -141,12 +142,12 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                           'NEXT('||DECODE(AUTOEXTENSIBLE,'YES',TRIM(DBMS_XPLAN.FORMAT_SIZE2(INCREMENT_BY*f.BYTES/f.BLOCKS)),'0')||')'||
                           '',',+',','))) attrs
                 FROM   (select distinct * from v$TEMP_SPACE_HEADER) h
-                LEFT   JOIN (select distinct * from v$Temp_extent_pool) p 
+                LEFT   JOIN (select distinct * from v$Temp_extent_pool) p
                 USING  (file_id,&cid,tablespace_name)
                 JOIN   (select a.*, regexp_substr(file_name, '^.[^\\/]+') loc,1 seq from &CON.temp_files a) f
                 USING  (file_id,&cid,tablespace_name)
                 WHERE  (:V1 IS NULL OR TABLESPACE_NAME=upper(:V1))
-                GROUP  BY tablespace_name,FILE_ID,&cid2 ) A) F 
+                GROUP  BY tablespace_name,FILE_ID,&cid2 ) A) F
         JOIN (SELECT TABLESPACE_NAME,
                      TRIM(',' FROM REGEXP_REPLACE(
                          (SELECT '#'||TS#||',' FROM v$tablespace WHERE name=tablespace_name and rownum<2)||
@@ -166,7 +167,7 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                          &attr12 NVL2(INDEX_COMPRESS_FOR,'INDEX-'||INDEX_COMPRESS_FOR||',','')||
                          &attr12 NVL2(DEF_INMEMORY_COMPRESSION,'DBIM-'||DEF_INMEMORY_COMPRESSION||'-PRIOR('||DEF_INMEMORY_PRIORITY||')-DISTRIB('||DEF_INMEMORY_DUPLICATE||')','')||
                          '',',+',',')) AS ATTRS
-              FROM &CON.tablespaces) T 
+              FROM &CON.tablespaces) T
         USING(TABLESPACE_NAME)
         GROUP BY  &cname,IS_TEMP,ROLLUP(TABLESPACE_NAME,FILE_ID)
         HAVING (:V1 IS NOT NULL AND grouping_id(TABLESPACE_NAME)<1) OR (:V1 IS NULL AND FILE_ID IS NULL)) a
