@@ -55,7 +55,7 @@ local function compile_patterns()
     PAT.lob=Pattern:compile([[^LOB([A-Z]+):.*\bc=(-?\d+),e=(-?\d+)]])
     PAT.sys_temp=Pattern:compile([[(?i)"SYS_TEMP_[0-9A-F]+_[0-9A-F]+"]])
     --single pass so that literals/comments cannot leak into each other
-    PAT.tok=Pattern:compile([=[(?i:n?q)'(?:\[[\s\S]*?\]|\([\s\S]*?\)|\{[\s\S]*?\}|<[\s\S]*?>|(.)[\s\S]*?\1)'|(?i:n?)'(?:''|[^'])*'|/\*[\s\S]*?\*/|--[^\n]*]=])
+    PAT.tok=Pattern:compile([=[(?i:n?q)'(?:\[[\s\S]*?\]'|\([\s\S]*?\)'|\{[\s\S]*?\}'|<[\s\S]*?>'|(.)[\s\S]*?\1')|(?i:n?)'(?:''|[^'])*'|/\*[\s\S]*?\*/|--[^\n]*]=])
     PAT.bind=Pattern:compile([[:(?:\d+|[A-Za-z_][\w#$]*|"[^"]+")]])
     PAT.num=Pattern:compile([[(?<![A-Za-z0-9_#$])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?]])
     PAT.space=Pattern:compile([[\s+]])
@@ -88,17 +88,13 @@ end
 
 local function repl_tokens(p,text)
     local m=p:matcher(text)
-    local out,pos={},0
+    local sb=java.new('java.lang.StringBuffer')
     while m:find() do
-        local s=m:start()
-        if s>pos then out[#out+1]=text:sub(pos+1,s) end
-        local tok=tostring(m:group())
-        local c=tok:sub(1,1)
-        out[#out+1]=(c=='/' or c=='-') and ' ' or '#V#'
-        pos=s+#tok
+        local c=tostring(m:group()):sub(1,1)
+        m:appendReplacement(sb,(c=='/' or c=='-') and ' ' or '#V#')
     end
-    out[#out+1]=text:sub(pos+1)
-    return table.concat(out)
+    m:appendTail(sb)
+    return tostring(sb)
 end
 
 local function sql_key(text)
