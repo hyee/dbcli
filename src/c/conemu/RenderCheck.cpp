@@ -4019,6 +4019,15 @@ static void geo_margins()
   eq_u("and does not jump to the band", (unsigned)g.cx, 1, "");
 
   rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[2;4r\033[?69h\033[5;10s\033[20G");
+  eq_u("setup: CHA to the page edge above the region", (unsigned)g.cy, 0, "DECSTBM 2..4, origin off");
+  eq_u("setup: past the right margin", (unsigned)g.cx, 19, "");
+  put(&g, "A");
+  eq_u("a wrap outside the region still homes onto the left margin", (unsigned)g.cx, 4,
+       "ghostty printWrap Terminal.zig:1781; MSFT _DoLineFeed adaptDispatch.cpp:2438-2443 homes to 0 when the row is outside the vertical region — documented deviation, not I45");
+  eq_u("and the glyph stood on the page edge", RC_CELLS(&g, 0)[19].ch, 'A', "");
+
+  rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;10H");
   {
     const uint16_t wide = 0x4E00;
@@ -4395,11 +4404,12 @@ static void geo_decrqss(void)
   eq_u("rqss: a later SGR in the same chunk still leaves one reply", (unsigned)rc_report_pending(&g), 1, "");
   rc_report_take(&g, &it);
   {
-    char snap[80], live[80];
-    rc_sgr_decrqss_pen(&g, &it.sgr, snap, (int)sizeof snap);
-    rc_sgr_decrqss(&g, live, (int)sizeof live);
-    eq_str("rqss: the reply is the pen as it stood when the question was read", snap, "0m",
+    char reply[96], live[80];
+    eq_u("rqss: the encoder fills the DCS", (unsigned)rc_decrqss_reply(&g, &it, reply, (int)sizeof reply),
+         (unsigned)strlen("\033P1$r0m\033\\"), "kind plus a pen snapshot cannot see the bytes the reader binds");
+    eq_str("rqss: the bytes are the pen as it stood when the question was read", reply, "\033P1$r0m\033\\",
            "MSFT _ReportSGRSetting at parse time; CSI 31 m after ST must not rewrite the queued answer");
+    rc_sgr_decrqss(&g, live, (int)sizeof live);
     eq_str("rqss: the live pen did move", live, "0;31m", "");
   }
 
@@ -4420,6 +4430,23 @@ static void geo_decrqss(void)
   eq_u("rqss: BEL does not terminate a DCS", (unsigned)rc_report_pending(&g), 0,
        "VT: only ST ends a DCS string; BEL is OSC-only");
   eq_u("rqss: and an unterminated DCS votes nothing yet", (unsigned)un(&g, RC_UN_DCS), 0, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  for (int q = 0; q < RC_REPORT_MAX; q++) put(&g, "\033[?2026$p");
+  eq_u("rqss: a queue full by its own stated depth", (unsigned)rc_report_pending(&g), (unsigned)RC_REPORT_MAX, "");
+  put(&g, "\033P$qm\033\\");
+  eq_u("rqss: one more is a full-queue count", (unsigned)g.nReportFull, 1u,
+       "arm_report returns no slot when the ring is full");
+  eq_u("rqss: and does not grow the queue", (unsigned)rc_report_pending(&g), (unsigned)RC_REPORT_MAX, "");
+  {
+    struct RcReportItem last;
+    memset(&last, 0, sizeof last);
+    for (int q = 0; q < RC_REPORT_MAX; q++) rc_report_take(&g, &last);
+    eq_u("rqss: the last queued item is still the DECRPM that filled it",
+         (unsigned)last.kind, (unsigned)RC_REP_DECRPM,
+         "writing y/x/sgr onto report[head+len-1] after a refused arm would rewrite the occupant");
+    eq_u("rqss: and still carries the private byte", (unsigned)last.x, (unsigned)'?', "");
+  }
 }
 
 static void geo_colon()

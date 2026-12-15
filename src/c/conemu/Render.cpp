@@ -978,6 +978,58 @@ int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
   return g ? rc_sgr_decrqss_pen(g, &g->sgr, out, cap) : 0;
 }
 
+int rc_decrqss_reply(const RcGrid *g, const struct RcReportItem *it, char *out, int cap)
+{
+  if (!out || cap < 2 || !it) { if (out && cap > 0) out[0] = 0; return 0; }
+  int n = 0;
+  const auto add = [&](const char *t)
+  {
+    while (*t && n + 1 < cap) out[n++] = *t++;
+  };
+  const auto addn = [&](int v)
+  {
+    char b[12];
+    snprintf(b, sizeof b, "%d", v < 0 ? 0 : v);
+    add(b);
+  };
+  add("\x1bP");
+  addn((int)it->status);
+  add("$r");
+  if (it->status)
+  {
+    switch (it->mode)
+    {
+      case 'm':
+      {
+        char sgr[80];
+        rc_sgr_decrqss_pen(g, &it->sgr, sgr, (int)sizeof sgr);
+        add(sgr);
+        break;
+      }
+      case 'r':
+      case 's':
+        addn((int)it->y);
+        add(";");
+        addn((int)it->x);
+        add(it->mode == 'r' ? "r" : "s");
+        break;
+      case 'q':
+        addn((int)it->y);
+        add(" q");
+        break;
+      case '"':
+        addn((int)it->y);
+        add("\"q");
+        break;
+      default:
+        break;
+    }
+  }
+  add("\x1b\\");
+  out[n] = 0;
+  return n;
+}
+
 struct RcCensus { const char *name; const char *sentence; int suspect; };
 
 #define RC_CENSUS_ROW(tok, label, word, sentence, suspect) { label, sentence, suspect },
@@ -1071,9 +1123,9 @@ static int tab_prev(const RcGrid *g, int from)
   return 0;
 }
 
-static void arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int idx)
+static struct RcReportItem *arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int idx)
 {
-  if (g->reportLen >= RC_REPORT_MAX) { g->nReportFull++; return; }
+  if (g->reportLen >= RC_REPORT_MAX) { g->nReportFull++; return NULL; }
   struct RcReportItem *it = &g->report[(g->reportHead + g->reportLen) % RC_REPORT_MAX];
   it->kind = (uint8_t)kind;
   it->y = (uint16_t)(kind == RC_REP_OSC ? idx : g->cy);
@@ -1082,6 +1134,7 @@ static void arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int 
   it->status = (uint32_t)status;
   memset(&it->sgr, 0, sizeof it->sgr);
   g->reportLen++;
+  return it;
 }
 
 static void set_margins(RcGrid *g, int left, int right);
@@ -2920,10 +2973,9 @@ static int try_decrqss(RcGrid *g)
     else if (idn == 2 && g->osc[id0] == '"' && g->osc[id0 + 1] == 'q')
     { status = 1; mode = '"'; y = (uint16_t)g->carried.penProt; }
   }
-  arm_report(g, RC_REP_DECRQSS, mode, status, 0);
-  if (g->reportLen > 0)
+  struct RcReportItem *it = arm_report(g, RC_REP_DECRQSS, mode, status, 0);
+  if (it)
   {
-    struct RcReportItem *it = &g->report[(g->reportHead + g->reportLen - 1) % RC_REPORT_MAX];
     it->y = y;
     it->x = x;
     it->sgr = g->sgr;

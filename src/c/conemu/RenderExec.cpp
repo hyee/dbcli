@@ -215,46 +215,12 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
       w_lit(out, &n, cap, "\x1b\\");
       break;
     case RC_REP_DECRQSS:
-      w_lit(out, &n, cap, "\x1bP");
-      w_dec(out, &n, cap, (int)it->status);
-      w_lit(out, &n, cap, "$r");
-      if (it->status)
-      {
-        switch (it->mode)
-        {
-          case 'm':
-          {
-            char sgr[80];
-            rc_sgr_decrqss_pen(g, &it->sgr, sgr, (int)sizeof sgr);
-            w_lit(out, &n, cap, sgr);
-            break;
-          }
-          case 'r':
-            w_dec(out, &n, cap, it->y);
-            w_lit(out, &n, cap, ";");
-            w_dec(out, &n, cap, it->x);
-            w_lit(out, &n, cap, "r");
-            break;
-          case 's':
-            w_dec(out, &n, cap, it->y);
-            w_lit(out, &n, cap, ";");
-            w_dec(out, &n, cap, it->x);
-            w_lit(out, &n, cap, "s");
-            break;
-          case 'q':
-            w_dec(out, &n, cap, it->y);
-            w_lit(out, &n, cap, " q");
-            break;
-          case '"':
-            w_dec(out, &n, cap, it->y);
-            w_lit(out, &n, cap, "\"q");
-            break;
-          default:
-            break;
-        }
-      }
-      w_lit(out, &n, cap, "\x1b\\");
+    {
+      char seq[96];
+      rc_decrqss_reply(g, it, seq, (int)sizeof seq);
+      w_lit(out, &n, cap, seq);
       break;
+    }
     case RC_REP_DA:
       w_lit(out, &n, cap, "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42c");
       break;
