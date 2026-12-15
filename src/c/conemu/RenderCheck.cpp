@@ -3152,11 +3152,14 @@ static void geo_region()
   eq_u("so its LF asks the console to scroll", (unsigned)g.pendingScrolls, 1, "");
   rc_reset_hist(&g, 8, 3, 2, 0x07);
   put(&g, "\033[3;99r");
-  eq_u("a region inside a guttered grid: top", (unsigned)g.carried.regTop, 4, "the viewport's last model row");
-  eq_u("bottom clamped", (unsigned)g.carried.regBot, 4, "");
+  eq_u("a request whose clamped top equals its bottom is refused", (unsigned)g.carried.regSet, 0,
+       "MSFT adaptDispatch.cpp:2272 requires top < bottom; ghostty Terminal.zig:2604, wezterm :2479 and pebrel :2042 skip an equal pair");
+  eq_u("and the refused pair moves no cursor", (unsigned)g.cy, 2,
+       "rc_reset_hist homes at the gutter top");
   put(&g, "\033[3;1HZ\n");
-  eq_text(&g, 4, 1, " ", "one-row region: the LF blanked it in place");
-  eq_u("and asked the console for nothing", (unsigned)g.pendingScrolls, 0, "");
+  eq_text(&g, 4, 1, " ", "with no one-row region the page-bottom LF blanked the row in place");
+  eq_u("and asked the console to scroll", (unsigned)g.pendingScrolls, 1,
+       "the one-row region trap never opens");
 
   rc_reset_hist(&g, 4, 4, 8, 0x07);
   put(&g, "\033[1;1Hr0\033[2;1Hr1\033[3;1Hr2\033[4;1Hr3");
@@ -3424,10 +3427,12 @@ static void status_bar()
        "it keeps its content but not its buffer row -- MSFT's static-band copy at :2476");
 
   put(&g, "\033" "7\033[1;1r\033" "8");
-  eq_u("csr(0, 0) through %i is a region, not a reset", (unsigned)g.carried.regSet, 1,
-       "Status.java's reset; Display.java:112 turns a 0x0 size into rows=1 -- the same trap, one layer down");
-  eq_u("a one-row region: top", (unsigned)g.carried.regTop, 0, "");
-  eq_u("bottom", (unsigned)g.carried.regBot, 0, "so only the viewport's first row can scroll any more");
+  eq_u("a one-row DECSTBM on the bar's region is refused", (unsigned)g.carried.regSet, 1,
+       "all four oracles require top < bottom; the old csr(0,0) spelling must not create a one-row trap");
+  eq_u("the live region's top is unchanged", (unsigned)g.carried.regTop, 0, "");
+  eq_u("and its bottom is unchanged", (unsigned)g.carried.regBot, 3, "");
+  eq_u("and the refused set does not home the cursor", (unsigned)g.cy, 3,
+       "ESC 8 restores what ESC 7 saved, but the equal pair itself is a no-op");
   put(&g, "\033" "7\033[r\033" "8");
   eq_u("the bare form is the reset", (unsigned)g.carried.regSet, 0, "");
   eq_u("and it moved nothing", (unsigned)g.cy, 3, "`CSI r` homes no cursor (Ansi.cpp:4146-4174)");
@@ -6395,6 +6400,67 @@ static void fill_margin_band(RcGrid *g)
   putraw(g, "\033[?7h\033[?69h\033[2;9s");
 }
 
+static void geo_scroll_oracle(void)
+{
+  static RcGrid g;
+
+  rc_reset(&g, 10, 3, 0x07);
+  putraw(&g, "\033[?7l\033[1;1H0123456789\033[2;1Habcdefghij\033[3;1HABCDEFGHIJ");
+  putraw(&g, "\033[20l\033[?69h\033[4;7s\033[3;9H");
+  eq_u("setup: bottom row, outside the horizontal margin", (unsigned)g.cx, 8u, "");
+  putraw(&g, "\n");
+  eq_u("LF at the bottom outside the horizontal margins does not scroll", (unsigned)g.nScrolls, 0u,
+       "MSFT _DoLineFeed :2445 requires the cursor inside the margins; ghostty index :2385 and wezterm LF :380 do too");
+  eq_u("and leaves the cursor on that row", (unsigned)g.cy, 2u, "");
+  eq_u("at the same column", (unsigned)g.cx, 8u, "");
+  eq_text(&g, 0, 10, "0123456789", "every row survives the refused line feed");
+  eq_text(&g, 1, 10, "abcdefghij", "");
+  eq_text(&g, 2, 10, "ABCDEFGHIJ", "");
+  putraw(&g, "\033D");
+  eq_u("IND at the bottom outside the margins also does not scroll", (unsigned)g.nScrolls, 0u, "");
+  eq_text(&g, 2, 10, "ABCDEFGHIJ", "IND left the bottom row alone");
+
+  rc_reset(&g, 10, 3, 0x07);
+  putraw(&g, "\033[?7l\033[1;1H0123456789\033[2;1Habcdefghij\033[3;1HABCDEFGHIJ");
+  putraw(&g, "\033[?69h\033[4;7s\033[1;9H\033M");
+  eq_u("RI at the top outside the horizontal margins does not scroll", (unsigned)g.nScrolls, 0u,
+       "ghostty reverseIndex Terminal.zig:2524 requires x in left..right; MSFT ReverseLineFeed :2548 does too");
+  eq_u("and the cursor stays at the top edge", (unsigned)g.cy, 0u, "");
+  eq_text(&g, 0, 10, "0123456789", "no row was pushed down by the refused RI");
+  eq_text(&g, 1, 10, "abcdefghij", "");
+  eq_text(&g, 2, 10, "ABCDEFGHIJ", "");
+  putraw(&g, "\033[1;5H\033M");
+  eq_text(&g, 0, 10, "012    789", "RI inside the band inserts at the top and shifts only the band");
+  eq_text(&g, 1, 10, "abc3456hij", "");
+  eq_text(&g, 2, 10, "ABCdefgHIJ", "");
+
+  rc_reset(&g, 10, 3, 0x07);
+  putraw(&g, "\033[?69h\033[4;7s");
+  putraw(&g, "\033[1;2H\r");
+  eq_u("CR left of the margin returns to column 0, not the margin", (unsigned)g.cx, 0u,
+       "ghostty carriageReturn :1830-1840, wezterm performer.rs:402-407 and MSFT agree");
+  putraw(&g, "\033[1;5H\r");
+  eq_u("CR at or right of the margin returns to the left margin", (unsigned)g.cx, 3u, "");
+  putraw(&g, "\033[1;2H\033E");
+  eq_u("NEL from left of the margin lands at column 0", (unsigned)g.cx, 0u, "");
+  eq_u("and moves down one row", (unsigned)g.cy, 1u, "");
+  putraw(&g, "\033[1;2H\n");
+  eq_u("LF with LNM from left of the margin also lands at column 0", (unsigned)g.cx, 0u, "");
+  eq_u("on the next row", (unsigned)g.cy, 1u, "");
+
+  rc_reset(&g, 8, 5, 0x07);
+  putraw(&g, "\033[2;3r");
+  putraw(&g, "\033[4;1H");
+  eq_u("setup: a live region and cursor below it", (unsigned)g.cy, 3u, "");
+  putraw(&g, "\033[1;1r");
+  eq_u("CSI 1;1r leaves the live region top alone", (unsigned)g.carried.regTop, 1u, "");
+  eq_u("and its bottom", (unsigned)g.carried.regBot, 2u, "");
+  eq_u("and the refused pair does not home", (unsigned)g.cy, 3u, "");
+  putraw(&g, "\033[4;4r");
+  eq_u("a second equal pair is also ignored", (unsigned)g.carried.regTop, 1u, "");
+  eq_u("with the bottom unchanged", (unsigned)g.carried.regBot, 2u, "");
+}
+
 static void geo_fixes_86(void)
 {
   static RcGrid g;
@@ -6710,6 +6776,7 @@ int main(int argc, char **argv)
   geo_census();
   geo_osc_families();
   geo_fixes_86();
+  geo_scroll_oracle();
   sync_output();
 
   plan_plain();

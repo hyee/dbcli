@@ -721,15 +721,31 @@ static void line_down(RcGrid *g)
   if (g->cy > bot) { if (g->cy < g->rows - 1) g->cy++; }
   else if (g->cy < bot) g->cy++;
   else
-  if (g->alt || top > gutter(g) || g->carried.marginSet) shift_region(g, 1, top, bot, 0);
-  else if (bot == g->rows - 1) scroll_up(g, 1);
-  else line_down_page_scroll(g, bot);
+  {
+    const int outside = g->carried.marginSet &&
+        (g->cx < g->carried.leftMargin || g->cx > g->carried.rightMargin);
+    if (!outside)
+    {
+      if (g->alt || top > gutter(g) || g->carried.marginSet) shift_region(g, 1, top, bot, 0);
+      else if (bot == g->rows - 1) scroll_up(g, 1);
+      else line_down_page_scroll(g, bot);
+    }
+  }
   ftcs_line_ended(g);
+}
+
+static void carriage_return(RcGrid *g)
+{
+  if (g->carried.marginSet &&
+      (g->carried.originMode || g->cx >= g->carried.leftMargin))
+    g->cx = g->carried.leftMargin;
+  else
+    g->cx = 0;
 }
 
 static void newline(RcGrid *g)
 {
-  if (g->carried.lnm) g->cx = col_left(g);
+  if (g->carried.lnm) carriage_return(g);
   line_down(g);
 }
 
@@ -1946,7 +1962,7 @@ case 'r':
       int r0, c0;
       if (!g->nArgs) { g->carried.regSet = 0; g->regionSerial++; origin_base(g, &r0, &c0); clxy(g, r0, c0); break; }
       int t = region_arg(g, 0, 1, page), b = region_arg(g, 1, page, page);
-      if (t > b) break;
+      if (t >= b) break;
       const int rt = top + t - 1, rb = top + b - 1;
       g->carried.regSet = 0;
       if (!(rt == top && rb == g->rows - 1)) { g->carried.regSet = 1; g->carried.regTop = rt; g->carried.regBot = rb; }
@@ -2338,15 +2354,14 @@ static void esc_dispatch(RcGrid *g, uint8_t interim, uint8_t final)
       break;
     case 'c': full_reset(g); break;
     case 'D': line_down(g); break;
-    case 'E': g->cx = col_left(g); line_down(g); break;
+    case 'E': carriage_return(g); line_down(g); break;
     case 'M':
     {
       int top, bot;
       region(g, &top, &bot);
-      if (g->cy == gutter(g) || (g->carried.regSet && g->cy == top))
-      {
-        if (g->cy >= top && g->cy <= bot) shift_region(g, 1, g->cy, bot, 1);
-      }
+      const int inside = !g->carried.marginSet ||
+          (g->cx >= g->carried.leftMargin && g->cx <= g->carried.rightMargin);
+      if (g->cy == top && inside) shift_region(g, 1, top, bot, 1);
       else clxy(g, g->cy - 1, g->cx);
       break;
     }
@@ -2405,7 +2420,7 @@ static void control(RcGrid *g, uint16_t u)
     case 0x08: if (g->cx > 0) g->cx = step_back_col(g, 1); break;
     case 0x09: g->cx = tab_next(g, g->cx); break;
     case 0x0A: case 0x0B: case 0x0C: newline(g); break;
-    case 0x0D: g->cx = col_left(g); break;
+    case 0x0D: carriage_return(g); break;
     case 0x0E: g->carried.gshift = 1; break;
     case 0x0F: g->carried.gshift = 0; break;
     default: break;

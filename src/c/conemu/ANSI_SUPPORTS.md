@@ -33,8 +33,8 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `BEL` | takes no cell, rings nothing |
 | `BS` | moves left, never erases; steps off the trailing half of a wide glyph |
 | `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping, using the page edge once already past the right margin; `CSI Z` (CBT) stops at the left margin under origin mode |
-| `LF` / `VT` / `FF` | down one line, **and to column 0 when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`). Resetting mode 20 gives the VT down-only behaviour |
-| `CR` | to column 0 |
+| `LF` / `VT` / `FF` | down one line, **and through CR when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`). At a bottom margin it scrolls only when the cursor is inside the active horizontal margins; outside them it does not scroll. Resetting mode 20 gives the VT down-only behaviour |
+| `CR` | to column 0; with DECSLRM margins active, to the left margin when origin mode is on or the cursor is at/right of it, otherwise column 0 |
 | `SO` / `SI` | select the drawing set / the default set for subsequent text |
 | other C0, `DEL` | ignored, never drawn as a glyph |
 
@@ -44,7 +44,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|---|
 | `ESC 7` / `ESC 8` | save / restore cursor | position only — attributes are not saved; the origin mode travels with it |
 | `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen and the palette to the defaults, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
-| `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line — all three honour the scroll region; `RI` at the region top inserts a blank line |
+| `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line. IND scrolls at the bottom margin only inside the horizontal margins; RI scrolls at the region top only inside them; outside the band they move the cursor without scrolling. At the top margin RI inserts a blank line; a line feed below the region walks down without scrolling |
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
 | `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
 | `ESC H` | HTS | claims the cursor's column as a tab stop |
@@ -77,7 +77,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI X` | ECH | erases cells **on the cursor's row only**; a zero or omitted count means one |
 | `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, a wide glyph costs two cells, zero or omitted means one, no previous glyph means silence, and RIS clears the remembered glyph |
 | `CSI S` / `CSI T` | SU/SD | scroll the region; with no region and no DECSLRM margins this is the whole-model scroll, carrying history with it; when margins are set only the margin columns shift |
-| `CSI r` | DECSTBM | set the scroll region. A missing parameter takes the viewport's own edge; an inverted pair is ignored; an over-deep bottom is clamped; a one-row region is accepted; a region equal to the viewport is stored as "no region"; setting one homes the cursor to the region origin; `CSI ?r` is accepted too |
+| `CSI r` | DECSTBM | set the scroll region. A missing parameter takes the viewport's own edge; a pair whose top is not above its bottom (including a one-row pair) is ignored; an over-deep bottom is clamped; a region equal to the viewport is stored as "no region"; setting one homes the cursor to the region origin; `CSI ?r` is accepted too |
 | `CSI Pl;Pr s` + `CSI ?69 h/l` | DECSLRM / DECLRMM | left/right margins, gated by mode `?69`: off, the same bytes are save-cursor; on, they set margins and home the cursor; turning `?69` off clears the margins back to the page width |
 | `CSI ?6 h/l` | DECOM | origin mode: rows count from the region top, columns from the left margin; setting it homes the cursor |
 | `CSI Pt;Pl;Pb;Pr;Ps $ x` | DECFRA | fill the rectangle with character `Ps` in the live pen |
