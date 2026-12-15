@@ -117,7 +117,7 @@ One line each; the gate suites pin them, and "no gate" is stated rather than imp
 | I22 | Damage granularity is a column range; the model still stores whole buffer rows. |
 | I23 | OSC 133 (FTCS) is a first-class family, not an unknown OSC. |
 | I24 | The alt screen is one behaviour for three spellings; `?1048` is cursor save/restore only; entering snapshots, leaving restores; the alt screen has no scrollback. |
-| I25 | DECSTBM is a modelled region: missing edge = viewport edge, inverted pair ignored, bottom clamped, one-row region accepted, a full-page region = no region, setting does not home the cursor. |
+| I25 | DECSTBM is a modelled region: missing edge = viewport edge, inverted pair ignored, bottom clamped, one-row region accepted, a full-page region = no region, setting homes the cursor to the region origin. |
 | I26 | The terminfo entry advertises only what the renderer models — absence matters as much as presence. |
 | I27 | A slot is claimed until closed; ownership and model-liveness are separate facts. |
 | I28 | The anchor is carried across a rebuild, never re-derived from the window. |

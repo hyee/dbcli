@@ -1230,8 +1230,8 @@ public class Render {
         text("and stops there: the next row is the application's", winT + 6, 0, "B1B2B3B4", DEF);
         text("the one after that too", winT + 7, 0, "C1C2C3C4", DEF);
         text("and the bottom of the viewport is untouched", winT + 8, 0, "D1D2D3D4", DEF);
-        paint("CSI 0X erases nothing", "\u001b[7;1H\u001b[0X");
-        text("a raw zero parameter is zero cells", winT + 6, 0, "B1B2B3B4", DEF);
+        paint("CSI 0X erases the default of one cell", "\u001b[7;1H\u001b[0X");
+        text("the cell at the cursor is erased", winT + 6, 0, " 1B2B3B4", DEF);
         final long[] b = stats(handle);
         gate("ECH is modelled, not counted", b[S_UN] - a[S_UN] == 0, "unrecognised=" + (b[S_UN] - a[S_UN]));
         paint("clear the band", "\u001b[6;1H\u001b[J");
@@ -1289,9 +1289,9 @@ public class Render {
         text("and not scrolled: the row above is where it was", winT + 6, 0, "KEEP-7", DEF);
         paint("DECRC after DECSTR", "\u001b8");
         v = consoleView();
-        gate("the saved cursor is gone, so the restore lands where it stands",
-                v[5] == 2 && v[6] == winT + 8, "(" + v[5] + "," + v[6] + ") want (2," + (winT + 8)
-                        + "): row 7 column 5 is the answer a reset that kept the save would give");
+        gate("DECSTR resets the saved cursor to the default home",
+                v[5] == 0 && v[6] == winT, "(" + v[5] + "," + v[6] + ") want (0," + winT
+                        + "): MSFT SoftReset resets the saved state to {}");
         paint("a save and a restore that must still work", "\u001b[11;2H\u001b7\u001b[12;7H\u001b8");
         v = consoleView();
         gate("DECRC still moves after a soft reset", v[5] == 1 && v[6] == winT + 10,
@@ -1334,11 +1334,11 @@ public class Render {
         text("and the rest continue at the margin, not at column 0", winT + 1, 4, "QRSTUVWX", DEF);
         tail("the row below is clear past the word", winT + 1, 12, DEF);
 
-        paint("a CUP that names column 1, inside the band", "\u001b[1;1H#");
-        text("the glyph landed on the margin, not at the page edge", winT, 4, "#", DEF);
+        paint("a CUP that names column 1 without origin", "\u001b[1;1H#");
+        text("the glyph landed on the page edge, not the margin", winT, 0, "#", DEF);
         v = consoleView();
-        gate("and the cursor sits one past the margin cell", v[5] == 5,
-                "x=" + v[5] + " want 5 (the write advanced from the clamped column 4)");
+        gate("and the cursor sits one past the page edge", v[5] == 1,
+                "x=" + v[5] + " want 1 (origin off means CUP addresses the whole page)");
 
         paint("a region and origin mode together", "\u001b[2;5r\u001b[?6h");
         v = consoleView();

@@ -424,6 +424,8 @@ void rc_report_result(RcGrid *g, int written);
 
 int rc_mouse_report(RcGrid *g, const struct RcMouseRec *m, uint16_t *out, int cap);
 
+int rc_mouse_tracking(const RcGrid *g);
+
 int rc_focus_report(RcGrid *g, int focused, uint16_t *out, int cap);
 
 void rc_report_counts(const RcGrid *g, unsigned long *out);

@@ -914,8 +914,8 @@ static void gm_osc9()
   eq_u("third unit", g.carried.cwd[2], L'/', "");
   put(&g, "\033]9;9;/tmp\007");
   eq_u("and an unquoted path is taken anyway", (unsigned)g.carried.nCwd, 4, "MSFT :3616-3621 does the same");
-  put(&g, "\033]9;9;C:\001x\007");
-  eq_u("a control character in the path refuses it", (unsigned)g.carried.nCwd, 4, "still /tmp");
+  put(&g, "\033]9;9;C:\177x\007");
+  eq_u("a DEL in the path refuses it", (unsigned)g.carried.nCwd, 4, "still /tmp");
   eq_u("counted", g.nUnsupported[RC_UN_OSC_PRIV], 1, "");
   put(&g, "\033]9;9;\"a\"b\"\007");
   eq_u("and an inner quote survives the strip only to fail legality", (unsigned)g.carried.nCwd, 4,
@@ -1812,9 +1812,10 @@ static void gm_state_reset()
   eq_u("the region is put back to the page", (unsigned)g.carried.regSet, 0, "");
   eq_u("the cursor shape is left alone", (unsigned)g.cursorShape, 5,
        "DECSTR's list has no shape in it, and the application that asked for one is still on this screen");
-  put(&g, "\033[8");
-  eq_u("a restore after a soft reset lands where the terminal already was", (unsigned)g.cy, 1,
-       "the active buffer's saved state is cleared, not left pointing at a stale row (:3005-3008)");
+  put(&g, "\0338");
+  eq_u("a restore after a soft reset goes to the cleared default row", (unsigned)g.cy, 0,
+       "MSFT SoftReset resets the active saved cursor state to {} (:3005-3013), whose default is row 1 / column 1");
+  eq_u("and the cleared default column", (unsigned)g.cx, 0, "");
   eq_u("and no cells moved on the way", RC_CELLS(&g, 0)[0].ch, 'R', "");
 
   put(&g, "\033c");
@@ -3901,6 +3902,9 @@ static void geo_margins()
   eq_u("6 now answers reset", (unsigned)it.status, 2, "1 and 2 both reach jline4 as SUPPORTED");
   rc_report_take(&g, &it);
   eq_u("and 69 too", (unsigned)it.status, 2, "");
+  eq_u("DECLRMM off drops the margin pair", (unsigned)g.carried.marginSet, 0, "MSFT adaptDispatch.cpp:1832-1834 and ghostty stream_terminal.zig:1635-1637 clear the margins");
+  eq_u("left margin back to the page edge", (unsigned)g.carried.leftMargin, 0, "");
+  eq_u("right margin back to the page edge", (unsigned)g.carried.rightMargin, (unsigned)(g.cols - 1), "");
 
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[5;16s");
@@ -3919,10 +3923,10 @@ static void geo_margins()
   put(&g, "\033[?69h\033[5;16s");
   put(&g, "\033[1;1H");
   eq_u("without origin, row 1 is still the viewport's top", (unsigned)g.cy, 0, "");
-  eq_u("and column 1 is clamped INTO the margins, not offset by them", (unsigned)g.cx, 4,
-       "MSFT clamps in margins whatever the mode (`:366`); the base is the only thing `?6` moves");
+  eq_u("and column 1 addresses the page, not the margin", (unsigned)g.cx, 0,
+       "MSFT CursorPosition passes clampInMargins=false (adaptDispatch.cpp:447-450) and the clamp block at :366 needs false || Origin");
   put(&g, "\033[1;20H");
-  eq_u("and a column past the right margin is clamped to it", (unsigned)g.cx, 15, "");
+  eq_u("and a column past the right margin is addressable on the page", (unsigned)g.cx, 19, "");
   put(&g, "\033[?6h");
   put(&g, "\033[2;3H");
   eq_u("under origin, row 2 is the second row", (unsigned)g.cy, 1, "");
@@ -4669,8 +4673,11 @@ static void geo_edit()
   put(&g, "X");
   rc_clear_dirty(&g);
   put(&g, "\033[1;3H\033[0b");
-  eq_u("a zero count repeats nothing", (unsigned)g.cx, 2, "ArgV[0] is read raw, so `CSI 0b` is not `CSI b`");
-  eq_u("and damages nothing", (unsigned)rc_row_dirty(&g, 0), 0, "");
+  eq_u("a zero count is the default of one", (unsigned)g.cx, 3,
+       "ANSI_SUPPORTS.md:20 says zero takes the default; MSFT VTParameter operator VTInt maps <=0 to 1");
+  eq_u("the cell it painted is the glyph remembered", RC_CELLS(&g, 0)[2].ch, 'X', "");
+  eq_span(&g, 0, 2, 2, "one column of damage");
+  rc_clear_dirty(&g);
   put(&g, "\033[1;3H\033[b");
   eq_u("no parameter is the default of one", (unsigned)g.cx, 3, "");
   eq_u("the cell it painted is the glyph remembered", RC_CELLS(&g, 0)[2].ch, 'X', "");
@@ -4681,9 +4688,16 @@ static void geo_edit()
 
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[1;3H\033[2b");
-  eq_u("before anything is written, REP repeats a space", RC_CELLS(&g, 0)[2].ch, ' ',
-       "lastUnit is seeded by rc_reset_hist; upstream's m_LastWrittenChar is whatever survived the last reset");
-  eq_span(&g, 0, 2, 3, "a space still damages the cells it is written to");
+  eq_u("before anything is written, REP has no glyph to repeat", (unsigned)g.cx, 2,
+       "ghostty previous_char is null and printRepeat orelse returns; MSFT starts _lastPrintedChar as NUL");
+  eq_u("and damages nothing", (unsigned)rc_row_dirty(&g, 0), 0, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "X\033c");
+  rc_clear_dirty(&g);
+  put(&g, "\033[2b");
+  eq_u("RIS forgets the glyph REP would repeat", (unsigned)g.cx, 0, "ghostty fullReset clears previous_char; MSFT ESC c clears the last char");
+  eq_u("and damages nothing after the reset", (unsigned)rc_row_dirty(&g, 0), 0, "");
 
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033(0q");
@@ -5004,11 +5018,10 @@ static void geo_damage()
   eq_u("and the viewport's last row is not part of it", (unsigned)rc_row_dirty(&g, 5), 0, "");
   rc_clear_dirty(&g);
   put(&g, "\033[1;11H\033[0X");
-  eq_u("a zero count erases nothing", (unsigned)rc_row_dirty(&g, 0), 0,
-       "the parameter is read raw, so `CSI 0X` is not `CSI X`, which is one cell: MSFT's arithmetic gives an "
-       "empty range the same way (startCol + 0 == startCol). ghostty clamps the count to 1 instead "
-       "(@max(count_req, 1), :3446) and is the odd one out; a count of zero asking for nothing is the "
-       "reading this model keeps, because it is the one that needs no special case");
+  eq_u("a zero count erases the default of one cell", (unsigned)rc_row_dirty(&g, 0), 1,
+       "ANSI_SUPPORTS.md:20 says zero takes the default; MSFT's VTParameter operator VTInt maps <=0 to 1 and "
+       "ghostty uses @max(count_req, 1) (:3446)");
+  eq_span(&g, 0, 10, 10, "the one cell at the cursor");
   rc_clear_dirty(&g);
   put(&g, "\033[1;11H\033[X");
   eq_span(&g, 0, 10, 10, "no parameter is the default of one");
@@ -6374,6 +6387,206 @@ static void plan_cursor_shape(void)
   eq_u("#88 restore: the height door reopens for it", (unsigned)p.setShape, 1u, "15 into a console at 100");
 }
 
+static void fill_margin_band(RcGrid *g)
+{
+  rc_reset(g, 10, 5, 0x07);
+  putraw(g, "\033[?7l");
+  putraw(g, "\033[1;1HL01234567R\033[2;1HLabcdefghR\033[3;1HLABCDEFGHR\033[4;1HLxxxxxxxxR");
+  putraw(g, "\033[?7h\033[?69h\033[2;9s");
+}
+
+static void geo_fixes_86(void)
+{
+  static RcGrid g;
+  RcView v;
+  RcPlan p;
+  RcReportItem it;
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033]0;HELLO\007\033]7;file:///tmp\007");
+  eq_u("the following OSC still ran", (unsigned)g.carried.nCwd, 4u, "OSC 7 stored /tmp");
+  eq_title(&g, "HELLO", "a later OSC must not overwrite the pending title");
+  eq_u("and taking it clears the pending flag", (unsigned)rc_title_pending(&g), 0u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033]10;#ff0000\007\033]11;#00ff00\007");
+  eq_u("setup: OSC 10/11 moved the default attribute", (unsigned)(g.carried.defAttr != g.defAttrSeed), 1u, "");
+  putraw(&g, "\033c");
+  eq_u("RIS restores the default attribute seed", (unsigned)g.carried.defAttr, (unsigned)g.defAttrSeed, "MSFT HardReset RestoreDefaultSettings");
+  eq_u("and resets the pen foreground from it", (unsigned)g.sgr.fg, 7u, "");
+  eq_u("and the background", (unsigned)g.sgr.bg, 0u, "");
+
+  rc_reset(&g, 20, 5, 0x07);
+  putraw(&g, "\033[2;2H\0337\033[4;5H\033[!p\0338");
+  eq_u("DECSTR clears the saved cursor row", (unsigned)g.cy, 0u, "MSFT SoftReset resets the saved state to {}");
+  eq_u("and the saved column", (unsigned)g.cx, 0u, "");
+  rc_reset(&g, 20, 5, 0x07);
+  putraw(&g, "\033[?6h\033[3;4H\0337\033[!p\0338");
+  eq_u("DECSTR clears the saved origin flag", (unsigned)g.carried.originMode, 0u, "");
+  eq_u("and restores to the default row", (unsigned)g.cy, 0u, "");
+  rc_reset(&g, 20, 5, 0x07);
+  putraw(&g, "\033[2;2H\0337\033[4;5H\033c\0338");
+  eq_u("RIS clears the saved cursor row", (unsigned)g.cy, 0u, "HardReset goes through SoftReset and resets the saved state");
+  eq_u("and the saved column", (unsigned)g.cx, 0u, "");
+
+  fill_margin_band(&g);
+  putraw(&g, "\033[5;2H\n");
+  eq_text(&g, 0, 10, "LabcdefghR", "LF scrolls only the left/right margin band");
+  eq_text(&g, 1, 10, "LABCDEFGHR", "");
+  eq_text(&g, 2, 10, "LxxxxxxxxR", "");
+  eq_text(&g, 3, 10, "L        R", "outside columns keep the old row 3 value");
+  eq_text(&g, 4, 10, "          ", "");
+
+  fill_margin_band(&g);
+  putraw(&g, "\033[2S");
+  eq_text(&g, 0, 10, "LABCDEFGHR", "SU with margins shifts only the band");
+  eq_text(&g, 1, 10, "LxxxxxxxxR", "");
+  eq_text(&g, 2, 10, "L        R", "");
+  eq_text(&g, 3, 10, "L        R", "");
+  eq_text(&g, 4, 10, "          ", "");
+
+  fill_margin_band(&g);
+  putraw(&g, "\033[2T");
+  eq_text(&g, 0, 10, "L        R", "SD with margins shifts only the band");
+  eq_text(&g, 1, 10, "L        R", "");
+  eq_text(&g, 2, 10, "L01234567R", "");
+  eq_text(&g, 3, 10, "LabcdefghR", "");
+  eq_text(&g, 4, 10, " ABCDEFGH ", "");
+
+  fill_margin_band(&g);
+  putraw(&g, "\033[3;2H\033[2L");
+  eq_text(&g, 0, 10, "L01234567R", "IL inside the band");
+  eq_text(&g, 2, 10, "L        R", "");
+  eq_text(&g, 3, 10, "L        R", "");
+  eq_text(&g, 4, 10, " ABCDEFGH ", "");
+
+  fill_margin_band(&g);
+  putraw(&g, "\033[3;1H\033[L");
+  eq_text(&g, 2, 10, "LABCDEFGHR", "IL from outside the horizontal margins is refused");
+  eq_text(&g, 3, 10, "LxxxxxxxxR", "");
+
+  rc_reset(&g, 10, 5, 0x07);
+  putraw(&g, "ABCDE\r\nFGHIJ\r\nKLMNO");
+  putraw(&g, "\033[1;1;3;5;1;2;1$v");
+  eq_text(&g, 1, 5, "ABCDE", "DECCRA downward overlap preserves the source rows");
+  eq_text(&g, 2, 5, "FGHIJ", "");
+  eq_text(&g, 3, 5, "KLMNO", "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "A\033[31\177m");
+  eq_u("DEL inside CSI is ignored and the sequence completes", (unsigned)g.sgr.fg, 1u, "ghostty parse_table ignore; MSFT _ActionIgnore");
+  eq_u("no m is painted as text", (unsigned)RC_CELLS(&g, 0)[1].ch, 0x20u, "");
+  eq_text(&g, 0, 1, "A", "");
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "A\033[31\nm");
+  eq_u("LF inside CSI executes and stays in CSI", (unsigned)g.sgr.fg, 1u, "");
+  eq_u("the cursor moved down", (unsigned)g.cy, 1u, "");
+  eq_u("and no m is painted", (unsigned)RC_CELLS(&g, 1)[0].ch, 0x20u, "");
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033\n[31mZ");
+  eq_u("C0 inside ESC executes without canceling the escape", (unsigned)g.cy, 1u, "");
+  eq_u("the CSI after it still lands", (unsigned)g.sgr.fg, 1u, "");
+  eq_u("and Z is painted on the new row", (unsigned)RC_CELLS(&g, 1)[0].ch, 0x5Au, "");
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033]0;a\nb\007");
+  eq_title(&g, "ab", "C0 inside OSC is ignored");
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033P$q\nm\033\\");
+  eq_u("C0 inside DCS is ignored for DECRQSS", (unsigned)rc_report_pending(&g), 1u, "");
+  eq_u("the reply is a DECRQSS answer", (unsigned)rc_report_take(&g, &it), (unsigned)RC_REP_DECRQSS, "");
+  eq_u("and the query parsed as m", (unsigned)it.status, 1u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033[38;2;10;20;30m");
+  const unsigned flat = g.attr;
+  putraw(&g, "\033[38:2:10:20:30m");
+  eq_u("colon colour without a colour space matches semicolons", (unsigned)g.attr, flat, "");
+  putraw(&g, "\033[38:2::10:20:30m");
+  eq_u("an empty colour space is skipped", (unsigned)g.attr, flat, "");
+  putraw(&g, "\033[38:2:0:10:20:30m");
+  eq_u("an explicit colour space id 0 is skipped", (unsigned)g.attr, flat, "");
+  putraw(&g, "\033[38:2:1:10:20:30m");
+  eq_u("an explicit colour space id 1 is skipped too", (unsigned)g.attr, flat, "");
+
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s\033[?6h");
+  eq_u("origin plus margins homes onto the left margin", (unsigned)g.cx, 4u, "");
+  putraw(&g, "\033[Z");
+  eq_u("CBT stays on the left margin under origin mode", (unsigned)g.cx, 4u, "ghostty horizontalTabBack left limit = origin ? left : 0");
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s\033[19G");
+  eq_u("CHA 19 leaves the cursor past the right margin with origin off", (unsigned)g.cx, 18u, "");
+  putraw(&g, "\033[I");
+  eq_u("CHT past the right margin walks forward, not back", (unsigned)g.cx, 19u, "MSFT ForwardTab uses the page edge when outside the band");
+  putraw(&g, "\t");
+  eq_u("HT at the page edge stays there", (unsigned)g.cx, 19u, "");
+
+  rc_reset(&g, 20, 10, 0x07);
+  putraw(&g, "\033[2;6r\033[?6h\033[9e");
+  eq_u("setup: VPR leaves the cursor below the region", (unsigned)g.cy, 9u, "");
+  putraw(&g, "\033[B");
+  eq_u("CUD below the region stops at the page bottom", (unsigned)g.cy, 9u, "MSFT clamps a vertical margin only when the cursor started inside it");
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s\033[?6h\033[12a");
+  eq_u("setup: HPR leaves the cursor past the right margin", (unsigned)g.cx, 16u, "");
+  putraw(&g, "\033[C");
+  eq_u("CUF past the right margin advances without clamping back", (unsigned)g.cx, 17u, "MSFT clampInMargins uses the original column to decide each axis");
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s\033[18G");
+  eq_u("setup: HPA leaves the cursor past the right margin with origin off", (unsigned)g.cx, 17u, "");
+  putraw(&g, "\033[C");
+  eq_u("CUF still advances past the right margin", (unsigned)g.cx, 18u, "");
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s\033[2G");
+  eq_u("setup: HPA leaves the cursor outside the left margin", (unsigned)g.cx, 1u, "");
+  putraw(&g, "\033[D");
+  eq_u("CUB outside the left margin stops at the page edge", (unsigned)g.cx, 0u, "not pulled to the left margin");
+  rc_reset(&g, 20, 6, 0x07);
+  putraw(&g, "\033[?69h\033[5;16s");
+  eq_u("setup: margins home the cursor onto the left margin", (unsigned)g.cx, 4u, "");
+  putraw(&g, "\033[D");
+  eq_u("CUB inside the band stops at the left margin", (unsigned)g.cx, 4u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  eq_u("no mouse mode is not tracking", (unsigned)rc_mouse_tracking(&g), 0u, "");
+  putraw(&g, "\033[?1006h");
+  eq_u("SGR encoding alone does not arm mouse tracking", (unsigned)rc_mouse_tracking(&g), 0u, "format bit is not a tracking mode");
+  putraw(&g, "\033[?1004h");
+  eq_u("focus reporting alone does not arm mouse tracking", (unsigned)rc_mouse_tracking(&g), 0u, "");
+  putraw(&g, "\033[?1000h");
+  eq_u("a tracking mode does arm it", (unsigned)rc_mouse_tracking(&g), 1u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "\033[31m\033P$qm\033\\");
+  eq_u("the DECRQSS query is queued", (unsigned)rc_report_pending(&g), 1u, "");
+  eq_u("as a DECRQSS report", (unsigned)rc_report_take(&g, &it), (unsigned)RC_REP_DECRQSS, "");
+  char small[8];
+  small[0] = 120;
+  eq_u("a buffer too small for the reply returns zero", (unsigned)rc_decrqss_reply(&g, &it, small, (int)sizeof small), 0u, "");
+  eq_u("and clears it instead of truncating the DCS", (unsigned char)small[0], 0u, "");
+  char big[96];
+  int n = rc_decrqss_reply(&g, &it, big, (int)sizeof big);
+  eq_u("a fitting buffer receives the reply", (unsigned)(n > 0), 1u, "");
+  eq_u("with its ST terminator", (unsigned)(n >= 2 && (unsigned char)big[n - 2] == 27 && (unsigned char)big[n - 1] == 92), 1u, "");
+  memset(&v, 0, sizeof v);
+  rc_plan_paint(NULL, &v, &p);
+  eq_u("a null grid plans NOGEOM instead of dereferencing it", (unsigned)p.reason, (unsigned)RC_PLAN_NOGEOM, "");
+  rc_paint_done(NULL);
+
+  rc_reset(&g, 8, 3, 0x07);
+  const uint16_t lfseq[3] = { 0xD800, 0x0A, 0x41 };
+  putu(&g, lfseq, 3);
+  eq_u("a held high surrogate flushes before LF", (unsigned)RC_CELLS(&g, 0)[0].ch, 0xFFFDu, "");
+  eq_u("the next row starts after the line feed", (unsigned)g.cy, 1u, "");
+  eq_u("the letter after LF lands on the next row", (unsigned)RC_CELLS(&g, 1)[0].ch, 0x41u, "");
+  rc_reset(&g, 8, 3, 0x07);
+  const uint16_t escseq[7] = { 0xD800, 0x1B, 0x5B, 0x33, 0x31, 0x6D, 0x41 };
+  putu(&g, escseq, 7);
+  eq_u("a held high surrogate flushes before ESC", (unsigned)RC_CELLS(&g, 0)[0].ch, 0xFFFDu, "");
+  eq_u("with the old pen", (unsigned)(RC_CELLS(&g, 0)[0].attr & 0x0F), 7u, "");
+  eq_u("then the SGR lands and the letter follows", (unsigned)RC_CELLS(&g, 0)[2].ch, 0x41u, "");
+  eq_u("the letter carries the new red pen", (unsigned)(RC_CELLS(&g, 0)[2].attr & 0x0F), 4u, "");
+}
 static void check_damage_bounds(void)
 {
   static RcGrid g;
@@ -6492,6 +6705,7 @@ int main(int argc, char **argv)
   geo_damage();
   geo_census();
   geo_osc_families();
+  geo_fixes_86();
   sync_output();
 
   plan_plain();

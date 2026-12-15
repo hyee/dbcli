@@ -412,15 +412,17 @@ static void rect_copy(RcGrid *g, int st, int sl, int sb, int sr, int dt, int dl)
   }
   const int e = top + (dt > 0 ? dt : 1) - 1;
   const int f = x0 + (dl > 0 ? dl : 1) - 1;
-  const int back = (e > rtop) || (e == rtop && f > rleft);
-  for (int i = 0; i < h; i++)
+  const int down = (e > rtop);
+  const int right = (f > rleft);
+  for (int ii = 0; ii < h; ii++)
   {
+    const int i = down ? (h - 1 - ii) : ii;
     const int sr2 = rtop + i, dr2 = e + i;
     if (dr2 < gutter(g) || dr2 > g->rows - 1) continue;
-    for (int k = 0; k < w; k++)
+    for (int kk = 0; kk < w; kk++)
     {
-      const int j = back ? (w - 1 - k) : k;
-      const int sc = rleft + j, col = f + j;
+      const int k = right ? (w - 1 - kk) : kk;
+      const int sc = rleft + k, col = f + k;
       if (col < 0 || col > g->cols - 1) continue;
       RC_CELLS(g, dr2)[col] = RC_CELLS(g, sr2)[sc];
       RC_PROT(g, dr2)[col] = RC_PROT(g, sr2)[sc];
@@ -596,6 +598,55 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
   if (n <= 0) return;
   const int span = bot - top + 1;
   if (n > span) n = span;
+  if (g->carried.marginSet)
+  {
+    const int x0 = g->carried.leftMargin, x1 = g->carried.rightMargin;
+    const size_t cells = (size_t)(x1 - x0 + 1);
+    if (down)
+    {
+      for (int r = bot; r >= top + n; r--)
+      {
+        memmove(&RC_CELLS(g, r)[x0], &RC_CELLS(g, r - n)[x0], cells * sizeof(RcCell));
+        memmove(&RC_PROT(g, r)[x0], &RC_PROT(g, r - n)[x0], cells);
+        mark_dirty(g, r, x0, x1);
+        heal_pairs(g, r, x0 - 1, x1 + 1);
+      }
+      for (int r = top; r < top + n; r++)
+      {
+        for (int c = x0; c <= x1; c++)
+        {
+          RC_CELLS(g, r)[c].ch = ' ';
+          RC_CELLS(g, r)[c].attr = g->attr;
+          RC_PROT(g, r)[c] = 0;
+        }
+        mark_dirty(g, r, x0, x1);
+        heal_pairs(g, r, x0 - 1, x1 + 1);
+      }
+    }
+    else
+    {
+      for (int r = top; r + n <= bot; r++)
+      {
+        memmove(&RC_CELLS(g, r)[x0], &RC_CELLS(g, r + n)[x0], cells * sizeof(RcCell));
+        memmove(&RC_PROT(g, r)[x0], &RC_PROT(g, r + n)[x0], cells);
+        mark_dirty(g, r, x0, x1);
+        heal_pairs(g, r, x0 - 1, x1 + 1);
+      }
+      for (int r = bot - n + 1; r <= bot; r++)
+      {
+        for (int c = x0; c <= x1; c++)
+        {
+          RC_CELLS(g, r)[c].ch = ' ';
+          RC_CELLS(g, r)[c].attr = g->attr;
+          RC_PROT(g, r)[c] = 0;
+        }
+        mark_dirty(g, r, x0, x1);
+        heal_pairs(g, r, x0 - 1, x1 + 1);
+      }
+    }
+    g->nScrolls += (unsigned long)n;
+    return;
+  }
   rotate_span(g, top, span, n, down);
   if (down) for (int r = top; r < top + n; r++) fill_row(g, r, 0, g->attr);
   else      for (int r = bot - n + 1; r <= bot; r++) fill_row(g, r, 0, g->attr);
@@ -608,6 +659,13 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
 static void scroll_up(RcGrid *g, int n)
 {
   if (n <= 0) return;
+  if (g->carried.marginSet)
+  {
+    int top, bot;
+    region(g, &top, &bot);
+    shift_region(g, n, top, bot, 0);
+    return;
+  }
   if (g->alt)
   {
     const int top = gutter(g);
@@ -895,7 +953,7 @@ static void sgr_apply(RcGrid *g, const int *a, int n)
 
         const int kindv = (a[i + 1] < 0) ? -1 : a[i + 1];
         int k = i + 2;
-        if (kindv == 2 && k < n && a[k] < 0) k++;
+        if (k < n && IS_SUB(k) && a[k] < 0) k++;
         int got = 0;
         while (k + got < n && IS_SUB(k + got) && a[k + got] >= 0) got++;
         if (kindv == 5 && got >= 1)
@@ -905,6 +963,7 @@ static void sgr_apply(RcGrid *g, const int *a, int n)
         }
         else if (kindv == 2 && got >= 3)
         {
+          if (got >= 4) k++;
           *slot = ((a[k + 2] & 0xFF) << 16) | ((a[k + 1] & 0xFF) << 8) | (a[k] & 0xFF);
           *kind = RC_CLR24B; *bright = 0;
           k += 3;
@@ -981,10 +1040,10 @@ int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
 int rc_decrqss_reply(const RcGrid *g, const struct RcReportItem *it, char *out, int cap)
 {
   if (!out || cap < 2 || !it) { if (out && cap > 0) out[0] = 0; return 0; }
-  int n = 0;
+  int n = 0, lost = 0;
   const auto add = [&](const char *t)
   {
-    while (*t && n + 1 < cap) out[n++] = *t++;
+    while (*t) { if (n + 1 >= cap) { lost = 1; break; } out[n++] = *t++; }
   };
   const auto addn = [&](int v)
   {
@@ -1026,6 +1085,7 @@ int rc_decrqss_reply(const RcGrid *g, const struct RcReportItem *it, char *out, 
     }
   }
   add("\x1b\\");
+  if (lost) { out[0] = 0; return 0; }
   out[n] = 0;
   return n;
 }
@@ -1076,13 +1136,6 @@ static int count_arg(const RcGrid *g, int i, int limit)
   return n > 0 ? n : 0;
 }
 
-static int count_arg_raw(const RcGrid *g, int i, int limit)
-{
-  int n = (i < g->nArgs) ? g->args[i] : 1;
-  if (n > limit) n = limit;
-  return n > 0 ? n : 0;
-}
-
 static int region_arg(const RcGrid *g, int i, int dflt, int page)
 {
   int n = arg(g, i, dflt);
@@ -1109,18 +1162,19 @@ static void tabs_reset(RcGrid *g)
 
 static int tab_next(const RcGrid *g, int from)
 {
-  int c;
-  for (c = from + 1; c <= col_right(g); c++)
+  const int limit = print_right(g);
+  for (int c = from + 1; c <= limit; c++)
     if (g->carried.tabStop[c]) return c;
-  return col_right(g);
+  return limit;
 }
 
 static int tab_prev(const RcGrid *g, int from)
 {
-  int c;
-  for (c = from - 1; c > 0; c--)
+  const int left = (g->carried.originMode && g->carried.marginSet) ? g->carried.leftMargin : 0;
+  if (from <= left) return from;
+  for (int c = from - 1; c >= left; c--)
     if (g->carried.tabStop[c]) return c;
-  return 0;
+  return left;
 }
 
 static struct RcReportItem *arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int idx)
@@ -1281,6 +1335,7 @@ static void full_reset(RcGrid *g)
   for (int i = 0; i < 256; i++) g->carried.palette[i] = RgbMap[i];
   for (int i = 0; i < 16; i++) g->carried.pal16[i] = (uint32_t)Far3Color::GetStdPalette()[i];
   g->carried.palTouched = 0xFFFF;
+  g->carried.defAttr = g->defAttrSeed;
   sgr_reset(g, 0);
   g->carried.charset[0] = g->carried.charset[1] = g->carried.charset[2] = g->carried.charset[3] = 0;
   g->carried.gshift = 0;
@@ -1291,8 +1346,9 @@ static void full_reset(RcGrid *g)
   g->lastMoveX = g->lastMoveY = 0; g->lastMoveBtn = 0;
   g->carried.regSet = 0; g->regionSerial++;
   g->carried.marginSet = 0; g->carried.leftMargin = 0; g->carried.rightMargin = g->cols - 1;
-  g->carried.saveOrigin = 0;
+  g->carried.saveX = 0; g->carried.saveY = gutter(g); g->carried.saveOrigin = 0;
   g->cursorShape = -1;
+  g->lastUnit = 0;
   tabs_reset(g);
   scroll_up(g, g->winRows);
   g->carried.unpushed = 0;
@@ -1311,8 +1367,9 @@ static void soft_reset(RcGrid *g)
   mode_reset_walk(g, 0);
   g->carried.regSet = 0; g->regionSerial++;
   g->carried.marginSet = 0; g->carried.leftMargin = 0; g->carried.rightMargin = g->cols - 1;
-  g->carried.saveX = g->cx;
-  g->carried.saveY = g->cy;
+  g->carried.saveX = 0;
+  g->carried.saveY = gutter(g);
+  g->carried.saveOrigin = 0;
 }
 
 static int step_back_col(const RcGrid *g, int n)
@@ -1464,7 +1521,15 @@ static void mode_set(RcGrid *g, const RcModeSpec *m, int on)
     case RC_MOD_INSERT:     g->carried.insertMode = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_WRAP:       g->carried.wrapMode = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_VISIBLE:    g->carried.cursorVisible = (on ? 1 : 0); return;
-    case RC_MOD_DECLRMM:    g->carried.declrmm = (uint8_t)(on ? 1 : 0); return;
+    case RC_MOD_DECLRMM:
+      g->carried.declrmm = (uint8_t)(on ? 1 : 0);
+      if (!on)
+      {
+        g->carried.marginSet = 0;
+        g->carried.leftMargin = 0;
+        g->carried.rightMargin = g->cols - 1;
+      }
+      return;
     case RC_MOD_BP:         g->carried.bracketedPaste = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_INBAND:     g->carried.inbandResize = (uint8_t)(on ? 1 : 0); return;
     case RC_MOD_LNM:        g->carried.lnm = (uint8_t)(on ? 1 : 0); return;
@@ -1570,17 +1635,17 @@ static void csi_cursor(RcGrid *g, uint8_t final)
 {
   switch (final)
   {
-case 'A': move_row(g, -arg(g, 0, 1)); break;
+case 'A': clxy_origin(g, g->cy - arg(g, 0, 1), g->cx); break;
 
-case 'B': move_row(g, arg(g, 0, 1)); break;
+case 'B': clxy_origin(g, g->cy + arg(g, 0, 1), g->cx); break;
 
-case 'C': clxy(g, g->cy, g->cx + arg(g, 0, 1)); break;
+case 'C': clxy_origin(g, g->cy, g->cx + arg(g, 0, 1)); break;
 
 case 'a': clxy_view(g, g->cy, g->cx + arg(g, 0, 1)); break;
 
 case 'e': clxy_view(g, g->cy + arg(g, 0, 1), g->cx); break;
 
-case 'D': clxy(g, g->cy, step_back_col(g, arg(g, 0, 1))); break;
+case 'D': clxy_origin(g, g->cy, step_back_col(g, arg(g, 0, 1))); break;
 
 case 'E': move_row(g, arg(g, 0, 1)); g->cx = col_left(g); break;
 
@@ -1605,7 +1670,9 @@ case 'H': case 'f':
         scroll_up(g, g->cy - tr + 1);
         g->carried.unpushed = 0;
       }
-      clxy(g, tr, c0 + arg(g, 1, 1) - 1);
+      const int tc = c0 + arg(g, 1, 1) - 1;
+      if (g->carried.originMode) clxy(g, tr, tc);
+      else clxy_view(g, tr, tc);
       break;
     }
 
@@ -1676,28 +1743,16 @@ case 'K':
 
 case 'L': case 'M':
     {
-      int n, top, bot;
+      int top, bot;
       region(g, &top, &bot);
       if (g->carried.regSet && (g->cy > bot || g->cy < top)) break;
-      n = count_arg(g, 0, g->carried.regSet ? bot - g->cy + 1 : g->rows - g->cy);
-      if (g->carried.regSet)
-      {
-        shift_region(g, n, g->cy, bot, final == 'L');
-        g->cx = col_left(g);
-        break;
-      }
-      if (final == 'L')
-      {
-        rotate_span(g, g->cy, g->rows - g->cy, n, 1);
-        for (int r = g->cy; r < g->cy + n && r < g->rows; r++) { fill_row(g, r, 0, g->attr); row_reset_state(g, r); }
-      }
-      else
-      {
-        rotate_span(g, g->cy, g->rows - g->cy, n, 0);
-        for (int r = g->rows - n; r < g->rows; r++) { fill_row(g, r, 0, g->attr); row_reset_state(g, r); }
-      }
+      if (g->carried.marginSet &&
+          (g->cx < g->carried.leftMargin || g->cx > g->carried.rightMargin)) break;
+      const int last = g->carried.regSet ? bot : g->rows - 1;
+      const int n = count_arg(g, 0, last - g->cy + 1);
+      shift_region(g, n, g->cy, last, final == 'L');
+      if (!g->carried.regSet) rc_mark_all_dirty(g);
       g->cx = col_left(g);
-      rc_mark_all_dirty(g);
       break;
     }
 
@@ -1733,7 +1788,7 @@ case '@': case 'P':
 
 case 'X':
     {
-      const int n = count_arg_raw(g, 0, g->cols - g->cx);
+      const int n = count_arg(g, 0, g->cols - g->cx);
       if (n > 0)
         fill_span(g, g->cy, g->cx, g->cx + n - 1, g->attr);
       break;
@@ -1742,7 +1797,8 @@ case 'X':
 case 'b':
     {
       if (g->priv) { ignored(g, RC_UN_MODE); break; }
-      const int want = count_arg_raw(g, 0, RC_ARG_MAX);
+      if (!g->lastUnit) break;
+      const int want = count_arg(g, 0, RC_ARG_MAX);
       for (int n = 0; n < want; n++) put_cp(g, g->lastUnit);
       break;
     }
@@ -1752,7 +1808,7 @@ case 'S':
       int top, bot;
       region(g, &top, &bot);
       const int n = count_arg(g, 0, g->carried.regSet ? bot - top + 1 : g->rows);
-      if (!g->carried.regSet && top == gutter(g) && bot == g->rows - 1) scroll_up(g, n);
+      if (!g->carried.regSet && !g->carried.marginSet && top == gutter(g) && bot == g->rows - 1) scroll_up(g, n);
       else shift_region(g, n, top, bot, 0);
       break;
     }
@@ -1986,8 +2042,6 @@ case 't':
           g->carried.tstackLen[at] = -1;
           if (len < 0)
           { unsupported(g, RC_UN_REPORT); break; }
-          for (int c = 0; c < len; c++) g->osc[c] = g->carried.tstack[at][c];
-          g->nOsc = len;
           g->titlePending = 1;
           for (int c = 0; c < len; c++) g->carried.title[c] = g->carried.tstack[at][c];
           g->carried.nTitle = len;
@@ -2765,10 +2819,8 @@ static void osc_title(RcGrid *g, int code, int sep, int terminated)
   const int clipped = (g->nOsc > RC_TITLE_MAX) || g->oscClip;
   if (len > RC_TITLE_MAX - 2) len = RC_TITLE_MAX - 2;
   if (len > 1 && g->osc[from] == '"' && g->osc[from + len - 1] == '"') { from++; len -= 2; }
-  for (int i = 0; i < len; i++) g->osc[i] = g->osc[from + i];
-  g->nOsc = len;
   g->titlePending = 1;
-  for (int i = 0; i < len; i++) g->carried.title[i] = g->osc[i];
+  for (int i = 0; i < len; i++) g->carried.title[i] = g->osc[from + i];
   g->carried.nTitle = len;
   g->nTitleSet++;
   if (clipped) g->nTitleTrunc++;
@@ -3067,10 +3119,11 @@ int rc_title_pending(const RcGrid *g) { return g->titlePending; }
 
 int rc_title_take(RcGrid *g, uint16_t *dst, int cap)
 {
-  if (!g->titlePending) return 0;
-  if (!dst || cap < g->nOsc) return -1;
-  for (int i = 0; i < g->nOsc; i++) dst[i] = g->osc[i];
-  const int n = g->nOsc;
+  if (!g || !g->titlePending) return 0;
+  const int n = g->carried.nTitle;
+  if (n < 0) { g->titlePending = 0; return 0; }
+  if (!dst || cap < n) return -1;
+  for (int i = 0; i < n; i++) dst[i] = g->carried.title[i];
   g->titlePending = 0;
   return n;
 }
@@ -3105,6 +3158,11 @@ static int mouseLevel(const RcGrid *g)
   if (g->carried.mouseModes & mouseBit(1000)) return RC_ME_NORMAL;
   if (g->carried.mouseModes & mouseBit(9))    return RC_ME_X10;
   return RC_ME_NONE;
+}
+
+int rc_mouse_tracking(const RcGrid *g)
+{
+  return g && mouseLevel(g) != RC_ME_NONE;
 }
 
 static int pressedButton(uint32_t state)
@@ -3348,6 +3406,8 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
           continue;
         }
         if (u == 0x18 || u == 0x1A) { g->mode = RC_GROUND; i++; continue; }
+        if (u < 0x20 && u != 0x1B) { control(g, u); i++; continue; }
+        if (u == 0x7F) { i++; continue; }
         g->mode = RC_GROUND;
         continue;
       }
@@ -3357,6 +3417,7 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
         if (u == 0x07 && g->oscKind != RC_OSC_DCS) { osc_finish(g, 1); g->mode = RC_GROUND; i++; continue; }
         if (u == 0x1B) { g->mode = RC_OSC_ESC; i++; continue; }
         if (u == 0x18 || u == 0x1A) { osc_finish(g, 0); g->mode = RC_GROUND; i++; continue; }
+        if (u < 0x20 || (u == 0x7F && g->oscKind == RC_OSC_DCS)) { i++; continue; }
         if (g->nOsc < RC_OSC_MAX) g->osc[g->nOsc++] = u;
         else g->oscClip = 1;
         i++;
@@ -3388,12 +3449,18 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
           i++;
           continue;
         }
+        if (u < 0x20 && u != 0x18 && u != 0x1A && u != 0x1B) { control(g, u); i++; continue; }
+        if (u == 0x7F) { i++; continue; }
         g->mode = RC_GROUND;
         continue;
       }
 
       case RC_ESC_INTERIM:
       {
+        if (u < 0x20 && u != 0x18 && u != 0x1A && u != 0x1B) { control(g, u); i++; continue; }
+        if (u == 0x7F) { i++; continue; }
+        if (u == 0x18 || u == 0x1A) { g->mode = RC_GROUND; i++; continue; }
+        if (u == 0x1B) { g->mode = RC_GROUND; continue; }
         uint8_t intro = (uint8_t)g->escInterim;
         if (intro == '(' || intro == ')' || intro == '*' || intro == '+' || intro == '~' || intro == '%')
         {
@@ -3412,10 +3479,6 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
       default: break;
     }
 
-    if (u == 0x1B) { cap_begin(g, u); g->mode = RC_ESC; i++; continue; }
-    if (u < 0x20 || u == 0x7F) { control(g, u); i++; continue; }
-
-    uint32_t cp;
     if (g->wantLow)
     {
       if (u >= 0xDC00 && u <= 0xDFFF)
@@ -3429,6 +3492,10 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
       g->wantLow = 0;
       put_cp(g, 0xFFFDu);
     }
+    if (u == 0x1B) { cap_begin(g, u); g->mode = RC_ESC; i++; continue; }
+    if (u < 0x20 || u == 0x7F) { control(g, u); i++; continue; }
+
+    uint32_t cp;
     if (u >= 0xD800 && u <= 0xDBFF)
     {
       if (i + 1 < n && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF)
@@ -3547,7 +3614,7 @@ int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAt
   g->carried.saveOrigin = 0;
   tabs_reset(g);
   g->cursorShape = -1;
-  g->lastUnit = ' ';
+  g->lastUnit = 0;
   g->carried.nTitle = -1;
   for (int k = 0; k < RC_TITLE_STACK; k++) g->carried.tstackLen[k] = -1;
   g->lastExit = -1;

@@ -19,6 +19,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | Feed | UTF-16 code units; a sequence split across two writes continues in the next one |
 | Parameters | up to 16 per sequence; values saturate at 65535; surplus parameters are dropped; an omitted or zero parameter takes the sequence's default |
 | Interruptions | `CAN`, `SUB` or `ESC` inside a half-read sequence abandon it cleanly — nothing is half-applied |
+| C0 inside a sequence | CSI and ESC execute the C0 control without leaving the sequence; OSC and DCS ignore C0 (DCS also ignores DEL); a DEL inside CSI or ESC is ignored |
 | C1 bytes (`0x80`–`0x9F`) | ordinary text, not controls; being zero-width they never reach the screen |
 
 ---
@@ -31,7 +32,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|
 | `BEL` | takes no cell, rings nothing |
 | `BS` | moves left, never erases; steps off the trailing half of a wide glyph |
-| `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping |
+| `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping, using the page edge once already past the right margin; `CSI Z` (CBT) stops at the left margin under origin mode |
 | `LF` / `VT` / `FF` | down one line, **and to column 0 when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`). Resetting mode 20 gives the VT down-only behaviour |
 | `CR` | to column 0 |
 | `SO` / `SI` | select the drawing set / the default set for subsequent text |
@@ -56,10 +57,10 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 
 | Sequence | Name | Behaviour |
 |---|---|---|
-| `CSI A B C D` | CUU/CUD/CUF/CUB | movement, clamped to the scroll region when one is set; leftward movement steps off a wide glyph's trailing half |
+| `CSI A B C D` | CUU/CUD/CUF/CUB | movement; each axis is clamped to its margin band only when the cursor started inside that band (MSFT `_CursorMovePosition` with `clampInMargins=true`); leftward movement steps off a wide glyph's trailing half |
 | `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
 | `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set. Origin-on CHA does not pull a row that already left the vertical region back into it (MSFT `adaptDispatch.cpp:363-398`: an axis is clamped only if it started inside) |
-| `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; clamped inside the margins when margins exist |
+| `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; under origin mode it is clamped inside the region and margins, without origin it addresses the whole page |
 | `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP; without origin it addresses the page and does not pull the column back into a left/right band. Origin-on VPA likewise leaves an out-of-band column alone |
 | `CSI a` / `CSI e` | HPR/VPR | relative column / row, clamped to the viewport — a left/right or top/bottom band does not stop them (CUF/CUD do) |
 | `CSI s` / `CSI u` | save / restore | `u` restores only without a private byte — `CSI ?u` is somebody else's protocol and is refused, not misread as a cursor jump |
@@ -71,13 +72,13 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|---|
 | `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed. Form 1 includes the cursor cell and leaves the rest of that row; form 2 also homes the cursor |
 | `CSI K` 0/1/2 | EL | erases the line (the page width, not a left/right band); form 0 also clears that row's wrap claim |
-| `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside it; after a shift that happened the cursor sits at column 0 of its own row |
+| `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside the vertical region or, when DECSLRM margins are set, outside their columns; the shift is limited to the margin columns; after a shift the cursor sits at the left margin (column 0 when no margins) |
 | `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row, stopping at the right margin when one is set (characters past it are lost, not shifted); a wide glyph's two halves move as one unit and a pair the shift split is healed; the protection pen travels with the shifted cells, as it does for insert/delete column |
-| `CSI X` | ECH | erases cells **on the cursor's row only** |
-| `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, and a wide glyph costs two cells |
-| `CSI S` / `CSI T` | SU/SD | scroll the region; with no region this is the whole-model scroll, carrying history with it |
-| `CSI r` | DECSTBM | set the scroll region. A missing parameter takes the viewport's own edge; an inverted pair is ignored; an over-deep bottom is clamped; a one-row region is accepted; a region equal to the viewport is stored as "no region"; setting one does not home the cursor; `CSI ?r` is accepted too |
-| `CSI Pl;Pr s` + `CSI ?69 h/l` | DECSLRM / DECLRMM | left/right margins, gated by mode `?69`: off, the same bytes are save-cursor; on, they set margins and home the cursor |
+| `CSI X` | ECH | erases cells **on the cursor's row only**; a zero or omitted count means one |
+| `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, a wide glyph costs two cells, zero or omitted means one, no previous glyph means silence, and RIS clears the remembered glyph |
+| `CSI S` / `CSI T` | SU/SD | scroll the region; with no region and no DECSLRM margins this is the whole-model scroll, carrying history with it; when margins are set only the margin columns shift |
+| `CSI r` | DECSTBM | set the scroll region. A missing parameter takes the viewport's own edge; an inverted pair is ignored; an over-deep bottom is clamped; a one-row region is accepted; a region equal to the viewport is stored as "no region"; setting one homes the cursor to the region origin; `CSI ?r` is accepted too |
+| `CSI Pl;Pr s` + `CSI ?69 h/l` | DECSLRM / DECLRMM | left/right margins, gated by mode `?69`: off, the same bytes are save-cursor; on, they set margins and home the cursor; turning `?69` off clears the margins back to the page width |
 | `CSI ?6 h/l` | DECOM | origin mode: rows count from the region top, columns from the left margin; setting it homes the cursor |
 | `CSI Pt;Pl;Pb;Pr;Ps $ x` | DECFRA | fill the rectangle with character `Ps` in the live pen |
 | `CSI Pt;Pl;Pb;Pr $ z` | DECERA | erase the rectangle in the erase pen; non-selective, so protection does not survive it |
@@ -116,7 +117,7 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | Sequence | Behaviour |
 |---|---|
 | `CSI Ps SP q` (DECSCUSR) | `0` restores the default block (MSFT `adaptDispatch.cpp:3257-3259`, ghostty `Terminal.zig:418-421`); 1–6 are remembered. Where the console offers a real shape API, the bar shapes take it; elsewhere they fold to a block or an underline. A session that never asked touches neither. Measured under a pseudo-console (Windows Terminal): the console forwards cursor **visibility** but not the shape, so no style is visible there — while a raw `CSI Ps SP q` passes through and the terminal honours it |
-| `CSI !p` (DECSTR) | soft reset: pen, region, cursor visibility, autowrap, synchronised output and all four character sets restored — while the screen, the cursor position, the margins and the alternate buffer are left alone. The cursor-shape claim and the tab table are also left alone |
+| `CSI !p` (DECSTR) | soft reset: pen, region (full page), cursor visibility, autowrap, synchronised output, the saved cursor state (home, origin off) and all four character sets restored; left/right margins reset — while the screen, the cursor position and the alternate buffer are left alone. The cursor-shape claim and the tab table are also left alone |
 | guards | `CSI ? SP q`, `CSI ! SP q` and other misspellings are refused rather than mistaken for the real thing |
 
 ### 2.7 Attributes (SGR)
@@ -132,7 +133,7 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | `30`–`37`, `90`–`97`, `40`–`47`, `100`–`107` | the standard and bright sixteen |
 | `38;5;n` / `48;5;n`, `38;2;r;g;b` / `48;2;r;g;b` | 256-colour and 24-bit, applied **through the console's own palette fold** — a deliberate property, not a loss of fidelity |
 | `39` / `49` | default foreground / background |
-| `38:2::r:g:b`, `38:5:n`, `4:n`, `58:` | colon subparameters are parsed; the colour arms land where the semicolon spellings do, and `58:` is consumed so its numbers cannot be misread |
+| `38:2:r:g:b`, `38:2::r:g:b`, `38:2:cs:r:g:b`, `38:5:n`, `4:n`, `58:` | colon subparameters are parsed; a present colour-space id is skipped; the colour arms land where the semicolon spellings do, and `58:` is consumed so its numbers cannot be misread |
 | `CSI m` with no parameters | a reset |
 | `CSI ?…m` | the whole sequence is dropped — a private prefix on an SGR is not a partial request |
 

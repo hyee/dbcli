@@ -170,7 +170,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
     return give_up(h, msg);
   }
   rc_feed(h->g, units, len);
-  sync_mouse(h, h->g->carried.mouseModes != 0);
+  sync_mouse(h, rc_mouse_tracking(h->g));
   free(units);
   rc_sgr_clear(h->g);
   sync_region_host(h);
@@ -199,7 +199,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
       if (!copyChars(env, text, off, len, &again))
       {
         rc_feed(h->g, again, len);
-        sync_mouse(h, h->g->carried.mouseModes != 0);
+        sync_mouse(h, rc_mouse_tracking(h->g));
         rc_sgr_clear(h->g);
         sync_region_host(h);
         free(again);
@@ -354,7 +354,7 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env,
     return 0;
   }
   rc_feed(h->g, units, len);
-  sync_mouse(h, h->g->carried.mouseModes != 0);
+  sync_mouse(h, rc_mouse_tracking(h->g));
   free(units);
   return 1;
 }

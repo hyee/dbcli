@@ -201,7 +201,7 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
     }
     case RC_REP_TITLE:
     {
-      if (g->carried.nTitle <= 0) return 0;
+      if (g->carried.nTitle < 0) return 0;
       const int keep = cap - 4;
       int c = g->carried.nTitle < keep ? g->carried.nTitle : keep;
       w_lit(out, &n, cap, "\x1b]l");

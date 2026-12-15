@@ -29,6 +29,7 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
   memset(p, 0, sizeof(*p));
   p->reason = RC_PLAN_OK;
   p->slideTo = -1;
+  if (!g) { p->reason = RC_PLAN_NOGEOM; return; }
   p->attr = g->attr;
   p->cursorVisible = g->carried.cursorVisible;
   p->shapeHeight = cursor_height(g->cursorShape);
@@ -39,7 +40,7 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
   p->curX = g->cx;
   p->curY = g->cy;
 
-  if (!g || !v || v->bufW <= 0 || v->bufH <= 0 || g->cols <= 0 || g->winRows <= 0)
+  if (!v || v->bufW <= 0 || v->bufH <= 0 || g->cols <= 0 || g->winRows <= 0)
   {
     p->reason = RC_PLAN_NOGEOM;
     return;
@@ -145,6 +146,7 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
 
 void rc_paint_done(RcGrid *g)
 {
+  if (!g) return;
   g->pendingScrolls = 0;
   rc_clear_dirty(g);
 }
