@@ -54,12 +54,10 @@ local function compile_patterns()
     PAT.error=Pattern:compile([[^ERROR #(\d+):err=(\d+) tim=(\d+)]])
     PAT.lob=Pattern:compile([[^LOB([A-Z]+):.*\bc=(-?\d+),e=(-?\d+)]])
     PAT.sys_temp=Pattern:compile([[(?i)"SYS_TEMP_[0-9A-F]+_[0-9A-F]+"]])
-    PAT.str_nq=Pattern:compile([[(?i)n?q'(.)(?:(?!\1).)*\1]])
-    PAT.str_n=Pattern:compile([[(?i)n?'(?:''|[^'])*']])
+    --single pass so that literals/comments cannot leak into each other
+    PAT.tok=Pattern:compile([=[(?i:n?q)'(?:\[[\s\S]*?\]|\([\s\S]*?\)|\{[\s\S]*?\}|<[\s\S]*?>|(.)[\s\S]*?\1)'|(?i:n?)'(?:''|[^'])*'|/\*[\s\S]*?\*/|--[^\n]*]=])
     PAT.bind=Pattern:compile([[:(?:\d+|[A-Za-z_][\w#$]*|"[^"]+")]])
     PAT.num=Pattern:compile([[(?<![A-Za-z0-9_#$])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?]])
-    PAT.cmt_line=Pattern:compile([[--[^\n]*]])
-    PAT.cmt_block=Pattern:compile([[/\*[\s\S]*?\*/]])
     PAT.space=Pattern:compile([[\s+]])
     PAT.tim=Pattern:compile([[tim=(\d+)]])
 end
@@ -88,14 +86,26 @@ local function repl_all(p,text,token)
     return tostring(p:matcher(text):replaceAll(token))
 end
 
+local function repl_tokens(p,text)
+    local m=p:matcher(text)
+    local out,pos={},0
+    while m:find() do
+        local s=m:start()
+        if s>pos then out[#out+1]=text:sub(pos+1,s) end
+        local tok=tostring(m:group())
+        local c=tok:sub(1,1)
+        out[#out+1]=(c=='/' or c=='-') and ' ' or '#V#'
+        pos=s+#tok
+    end
+    out[#out+1]=text:sub(pos+1)
+    return table.concat(out)
+end
+
 local function sql_key(text)
     compile_patterns()
     text=text:gsub('\r\n','\n'):gsub('\r','\n')
-    text=repl_all(PAT.cmt_block,text,' ')
-    text=repl_all(PAT.cmt_line,text,' ')
+    text=repl_tokens(PAT.tok,text)
     text=repl_all(PAT.sys_temp,text,'"SYS_TEMP_#"')
-    text=repl_all(PAT.str_nq,text,'#V#')
-    text=repl_all(PAT.str_n,text,'#V#')
     text=repl_all(PAT.bind,text,'#V#')
     text=repl_all(PAT.num,text,'#V#')
     text=repl_all(PAT.space,text,' ')
@@ -348,6 +358,7 @@ local function finish_err_capture(sess,st,path)
     if meta then
         rec.uid=meta.uid or rec.uid
         rec.oct=meta.oct or rec.oct
+        if meta.id then st.cursors[meta.id]=rec end
         if meta.tim then note_tim(st,meta.tim) end
         if (meta.dep or 0)==0 and meta.tim then
             if st.last_dep0_rec==rec then
@@ -627,7 +638,7 @@ end
 function parser:open(path)
     env.checkhelp(path)
     compile_patterns()
-    local typ=os.exists(path)
+    local typ,fullname=os.exists(path)
     env.checkerr(typ,'Path not found: %s',path)
     local sess=new_sess()
     local clock=os.timer()
@@ -636,7 +647,7 @@ function parser:open(path)
             ok and 'ok' or 'skip',fullname,nlines or 0,nsql or 0,nwaits or 0,elapsed))
     end
     if typ=='directory' or typ=='dir' then
-        local files=os.list_dir(path,'trc',1)
+        local files=os.list_dir(fullname,'trc',1)
         table.sort(files,function(a,b) return a.fullname<b.fullname end)
         for i=1,#files do
             local rec=files[i]
@@ -648,8 +659,8 @@ function parser:open(path)
         end
     else
         local t0=os.timer()
-        local ok,nlines,nsql,nwaits=self:_ingest_file(sess,path)
-        report_file(ok,path,nlines,nsql,nwaits,os.timer()-t0)
+        local ok,nlines,nsql,nwaits=self:_ingest_file(sess,fullname)
+        report_file(ok,fullname,nlines,nsql,nwaits,os.timer()-t0)
     end
     self.sess=sess
     local nsql=0
@@ -767,7 +778,7 @@ function parser:summary(sort)
         env.grid.print(erows)
     end
     if sess.parse_err>0 then
-        print(string.format('PARSE ERROR: %d statements (counted per skeleton; not added to PARSE#).',sess.parse_err))
+        print(string.format('PARSE ERROR: %d occurrences (counted per error line; not added to PARSE#).',sess.parse_err))
     end
     if sess.lob.cnt>0 then
         print(string.format('LOB ops: %d, cpu=%s, ela=%s (session-level; not added to ELA).',

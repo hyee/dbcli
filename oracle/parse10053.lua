@@ -720,7 +720,8 @@ local function extract_qbs()
                     print('* The $HIB$blue$NOR$ query blocks can be found in the execution plan, and the $HIR$red$NOR$ abbrs means the operations are bypassed.')
                 end
 
-                local hier=data.root.plan and data.root.plan.hier
+                local root=data.root or this.data
+                local hier=root.plan and root.plan.hier
                 local vws={}
                 local function fill_hier(h,sep,siblings,is_last)
                     local tbs={}
