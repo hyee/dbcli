@@ -16,7 +16,7 @@ capability contract), `JLINE_CHANGES.md` (accounting for jline-tree edits).
 | Never execute ConEmu-private OSC 9 | No sleep, message box, environment write, macro or process launch from a byte stream. `9;4`/`9;9`/`9;12` are stored (or routed to the FTCS path), never obeyed. |
 | One width oracle | Display width comes from the `ansi_width` tables; no second, independent model (jansi's or anyone else's) and no locale or font input. JLine's `WCWidth` now reads this same generated table (`org/jline/utils/AnsiWidthTables.java`, written by `gen_ansi_tables.py --java`, 2026-10-10), so the ban is on a model that can drift, not on the class name. |
 | A feature's absence needs a technical reason | "Nothing in dbcli sends that" is not a reason. Admissible: no carrier, answering would lie, a named owner decision, or a deliberate safety floor. |
-| Three oracles, always | Every piece of development reads ghostty, wezterm and microsoft/terminal first and cites what was read. Where the three disagree, follow the side this project measured and record the deviation as deliberate. |
+| Four oracles, always | Every piece of development reads Pebrel,ghostty, wezterm and microsoft/terminal first and cites what was read. Where the three disagree, follow the side this project measured and record the deviation as deliberate. |
 | The user's real surface outranks promises | Mojibake, CJK glyph overlap, `top`, `more`, the status bar and resize are the named high-priority surface; a feature that contradicts one of them at code level goes back to the oracles, then to the owner. |
 | No build/test artifacts in the project tree | Everything produced goes to a scratch directory. |
 
@@ -137,6 +137,7 @@ One line each; the gate suites pin them, and "no gate" is stated rather than imp
 | I42 | A reply is a claim about the reader's world: answer only where the model holds the number. One geometry question has one name: `CSI 18 t` answers `CSI 8 ; rows ; cols t`; mode 2048 notifies `CSI 48 ; rows ; cols t`. They are two questions about the same numbers. |
 | I43 | Margins are state: DECOM moves the base and the band; DECLRMM decides *which sequence* `CSI s` is. |
 | I44 | A full-screen takeover banks the viewport first: a bare CUP to the viewport top while self-scrolled content is still visible pushes history up before painting. |
+| I45 | Print wrapping follows the page once the cursor is past the right margin or outside the vertical region; the band is the wrap limit only while the cursor is inside both. |
 
 ## 4 Client contract: the terminfo entry
 

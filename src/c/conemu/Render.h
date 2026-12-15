@@ -144,7 +144,7 @@ enum RcReport { RC_REP_NONE = -1, RC_REP_DSR = 0, RC_REP_CPR = 1, RC_REP_DA = 2,
 
 #define RC_REPORT_MAX 64
 
-struct RcReportItem { uint8_t kind; uint16_t y, x; uint32_t mode, status; };
+struct RcReportItem { uint8_t kind; uint16_t y, x; uint32_t mode, status; RcSgr sgr; };
 
 #define RC_MS_MOVED   0x0001u
 #define RC_MS_WHEELED 0x0004u
@@ -373,6 +373,7 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n);
 
 uint16_t rc_attr(const RcGrid *g, const RcSgr *s);
 int rc_sgr_decrqss(const RcGrid *g, char *out, int cap);
+int rc_sgr_decrqss_pen(const RcGrid *g, const RcSgr *s, char *out, int cap);
 
 int rc_width(uint32_t cp);
 

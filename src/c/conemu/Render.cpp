@@ -562,6 +562,15 @@ static void col_span(const RcGrid *g, int *left, int *right)
 static int col_left(const RcGrid *g) { return g->carried.marginSet ? g->carried.leftMargin : 0; }
 static int col_right(const RcGrid *g) { return g->carried.marginSet ? g->carried.rightMargin : g->cols - 1; }
 
+static int print_right(const RcGrid *g)
+{
+  if (!g->carried.marginSet) return g->cols - 1;
+  int top, bot;
+  region(g, &top, &bot);
+  if (g->cx > g->carried.rightMargin || g->cy < top || g->cy > bot) return g->cols - 1;
+  return g->carried.rightMargin;
+}
+
 static void origin_base(const RcGrid *g, int *row0, int *col0)
 {
   if (!g->carried.originMode) { *row0 = gutter(g); *col0 = 0; return; }
@@ -686,8 +695,9 @@ static void put_cell(RcGrid *g, uint16_t ch, int w)
 {
   if (w <= 0) return;
   if (w > 2) w = 2;
+  const int wrapAt = print_right(g);
 
-  if (g->cx + w > col_right(g) + 1)
+  if (g->cx + w > wrapAt + 1)
   {
     if (!g->carried.wrapMode)
     {
@@ -715,11 +725,11 @@ static void put_cell(RcGrid *g, uint16_t ch, int w)
   g->nCells += (unsigned long)w;
   g->cx += w;
 
-  if (g->cx > col_right(g))
+  if (g->cx > wrapAt)
   {
     if (!g->carried.wrapMode)
     {
-      g->cx = last_free_col(g, g->cy, col_right(g));
+      g->cx = last_free_col(g, g->cy, wrapAt);
       return;
     }
     RC_ST(g, g->cy).wrap = RC_WRAP_FORCED;
@@ -733,7 +743,8 @@ static void put_pair(RcGrid *g, uint16_t hi, uint16_t lo, int w)
   g->nAstral++;
   if (w >= 2)
   {
-    if (g->cx + 2 > col_right(g) + 1)
+    const int wrapAt = print_right(g);
+    if (g->cx + 2 > wrapAt + 1)
     {
       if (!g->carried.wrapMode) { blank_cell(g, g->cy, g->cx); return; }
       RC_ST(g, g->cy).wrap = RC_WRAP_PAD;
@@ -751,16 +762,16 @@ static void put_pair(RcGrid *g, uint16_t hi, uint16_t lo, int w)
     heal_pairs(g, g->cy, g->cx - 1, g->cx + 2);
     g->nCells += 2;
     g->cx += 2;
-    if (g->cx > col_right(g))
+    if (g->cx > wrapAt)
     {
-      if (!g->carried.wrapMode) { g->cx = last_free_col(g, g->cy, col_right(g)); return; }
+      if (!g->carried.wrapMode) { g->cx = last_free_col(g, g->cy, wrapAt); return; }
       RC_ST(g, g->cy).wrap = RC_WRAP_FORCED;
       g->cx = col_left(g);
       line_down(g);
     }
     return;
   }
-  if (!g->carried.wrapMode && g->cx + 2 > col_right(g) + 1) { blank_cell(g, g->cy, g->cx); return; }
+  if (!g->carried.wrapMode && g->cx + 2 > print_right(g) + 1) { blank_cell(g, g->cy, g->cx); return; }
   put_cell(g, hi, 1);
   put_cell(g, lo, 1);
 }
@@ -915,12 +926,11 @@ static void sgr_apply(RcGrid *g, const int *a, int n)
   g->attr = rc_attr(g, s);
 }
 
-int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
+int rc_sgr_decrqss_pen(const RcGrid *g, const RcSgr *s, char *out, int cap)
 {
-  if (!out || cap < 3) return 0;
+  if (!out || cap < 3 || !s) return 0;
   int n = 0;
   out[n++] = '0';
-  const RcSgr *s = &g->sgr;
   const int defFg = attr_to_index(g->carried.defAttr & 0x0F);
   const int defBg = attr_to_index((g->carried.defAttr >> 4) & 0x0F);
   const auto add = [&](const char *t)
@@ -961,6 +971,11 @@ int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
   if (n + 1 < cap) out[n++] = 'm';
   out[n] = 0;
   return n;
+}
+
+int rc_sgr_decrqss(const RcGrid *g, char *out, int cap)
+{
+  return g ? rc_sgr_decrqss_pen(g, &g->sgr, out, cap) : 0;
 }
 
 struct RcCensus { const char *name; const char *sentence; int suspect; };
@@ -1065,6 +1080,7 @@ static void arm_report(RcGrid *g, enum RcReport kind, int mode, int status, int 
   it->x = (uint16_t)(kind == RC_REP_DECRPM ? (unsigned)g->priv : (unsigned)g->cx);
   it->mode = (uint32_t)mode;
   it->status = (uint32_t)status;
+  memset(&it->sgr, 0, sizeof it->sgr);
   g->reportLen++;
 }
 
@@ -1091,6 +1107,31 @@ static void clxy_view(RcGrid *g, int row, int col)
   if (row > bot) row = bot;
   if (col < 0) col = 0;
   if (col > right) col = right;
+  g->cy = row;
+  g->cx = col;
+}
+
+static void clxy_origin(RcGrid *g, int row, int col)
+{
+  int top, bot, left, right;
+  region(g, &top, &bot);
+  col_span(g, &left, &right);
+  const int pageTop = gutter(g), pageBot = g->rows - 1, pageRight = g->cols - 1;
+  const int ox = g->cx, oy = g->cy;
+  if (row < pageTop) row = pageTop;
+  if (row > pageBot) row = pageBot;
+  if (col < 0) col = 0;
+  if (col > pageRight) col = pageRight;
+  if (ox >= left && ox <= right)
+  {
+    if (oy >= top && row < top) row = top;
+    if (oy <= bot && row > bot) row = bot;
+  }
+  if (row >= top && row <= bot)
+  {
+    if (ox >= left && col < left) col = left;
+    if (ox <= right && col > right) col = right;
+  }
   g->cy = row;
   g->cx = col;
 }
@@ -1496,7 +1537,7 @@ case 'G': case '`':
     {
       int r0, c0;
       origin_base(g, &r0, &c0);
-      if (g->carried.originMode) clxy(g, g->cy, c0 + arg(g, 0, 1) - 1);
+      if (g->carried.originMode) clxy_origin(g, g->cy, c0 + arg(g, 0, 1) - 1);
       else clxy_view(g, g->cy, arg(g, 0, 1) - 1);
       break;
     }
@@ -1519,7 +1560,7 @@ case 'd':
     {
       int r0, c0;
       origin_base(g, &r0, &c0);
-      if (g->carried.originMode) clxy(g, r0 + arg(g, 0, 1) - 1, g->cx);
+      if (g->carried.originMode) clxy_origin(g, r0 + arg(g, 0, 1) - 1, g->cx);
       else clxy_view(g, r0 + arg(g, 0, 1) - 1, g->cx);
       break;
     }
@@ -2842,40 +2883,50 @@ int rc_osc_family_owns(int i, int code)
 static int try_decrqss(RcGrid *g)
 {
   int i = 0;
-  while (i + 1 < g->nOsc && !(g->osc[i] == '$' && g->osc[i + 1] == 'q')) i++;
-  if (i + 1 >= g->nOsc) return 0;
+  while (i < g->nOsc)
+  {
+    const uint16_t u = g->osc[i];
+    if ((u >= '0' && u <= '9') || u == ';' || u == ':' || (u >= '<' && u <= '?')) i++;
+    else break;
+  }
+  if (i + 1 >= g->nOsc || g->osc[i] != '$' || g->osc[i + 1] != 'q') return 0;
+  const int prefixed = i != 0;
   const int id0 = i + 2;
   const int idn = g->nOsc - id0;
   int status = 0;
   int mode = 0;
   uint16_t y = 0, x = 0;
-  if (idn == 1 && g->osc[id0] == 'm') { status = 1; mode = 'm'; }
-  else if (idn == 1 && g->osc[id0] == 'r')
+  if (!prefixed)
   {
-    int top, bot;
-    region(g, &top, &bot);
-    status = 1; mode = 'r';
-    y = (uint16_t)(top - gutter(g) + 1);
-    x = (uint16_t)(bot - gutter(g) + 1);
+    if (idn == 1 && g->osc[id0] == 'm') { status = 1; mode = 'm'; }
+    else if (idn == 1 && g->osc[id0] == 'r')
+    {
+      int top, bot;
+      region(g, &top, &bot);
+      status = 1; mode = 'r';
+      y = (uint16_t)(top - gutter(g) + 1);
+      x = (uint16_t)(bot - gutter(g) + 1);
+    }
+    else if (idn == 1 && g->osc[id0] == 's')
+    {
+      int left, right;
+      col_span(g, &left, &right);
+      status = 1; mode = 's';
+      y = (uint16_t)(left + 1);
+      x = (uint16_t)(right + 1);
+    }
+    else if (idn == 2 && g->osc[id0] == ' ' && g->osc[id0 + 1] == 'q')
+    { status = 1; mode = 'q'; y = (uint16_t)(g->cursorShape < 0 ? 0 : g->cursorShape); }
+    else if (idn == 2 && g->osc[id0] == '"' && g->osc[id0 + 1] == 'q')
+    { status = 1; mode = '"'; y = (uint16_t)g->carried.penProt; }
   }
-  else if (idn == 1 && g->osc[id0] == 's')
-  {
-    int left, right;
-    col_span(g, &left, &right);
-    status = 1; mode = 's';
-    y = (uint16_t)(left + 1);
-    x = (uint16_t)(right + 1);
-  }
-  else if (idn == 2 && g->osc[id0] == ' ' && g->osc[id0 + 1] == 'q')
-  { status = 1; mode = 'q'; y = (uint16_t)(g->cursorShape < 0 ? 0 : g->cursorShape); }
-  else if (idn == 2 && g->osc[id0] == '"' && g->osc[id0 + 1] == 'q')
-  { status = 1; mode = '"'; y = (uint16_t)g->carried.penProt; }
   arm_report(g, RC_REP_DECRQSS, mode, status, 0);
   if (g->reportLen > 0)
   {
     struct RcReportItem *it = &g->report[(g->reportHead + g->reportLen - 1) % RC_REPORT_MAX];
     it->y = y;
     it->x = x;
+    it->sgr = g->sgr;
   }
   return 1;
 }
@@ -3251,7 +3302,7 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
 
       case RC_OSC:
       {
-        if (u == 0x07) { osc_finish(g, 1); g->mode = RC_GROUND; i++; continue; }
+        if (u == 0x07 && g->oscKind != RC_OSC_DCS) { osc_finish(g, 1); g->mode = RC_GROUND; i++; continue; }
         if (u == 0x1B) { g->mode = RC_OSC_ESC; i++; continue; }
         if (u == 0x18 || u == 0x1A) { osc_finish(g, 0); g->mode = RC_GROUND; i++; continue; }
         if (g->nOsc < RC_OSC_MAX) g->osc[g->nOsc++] = u;

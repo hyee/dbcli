@@ -6,11 +6,32 @@ LC_ALL=C
 export LC_ALL
 
 SELF=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P) || SELF=.
-DATA=${X11_DATA_DIR:-/d/dbcli/cache/audit90/x11}
 
-GHOSTTY=${GHOSTTY_DIR:-/d/Green/github/ghostty}
-WEZTERM=${WEZTERM_DIR:-/d/Green/Github/wezterm}
-MSFT=${MSFTERM_DIR:-/d/dbcli/cache/msfterm}
+first_dir() {
+  local d
+  for d in "$@"; do
+    [ -n "$d" ] && [ -d "$d" ] && { printf '%s' "$d"; return 0; }
+  done
+  printf '%s' "$1"
+}
+
+canon_path() {
+  local p=$1
+  case $p in
+    /mnt/[a-zA-Z]/*)
+      printf '%s' "$(printf '%s' "${p:5:1}" | tr 'a-z' 'A-Z'):${p:6}"
+      ;;
+    /[a-zA-Z]/*)
+      printf '%s' "$(printf '%s' "${p:1:1}" | tr 'a-z' 'A-Z'):${p:2}"
+      ;;
+    *) printf '%s' "$p" ;;
+  esac
+}
+
+DATA=${X11_DATA_DIR:-$(first_dir /mnt/d/dbcli/cache/audit90/x11 /d/dbcli/cache/audit90/x11)}
+GHOSTTY=${GHOSTTY_DIR:-$(first_dir /mnt/d/Green/github/ghostty /d/Green/github/ghostty)}
+WEZTERM=${WEZTERM_DIR:-$(first_dir /mnt/d/Green/github/wezterm /d/Green/github/wezterm /d/Green/Github/wezterm)}
+MSFT=${MSFTERM_DIR:-$(first_dir /mnt/d/Green/github/msfterm /d/Green/github/msfterm /mnt/d/dbcli/cache/msfterm /d/dbcli/cache/msfterm)}
 WSL_RGB=${WSL_RGB-$DATA/wsl_rgb.txt}
 
 SRC_A="$GHOSTTY/src/terminal/res/rgb.txt"
@@ -244,10 +265,10 @@ MSFT_ONLY_BAD=$(printf '%s\n' "$MSFT_ONLY" | grep -v "$ALLOWED_MSFT_ONLY" || tru
 
 [ -n "$REPORT" ] && {
   printf 'sources\n'
-  printf '  A  ghostty   %s\n' "$SRC_A"
-  printf '  B  wezterm   %s\n' "$SRC_B"
-  printf '  C  system    %s\n' "${WSL_RGB:-<disabled>}"
-  printf '  D  msfterm   %s\n\n' "$SRC_D"
+  printf '  A  ghostty   %s\n' "$(canon_path "$SRC_A")"
+  printf '  B  wezterm   %s\n' "$(canon_path "$SRC_B")"
+  printf '  C  system    %s\n' "$(canon_path "${WSL_RGB:-<disabled>}")"
+  printf '  D  msfterm   %s\n\n' "$(canon_path "$SRC_D")"
   printf 'L1  two parsers x two vendored copies, all four cells must be one identical set\n'
   printf '      parser1 fixed-column     A rows=%s  B rows=%s\n' "$N_A1" "$N_B1"
   printf '      parser2 whitespace-split A rows=%s  B rows=%s\n' "$N_A2" "$N_B2"
@@ -330,10 +351,10 @@ TMP=$(mktemp)
   printf ' * X11 colour names for OSC 4/10/11 (ticket #84), %s entries.\n' "$N"
   printf ' *\n'
   printf ' * Sources, all local:\n'
-  printf ' *   A  %s\n' "$SRC_A"
-  printf ' *   B  %s\n' "$SRC_B"
-  printf ' *   C  %s   (2020-10-09 xorg package, status %s)\n' "${WSL_RGB:-<disabled>}" "$L2C"
-  printf ' *   D  %s\n' "$SRC_D"
+  printf ' *   A  %s\n' "$(canon_path "$SRC_A")"
+  printf ' *   B  %s\n' "$(canon_path "$SRC_B")"
+  printf ' *   C  %s   (2020-10-09 xorg package, status %s)\n' "$(canon_path "${WSL_RGB:-<disabled>}")" "$L2C"
+  printf ' *   D  %s\n' "$(canon_path "$SRC_D")"
   printf ' *\n'
   printf ' * A and B are read by TWO different parsers -- ghostty'"'"'s fixed-column slicing\n'
   printf ' * (x11_color.zig:45-48) and wezterm'"'"'s whitespace splitting (color-types/src/lib.rs:393-403)\n'

@@ -2669,6 +2669,27 @@ static void geo_cursor()
        "MSFT VerticalLinePositionAbsolute clampInMargins=false; CHA origin-off already uses the page");
   eq_u("VPA without origin still moved the row", (unsigned)g.cy, 2, "page-relative, gutter 0 + 3 - 1");
 
+  rc_reset(&g, 20, 10, 0x07);
+  put(&g, "\033[3;7r\033[?6h");
+  eq_u("setup: origin homes onto the region top", (unsigned)g.cy, 2, "");
+  put(&g, "\033[9e");
+  eq_u("setup: VPR walked out of the region", (unsigned)g.cy, 9,
+       "I33: VPR clamps to the viewport of a 10-row grid");
+  put(&g, "\033[3G");
+  eq_u("CHA under origin does not pull a VPR-escaped row back", (unsigned)g.cy, 9,
+       "MSFT adaptDispatch.cpp:363-398 clamps an axis only if it started inside");
+  eq_u("and still moved the column", (unsigned)g.cx, 2, "origin-on CHA is left + 3 - 1; no left margin here");
+
+  rc_reset(&g, 20, 10, 0x07);
+  put(&g, "\033[?69h\033[5;15s\033[?6h");
+  eq_u("setup: origin plus a band homes onto the left margin", (unsigned)g.cx, 4, "");
+  put(&g, "\033[12a");
+  eq_u("setup: HPR left the band", (unsigned)g.cx, 16, "4 + 12");
+  put(&g, "\033[3d");
+  eq_u("VPA under origin keeps an HPR-escaped column", (unsigned)g.cx, 16,
+       "the column started past the right margin, so it is not pulled back");
+  eq_u("and still moved the row", (unsigned)g.cy, 2, "origin-on VPA from the region top");
+
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
   eq_u("DECSCNM ?25 hides", (unsigned)g.carried.cursorVisible, 0, "");
@@ -3978,6 +3999,26 @@ static void geo_margins()
   eq_u("and the narrow row claims its wrap", (unsigned)RC_ST(&g, 0).wrap, (unsigned)RC_WRAP_FORCED, "");
 
   rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[?69h\033[5;10s\033[15G");
+  eq_u("setup: CHA left the band", (unsigned)g.cx, 14, "origin off, page column 15");
+  put(&g, "A");
+  eq_u("print past the right margin stays on the row", (unsigned)g.cy, 0,
+       "ghostty Terminal.zig:1221-1225 / MSFT adaptDispatch.cpp:112-116: wrap is the page once x > right");
+  eq_u("and advances one column", (unsigned)g.cx, 15, "");
+  eq_u("the glyph is where the cursor was", RC_CELLS(&g, 0)[14].ch, 'A', "");
+  eq_u("the next row's left margin was not written", RC_CELLS(&g, 1)[4].ch, ' ', "");
+  put(&g, "\033[?7l\033[15GZ");
+  eq_u("wrap-off past the margin still writes", RC_CELLS(&g, 0)[14].ch, 'Z',
+       "CUP would have clamped into the band; CHA origin-off stays on the page. The drop is only at the page edge");
+  eq_u("and does not wrap", (unsigned)g.cy, 0, "");
+  put(&g, "\033[?7h\033[1G");
+  eq_u("setup: CHA to the left of the left margin", (unsigned)g.cx, 0, "");
+  put(&g, "B");
+  eq_u("print left of the left margin stays put", RC_CELLS(&g, 0)[0].ch, 'B',
+       "only a cursor past the right margin changes the wrap limit");
+  eq_u("and does not jump to the band", (unsigned)g.cx, 1, "");
+
+  rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;10H");
   {
     const uint16_t wide = 0x4E00;
@@ -4348,6 +4389,37 @@ static void geo_decrqss(void)
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033Pq#0;2;0;0;0;0;1Y\033\\");
   eq_u("sixel is still a DCS discard", (unsigned)un(&g, RC_UN_DCS), 1, "only $ q is DECRQSS");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033P$qm\033\\\033[31m");
+  eq_u("rqss: a later SGR in the same chunk still leaves one reply", (unsigned)rc_report_pending(&g), 1, "");
+  rc_report_take(&g, &it);
+  {
+    char snap[80], live[80];
+    rc_sgr_decrqss_pen(&g, &it.sgr, snap, (int)sizeof snap);
+    rc_sgr_decrqss(&g, live, (int)sizeof live);
+    eq_str("rqss: the reply is the pen as it stood when the question was read", snap, "0m",
+           "MSFT _ReportSGRSetting at parse time; CSI 31 m after ST must not rewrite the queued answer");
+    eq_str("rqss: the live pen did move", live, "0;31m", "");
+  }
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033Pxy$qm\033\\");
+  eq_u("rqss: junk before $q is an ordinary DCS", (unsigned)un(&g, RC_UN_DCS), 1,
+       "MSFT's DCS final is the first 0x40-0x7E; x is not a parameter prefix, so this is not DECRQSS");
+  eq_u("rqss: and it arms no reply", (unsigned)rc_report_pending(&g), 0, "");
+  put(&g, "\033P1$qm\033\\");
+  eq_u("rqss: a DEC parameter prefix still answers", (unsigned)rc_report_pending(&g), 1,
+       "MSFT adaptDispatch.cpp:4294-4309 keeps the prefix in the ID");
+  rc_report_take(&g, &it);
+  eq_u("rqss: but the prefixed id is status 0", (unsigned)it.status, 0u, "1$qm is not m");
+  eq_u("rqss: the prefix did not add a DCS vote", (unsigned)un(&g, RC_UN_DCS), 1, "still the xy$qm above");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033P$qm\007");
+  eq_u("rqss: BEL does not terminate a DCS", (unsigned)rc_report_pending(&g), 0,
+       "VT: only ST ends a DCS string; BEL is OSC-only");
+  eq_u("rqss: and an unterminated DCS votes nothing yet", (unsigned)un(&g, RC_UN_DCS), 0, "");
 }
 
 static void geo_colon()

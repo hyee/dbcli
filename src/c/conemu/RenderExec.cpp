@@ -225,7 +225,7 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
           case 'm':
           {
             char sgr[80];
-            rc_sgr_decrqss(g, sgr, (int)sizeof sgr);
+            rc_sgr_decrqss_pen(g, &it->sgr, sgr, (int)sizeof sgr);
             w_lit(out, &n, cap, sgr);
             break;
           }

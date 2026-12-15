@@ -32,7 +32,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `BEL` | takes no cell, rings nothing |
 | `BS` | moves left, never erases; steps off the trailing half of a wide glyph |
 | `HT` | walks the tab-stop table forward; stops at the end of the line rather than wrapping |
-| `LF` / `VT` / `FF` | down one line, **and to column 0 when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function (MSFT `OutputStateMachineEngine.cpp:73-77`, ghostty `stream.zig:1390`). Resetting mode 20 gives the VT down-only behaviour |
+| `LF` / `VT` / `FF` | down one line, **and to column 0 when LNM (mode 20) is set** — the default, console parity; LF, VT and FF are one function. Resetting mode 20 gives the VT down-only behaviour |
 | `CR` | to column 0 |
 | `SO` / `SI` | select the drawing set / the default set for subsequent text |
 | other C0, `DEL` | ignored, never drawn as a glyph |
@@ -45,7 +45,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen and the palette to the defaults, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
 | `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line — all three honour the scroll region; `RI` at the region top inserts a blank line |
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
-| `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
+| `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022; `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
 | `ESC H` | HTS | claims the cursor's column as a tab stop |
 | `ESC 6` / `ESC 9` | DECBI / DECFI | at the left/right margin, inside the vertical region, the margin rectangle scrolls one column (blank opened with the live pen); otherwise the cursor moves one column and stops at the line edge (MSFT `adaptDispatch.cpp:2560-2607`) |
 | `ESC N` / `ESC O` | SS2 / SS3 | the introducer is consumed and the next byte prints as ordinary text — nothing is eaten |
@@ -58,9 +58,9 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|---|
 | `CSI A B C D` | CUU/CUD/CUF/CUB | movement, clamped to the scroll region when one is set; leftward movement steps off a wide glyph's trailing half |
 | `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
-| `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set |
+| `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set. Origin-on CHA does not pull a row that already left the vertical region back into it (MSFT `adaptDispatch.cpp:363-398`: an axis is clamped only if it started inside) |
 | `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; clamped inside the margins when margins exist |
-| `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP; without origin it addresses the page and does not pull the column back into a left/right band |
+| `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP; without origin it addresses the page and does not pull the column back into a left/right band. Origin-on VPA likewise leaves an out-of-band column alone |
 | `CSI a` / `CSI e` | HPR/VPR | relative column / row, clamped to the viewport — a left/right or top/bottom band does not stop them (CUF/CUD do) |
 | `CSI s` / `CSI u` | save / restore | `u` restores only without a private byte — `CSI ?u` is somebody else's protocol and is refused, not misread as a cursor jump |
 | `CSI ?1048 h/l` | save / restore | the same slot as `ESC 7`/`ESC 8` |
@@ -105,17 +105,17 @@ Every parameter of an `h`/`l` list is applied. An unknown number is counted and 
 | `?6`, `?69` | origin mode and the margin gate — see §2.4 |
 | `?2004` | bracketed paste: stored and reported; the paste markers themselves are injected by the host program |
 | `?2026` | synchronised output: while open nothing reaches the screen and damage accumulates; the closing sequence (or a 100 ms timeout, or a full scrollback gutter) paints one combined frame. Query replies are never withheld |
-| `?2048` | in-band resize reports: while on, a window resize whose shape differs from the last one reported emits `CSI 48 ; rows ; cols t` through the reply channel (ghostty `size_report.zig` `mode_2048`, jline4 `InBandResize.RESIZE_SEQ`). Pixels are omitted (§3.5). Enabling the mode itself sends nothing |
+| `?2048` | in-band resize reports: while on, a window resize whose shape differs from the last one reported emits `CSI 48 ; rows ; cols t` through the reply channel. Pixels are omitted (§3.5). Enabling the mode itself sends nothing |
 | `?9`, `?1000`, `?1002`, `?1003`, `?1005`, `?1006`, `?1015`, `?1016` | mouse tracking and encoding: one bit each; the console's own mouse input is genuinely armed; the report format is the armed one (legacy X10, UTF-8 coordinates, SGR, urxvt, SGR-with-pixels) — see §2.12 |
 | `?1004` | focus tracking, reported as `CSI I` / `CSI O` — see §2.12 |
 | `?1001` | recognised and refused |
-| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. Every parameter of the list is applied (ghostty `stream.zig:2333-2343` / `:2294-2303`); one slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
+| `CSI ? Ps s` / `CSI ? Ps r` | XTSAVE/XTRESTORE: save and restore a mode. Every parameter of the list is applied; one slot per mode (a second save overwrites); restoring a mode nobody saved switches it **off**; RIS clears the table, a soft reset keeps it. Saveable: cursor keys, autowrap, cursor visibility, bracketed paste, in-band resize, synchronised output and the mouse/focus tracking numbers |
 
 ### 2.6 Cursor shape and soft reset
 
 | Sequence | Behaviour |
 |---|---|
-| `CSI Ps SP q` (DECSCUSR) | `0` restores the default block (MSFT `adaptDispatch.cpp:3257-3259`, ghostty `Terminal.zig:418-421`); 1–6 are remembered. Where the console offers a real shape API, the bar shapes take it; elsewhere they fold to a block or an underline. A session that never asked touches neither. Measured under a pseudo-console (Windows Terminal): the console forwards cursor **visibility** but not the shape, so no style is visible there — while a raw `CSI Ps SP q` passes through and the terminal honours it |
+| `CSI Ps SP q` (DECSCUSR) | `0` restores the default block; 1–6 are remembered. Where the console offers a real shape API, the bar shapes take it; elsewhere they fold to a block or an underline. A session that never asked touches neither. Measured under a pseudo-console (Windows Terminal): the console forwards cursor **visibility** but not the shape, so no style is visible there — while a raw `CSI Ps SP q` passes through and the terminal honours it |
 | `CSI !p` (DECSTR) | soft reset: pen, region, cursor visibility, autowrap, synchronised output and all four character sets restored — while the screen, the cursor position, the margins and the alternate buffer are left alone. The cursor-shape claim and the tab table are also left alone |
 | guards | `CSI ? SP q`, `CSI ! SP q` and other misspellings are refused rather than mistaken for the real thing |
 
@@ -164,7 +164,7 @@ this library has to speak to a program without owning its input handle.
 | `CSI > q` | XTVERSION: this library's name and build stamp, as a device control string |
 | `OSC 4;i;?`, `OSC 10;?`, `OSC 11;?` | the effective colour, as `rgb:RRRR/GGGG/BBBB` |
 | `CSI ? N $ p` / `CSI N $ p` (DECRQM) | **1** set / **2** reset for every mode the model holds (§2.5); **0** not recognised for any number it does not. The reply keeps the query's spelling: private modes answer `CSI ? N ; Ps $ y`; an ANSI query answers without the question mark only when that number is an ANSI mode (today IRM `4` and LNM `20`) |
-| `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the current setting for SGR (`m`, the live pen as `0` plus the bits that differ from the default), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`, `0` when nobody has claimed a shape), and DECSCA (`"q`); **0** `$ r` ST for any other `Pt`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
+| `DCS $ q Pt ST` (DECRQSS) | **1** `$ r` plus the setting **as it stood when the question was read** for SGR (`m`, `0` plus the bits that differ from the default), DECSTBM (`r`), DECSLRM (`s`), DECSCUSR (` q`, `0` when nobody has claimed a shape), and DECSCA (`"q"`); **0** `$ r` ST for any other `Pt`, including a DEC parameter prefix (`DCS 1$qm`). Junk before `$q` (`xy$qm`) is an ordinary DCS discard, not a query. BEL does not terminate DCS — only ST / `ESC \`. Not XTGETTCAP. Sixel and the SOS/PM/APC introducers stay in the unsupported DCS family |
 
 ### 2.10 Text: width, glyphs, wrapping
 
@@ -176,7 +176,7 @@ this library has to speak to a program without owning its input handle.
 | Wide glyphs | two cells, a leading and a trailing half; a pair that does not fit wraps whole and is never split |
 | Supplementary planes | surrogate pairs are reassembled for measuring and written back unchanged; a lone low surrogate becomes one replacement cell |
 | Pair integrity | no operation may leave one half of a wide glyph standing — the orphan is blanked |
-| Wrapping | immediate, with one bit per row recording a soft break so copy and export can join rows |
+| Wrapping | immediate, with one bit per row recording a soft break so copy and export can join rows. The wrap limit is the right margin only while the cursor is inside the vertical region and not past that margin; once the cursor is past the right margin, or outside the vertical region, wrapping is the page edge (ghostty `Terminal.zig:1221-1225`, MSFT `adaptDispatch.cpp:112-116`) |
 
 ### 2.11 Tab stops
 

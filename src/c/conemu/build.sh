@@ -201,7 +201,15 @@ if [ "$DO_COLORCHECK" = 1 ]; then
         x11rc=$?
         case $x11rc in
           0) : ;;
-          2) printf 'X11ColorNames.h: check skipped (a source tree is missing, rc=2)\n' >&2 ;;
+          2)
+            if [ -f /mnt/d/Green/github/ghostty/src/terminal/res/rgb.txt ] \
+               || [ -f /d/Green/github/ghostty/src/terminal/res/rgb.txt ]; then
+              printf 'X11ColorNames.h: a source tree is present, rc=2 is a real miss\n' >&2
+              FAILED="$FAILED host:x11colors-stale"
+            else
+              printf 'X11ColorNames.h: check skipped (a source tree is missing, rc=2)\n' >&2
+            fi
+            ;;
           *) FAILED="$FAILED host:x11colors-stale" ;;
         esac
     fi

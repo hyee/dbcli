@@ -4,10 +4,10 @@
  * X11 colour names for OSC 4/10/11 (ticket #84), 676 entries.
  *
  * Sources, all local:
- *   A  /d/Green/github/ghostty/src/terminal/res/rgb.txt
- *   B  /d/Green/Github/wezterm/color-types/src/rgb.txt
- *   C  /d/dbcli/cache/audit90/x11/wsl_rgb.txt   (2020-10-09 xorg package, status ok)
- *   D  /d/dbcli/cache/msfterm/src/types/colorTable.cpp
+ *   A  D:/Green/github/ghostty/src/terminal/res/rgb.txt
+ *   B  D:/Green/github/wezterm/color-types/src/rgb.txt
+ *   C  D:/dbcli/cache/audit90/x11/wsl_rgb.txt   (2020-10-09 xorg package, status ok)
+ *   D  D:/Green/github/msfterm/src/types/colorTable.cpp
  *
  * A and B are read by TWO different parsers -- ghostty's fixed-column slicing
  * (x11_color.zig:45-48) and wezterm's whitespace splitting (color-types/src/lib.rs:393-403)
