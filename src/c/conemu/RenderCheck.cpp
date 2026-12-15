@@ -6507,6 +6507,10 @@ static void geo_fixes_86(void)
   eq_u("an explicit colour space id 0 is skipped", (unsigned)g.attr, flat, "");
   putraw(&g, "\033[38:2:1:10:20:30m");
   eq_u("an explicit colour space id 1 is skipped too", (unsigned)g.attr, flat, "");
+  putraw(&g, "\033[38:2::10:20:30:40m");
+  eq_u("extra colon fields after an empty colour space are skipped", (unsigned)g.attr, flat, "");
+  putraw(&g, "\033[38:2:0:10:20:30:40m");
+  eq_u("extra colon fields after an explicit colour space are skipped", (unsigned)g.attr, flat, "");
 
   rc_reset(&g, 20, 6, 0x07);
   putraw(&g, "\033[?69h\033[5;16s\033[?6h");

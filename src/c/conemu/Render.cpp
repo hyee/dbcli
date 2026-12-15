@@ -953,20 +953,29 @@ static void sgr_apply(RcGrid *g, const int *a, int n)
 
         const int kindv = (a[i + 1] < 0) ? -1 : a[i + 1];
         int k = i + 2;
-        if (k < n && IS_SUB(k) && a[k] < 0) k++;
-        int got = 0;
-        while (k + got < n && IS_SUB(k + got) && a[k + got] >= 0) got++;
-        if (kindv == 5 && got >= 1)
+        if (kindv == 5)
         {
-          *slot = a[k] & 0xFF; *kind = RC_CLR8B; *bright = 0;
-          k += 1;
+          int got = 0;
+          while (k + got < n && IS_SUB(k + got) && a[k + got] >= 0) got++;
+          if (got >= 1)
+          {
+            *slot = a[k] & 0xFF; *kind = RC_CLR8B; *bright = 0;
+            k += 1;
+          }
+          else unsupported(g, RC_UN_COLON);
         }
-        else if (kindv == 2 && got >= 3)
+        else if (kindv == 2)
         {
-          if (got >= 4) k++;
-          *slot = ((a[k + 2] & 0xFF) << 16) | ((a[k + 1] & 0xFF) << 8) | (a[k] & 0xFF);
-          *kind = RC_CLR24B; *bright = 0;
-          k += 3;
+          int nsub = 0;
+          while (k + nsub < n && IS_SUB(k + nsub)) nsub++;
+          if (nsub >= 3)
+          {
+            if (nsub >= 4) k++;
+            *slot = ((a[k + 2] & 0xFF) << 16) | ((a[k + 1] & 0xFF) << 8) | (a[k] & 0xFF);
+            *kind = RC_CLR24B; *bright = 0;
+            k += 3;
+          }
+          else unsupported(g, RC_UN_COLON);
         }
         else unsupported(g, RC_UN_COLON);
         while (k < n && IS_SUB(k)) k++;
