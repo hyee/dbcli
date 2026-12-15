@@ -448,6 +448,22 @@ public final class Console {
         }
         display.clear();
         int height = getScreenHeight();
+        /* A dashboard that opens while the bar was showing starts on the bar's top edge: the fresh
+           Display this branch drives assumes cursorPos 0, so appending its frame from there lands it
+           below the top and leaves the same number of old rows above it. Push the rows the frame is
+           about to own into scrollback first (line feeds at the window's last row), then home. When
+           the bar is actually showing it owns the bottom rows and nothing is moved. */
+        if (prevDisplay == null && dashboardBarRows > 0 && height > 0 && terminal.getHeight() > 0) {
+            Status bar = terminal.getStatus(false);
+            boolean showing = bar != null && !bar.isClosed() && !bar.isHided() && !bar.isSuspended();
+            if (!showing) {
+                terminal.puts(InfoCmp.Capability.cursor_address, terminal.getHeight() - 1, 0);
+                for (int i = 0; i < height; i++) {
+                    terminal.puts(InfoCmp.Capability.scroll_forward);
+                }
+                terminal.puts(InfoCmp.Capability.cursor_address, 0, 0);
+            }
+        }
         display.resize(height, width);
         Attributes attrs = terminal.enterRawMode();
         List<AttributedString> lines = Arrays.stream(args)
