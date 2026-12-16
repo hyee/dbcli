@@ -44,7 +44,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 |---|---|---|
 | `ESC 7` / `ESC 8` | save / restore cursor | position only — attributes are not saved; the origin mode travels with it |
 | `ESC c` | RIS | full reset: leaves the alternate screen, resets the pen and the palette to the defaults, drops the scroll region and the cursor-shape claim, restores the tab interval, clears all four character sets, scrolls the viewport's content into history and homes the cursor |
-| `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line. IND scrolls at the bottom margin only inside the horizontal margins; RI scrolls at the region top only inside them; outside the band they move the cursor without scrolling. At the top margin RI inserts a blank line; a line feed below the region walks down without scrolling |
+| `ESC D` / `ESC E` / `ESC M` | IND / NEL / RI | down a line, CR + down, up a line. IND scrolls at the bottom margin only inside the horizontal margins; RI scrolls at the region top only inside them; outside the band they move the cursor without scrolling and RI leaves the column unchanged. At the top margin RI inserts a blank line; a line feed below the region walks down without scrolling |
 | `ESC ( 0` | designate G0 | DEC line drawing for `` ` ``–`~`, one cell per character; `ESC ( B` restores ASCII |
 | `ESC ) * + ~` | designate G1–G3 | `)`→G1, `*`→G2, `+`→G3 per ISO 2022 (MSFT `OutputStateMachineEngine.cpp:311-312`, ghostty `stream.zig:2727`); `~` is a retained non-standard G3 alias. Stored; **invisible until `SO`/`SI` shifts the slot in**. Only the drawing set and ASCII can be named |
 | `ESC H` | HTS | claims the cursor's column as a tab stop |
@@ -58,7 +58,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | Sequence | Name | Behaviour |
 |---|---|---|
 | `CSI A B C D` | CUU/CUD/CUF/CUB | movement; each axis is clamped to its margin band only when the cursor started inside that band (MSFT `_CursorMovePosition` with `clampInMargins=true`); leftward movement steps off a wide glyph's trailing half |
-| `CSI E` / `CSI F` | CNL/CPL | up/down plus column 0 |
+| `CSI E` / `CSI F` | CNL/CPL | up/down plus carriage return: column 0 left of a DECSLRM band, the left margin inside it (under origin mode, the left margin) |
 | `CSI G`, `` CSI ` `` | CHA/HPA | absolute column. Under origin mode the count starts at the left margin, the same way CUP and VPA start at the region top; without origin they address the page, even if a left/right band is set. Origin-on CHA does not pull a row that already left the vertical region back into it (MSFT `adaptDispatch.cpp:363-398`: an axis is clamped only if it started inside) |
 | `CSI H` / `CSI f` | CUP | absolute position, viewport-relative — never lands in the scrollback gutter; under origin mode it is clamped inside the region and margins, without origin it addresses the whole page |
 | `CSI d` | VPA | absolute row, region-relative under origin mode exactly like CUP; without origin it addresses the page and does not pull the column back into a left/right band. Origin-on VPA likewise leaves an out-of-band column alone |
@@ -73,7 +73,7 @@ makes the next paint re-read the console once, so the model re-syncs with what i
 | `CSI J` 0/1/2 | ED | erases to/before/after the cursor, **stopping at the viewport** — the user's scrollback is never destroyed. Form 1 includes the cursor cell and leaves the rest of that row; form 2 also homes the cursor |
 | `CSI K` 0/1/2 | EL | erases the line (the page width, not a left/right band); form 0 also clears that row's wrap claim |
 | `CSI L` / `CSI M` | IL/DL | insert/delete lines inside the region; refused for a cursor outside the vertical region or, when DECSLRM margins are set, outside their columns; the shift is limited to the margin columns; after a shift the cursor sits at the left margin (column 0 when no margins) |
-| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row, stopping at the right margin when one is set (characters past it are lost, not shifted); a wide glyph's two halves move as one unit and a pair the shift split is healed; the protection pen travels with the shifted cells, as it does for insert/delete column |
+| `CSI @` / `CSI P` | ICH/DCH | open and close cells within the row, stopping at the right margin when one is set (characters past it are lost, not shifted); a wide glyph's two halves move as one unit, and a pair the shift would cut is clipped to blanks rather than left half-paired; the protection pen travels with the shifted cells, as it does for insert/delete column |
 | `CSI X` | ECH | erases cells **on the cursor's row only**; a zero or omitted count means one |
 | `CSI b` | REP | repeats the last written glyph with the current attributes; it wraps, a wide glyph costs two cells, zero or omitted means one, no previous glyph means silence, and RIS clears the remembered glyph |
 | `CSI S` / `CSI T` | SU/SD | scroll the region; with no region and no DECSLRM margins this is the whole-model scroll, carrying history with it; when margins are set only the margin columns shift |
@@ -176,7 +176,7 @@ this library has to speak to a program without owning its input handle.
 | Zero width | combining and format characters take no cell |
 | Wide glyphs | two cells, a leading and a trailing half; a pair that does not fit wraps whole and is never split |
 | Supplementary planes | surrogate pairs are reassembled for measuring and written back unchanged; a lone low surrogate becomes one replacement cell |
-| Pair integrity | no operation may leave one half of a wide glyph standing — the orphan is blanked |
+| Pair integrity | no operation may leave one half of a wide glyph standing or pair two disjoint halves — cut halves are blanked, and an orphan or mismatched pair is healed to blanks |
 | Wrapping | immediate, with one bit per row recording a soft break so copy and export can join rows. The wrap limit is the right margin only while the cursor is inside the vertical region and not past that margin; once the cursor is past the right margin, or outside the vertical region, wrapping is the page edge (ghostty `Terminal.zig:1221-1225`, MSFT `adaptDispatch.cpp:112-116`). The wrap itself still homes onto the left margin (ghostty `printWrap` `:1781`); MSFT (`_DoLineFeed` `:2438-2443`) homes to column 0 when the row is outside the vertical region — a documented deviation, not I45 |
 
 ### 2.11 Tab stops

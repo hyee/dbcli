@@ -210,6 +210,13 @@ void rc_clear_dirty(RcGrid *g)
   memset(g->rowDirty, 0, sizeof(g->rowDirty));
 }
 
+static int pair_glyph_ok(uint16_t lead, uint16_t trail)
+{
+  if (lead >= 0xD800 && lead <= 0xDBFF)
+    return trail >= 0xDC00 && trail <= 0xDFFF;
+  return lead == trail;
+}
+
 int rc_validate_grid(const RcGrid *g, char *msg, int len)
 {
   int r, c;
@@ -282,9 +289,16 @@ int rc_validate_grid(const RcGrid *g, char *msg, int len)
       const uint16_t a = RC_CELLS(g, r)[c].attr;
       if (a & RC_LVB_LEADING)
       {
-        if (c + 1 >= g->cols || !(RC_CELLS(g, r)[c + 1].attr & RC_LVB_TRAILING))
+        const RcCell *lead = &RC_CELLS(g, r)[c];
+        const RcCell *trail = (c + 1 < g->cols) ? &RC_CELLS(g, r)[c + 1] : NULL;
+        if (!trail || !(trail->attr & RC_LVB_TRAILING))
           RC_BAD("row %d column %d: a LEADING U+%x with no trailing half beside it",
-                 r, c, RC_CELLS(g, r)[c].ch);
+                 r, c, lead->ch);
+        if (RC_PROT(g, r)[c] != RC_PROT(g, r)[c + 1])
+          RC_BAD("row %d column %d: wide pair halves carry different protection", r, c);
+        if (!pair_glyph_ok(lead->ch, trail->ch))
+          RC_BAD("row %d column %d: a LEADING U+%x with a disjoint TRAILING U+%x",
+                 r, c, lead->ch, trail->ch);
         c++;
       }
       else if (a & RC_LVB_TRAILING)
@@ -305,9 +319,20 @@ static void heal_pairs(RcGrid *g, int row, int from, int to)
     const uint16_t a = RC_CELLS(g, row)[c].attr;
     int bad;
     if (a & RC_LVB_LEADING)
-      bad = (c + 1 >= g->cols) || !(RC_CELLS(g, row)[c + 1].attr & RC_LVB_TRAILING);
+    {
+      const RcCell *lead = &RC_CELLS(g, row)[c];
+      const RcCell *trail = (c + 1 < g->cols) ? &RC_CELLS(g, row)[c + 1] : NULL;
+      bad = !trail || !(trail->attr & RC_LVB_TRAILING)
+            || RC_PROT(g, row)[c] != RC_PROT(g, row)[c + 1]
+            || !pair_glyph_ok(lead->ch, trail->ch);
+    }
     else if (a & RC_LVB_TRAILING)
-      bad = (c == 0) || !(RC_CELLS(g, row)[c - 1].attr & RC_LVB_LEADING);
+    {
+      const RcCell *lead = (c > 0) ? &RC_CELLS(g, row)[c - 1] : NULL;
+      bad = !lead || !(lead->attr & RC_LVB_LEADING)
+            || RC_PROT(g, row)[c] != RC_PROT(g, row)[c - 1]
+            || !pair_glyph_ok(lead->ch, RC_CELLS(g, row)[c].ch);
+    }
     else continue;
     if (!bad) continue;
     RC_CELLS(g, row)[c].ch = ' ';
@@ -315,6 +340,20 @@ static void heal_pairs(RcGrid *g, int row, int from, int to)
     RC_PROT(g, row)[c] = 0;
     mark_dirty(g, row, c, c);
   }
+}
+
+static void detach_pair(RcGrid *g, int row, int c)
+{
+  if (row < 0 || row >= g->rows || c < 0 || c + 1 >= g->cols) return;
+  RcCell *cells = RC_CELLS(g, row);
+  if (!(cells[c].attr & RC_LVB_LEADING) || !(cells[c + 1].attr & RC_LVB_TRAILING)) return;
+  for (int k = c; k <= c + 1; k++)
+  {
+    cells[k].ch = ' ';
+    cells[k].attr = g->attr;
+    RC_PROT(g, row)[k] = 0;
+  }
+  mark_dirty(g, row, c, c + 1);
 }
 
 static void fill_span(RcGrid *g, int row, int from, int to, uint16_t attr)
@@ -424,8 +463,20 @@ static void rect_copy(RcGrid *g, int st, int sl, int sb, int sr, int dt, int dl)
       const int k = right ? (w - 1 - kk) : kk;
       const int sc = rleft + k, col = f + k;
       if (col < 0 || col > g->cols - 1) continue;
-      RC_CELLS(g, dr2)[col] = RC_CELLS(g, sr2)[sc];
-      RC_PROT(g, dr2)[col] = RC_PROT(g, sr2)[sc];
+      const RcCell src = RC_CELLS(g, sr2)[sc];
+      const int clipped = ((src.attr & RC_LVB_LEADING) && sc == rright)
+                       || ((src.attr & RC_LVB_TRAILING) && sc == rleft);
+      if (clipped)
+      {
+        RC_CELLS(g, dr2)[col].ch = ' ';
+        RC_CELLS(g, dr2)[col].attr = g->attr;
+        RC_PROT(g, dr2)[col] = 0;
+      }
+      else
+      {
+        RC_CELLS(g, dr2)[col] = src;
+        RC_PROT(g, dr2)[col] = RC_PROT(g, sr2)[sc];
+      }
     }
     mark_row_dirty(g, dr2);
     heal_pairs(g, dr2, f - 1, f + w);
@@ -445,6 +496,18 @@ static void columns_shift(RcGrid *g, int n, int insert)
   if (n <= 0) return;
   for (int r = top; r <= bot; r++)
   {
+    detach_pair(g, r, g->cx - 1);
+    if (insert)
+    {
+      detach_pair(g, r, x1 - n);
+      detach_pair(g, r, x1);
+    }
+    else
+    {
+      detach_pair(g, r, g->cx + n - 1);
+      detach_pair(g, r, x1 - n);
+      detach_pair(g, r, x1);
+    }
     if (insert)
     {
       memmove(&RC_CELLS(g, r)[g->cx + n], &RC_CELLS(g, r)[g->cx],
@@ -478,6 +541,17 @@ static void margin_hscroll(RcGrid *g, int insertLeft)
   if (span <= 0) return;
   for (int r = top; r <= bot; r++)
   {
+    detach_pair(g, r, x0 - 1);
+    if (insertLeft)
+    {
+      detach_pair(g, r, x1 - 1);
+      detach_pair(g, r, x1);
+    }
+    else
+    {
+      detach_pair(g, r, x0);
+      detach_pair(g, r, x1);
+    }
     if (insertLeft)
     {
       if (span > 1)
@@ -516,6 +590,9 @@ static void insert_cells(RcGrid *g, int row, int col, int n)
   else { x0 = 0; x1 = g->cols - 1; }
   if (col < x0 || col > x1) return;
   if (n > x1 - col + 1) n = x1 - col + 1;
+  detach_pair(g, row, col - 1);
+  detach_pair(g, row, x1 - n);
+  detach_pair(g, row, x1);
   for (int c = x1; c >= col + n; c--)
   {
     RC_CELLS(g, row)[c] = RC_CELLS(g, row)[c - n];
@@ -602,6 +679,11 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
   {
     const int x0 = g->carried.leftMargin, x1 = g->carried.rightMargin;
     const size_t cells = (size_t)(x1 - x0 + 1);
+    for (int r = top; r <= bot; r++)
+    {
+      detach_pair(g, r, x0 - 1);
+      detach_pair(g, r, x1);
+    }
     if (down)
     {
       for (int r = bot; r >= top + n; r--)
@@ -1287,7 +1369,7 @@ static void move_row(RcGrid *g, int delta)
   int row = g->cy + delta;
   if (delta < 0) { if (g->cy >= top && row < top) row = top; }
   else           { if (g->cy <= bot && row > bot) row = bot; }
-  clxy(g, row, g->cx);
+  clxy_origin(g, row, g->cx);
 }
 
 static void blank_viewport(RcGrid *g)
@@ -1672,9 +1754,9 @@ case 'e': clxy_view(g, g->cy + arg(g, 0, 1), g->cx); break;
 
 case 'D': clxy_origin(g, g->cy, step_back_col(g, arg(g, 0, 1))); break;
 
-case 'E': move_row(g, arg(g, 0, 1)); g->cx = col_left(g); break;
+case 'E': move_row(g, arg(g, 0, 1)); carriage_return(g); break;
 
-case 'F': move_row(g, -arg(g, 0, 1)); g->cx = col_left(g); break;
+case 'F': move_row(g, -arg(g, 0, 1)); carriage_return(g); break;
 
 case 'G': case '`':
     {
@@ -1797,6 +1879,11 @@ case '@': case 'P':
           {
             int k = n;
             if (k > x1 - g->cx + 1) k = x1 - g->cx + 1;
+            if (RC_CELLS(g, g->cy)[g->cx].attr & RC_LVB_TRAILING)
+              detach_pair(g, g->cy, g->cx - 1);
+            detach_pair(g, g->cy, g->cx + k - 1);
+            detach_pair(g, g->cy, x1 - k);
+            detach_pair(g, g->cy, x1);
             for (int c = g->cx; c + k <= x1; c++)
             {
               RC_CELLS(g, g->cy)[c] = RC_CELLS(g, g->cy)[c + k];
@@ -2362,7 +2449,7 @@ static void esc_dispatch(RcGrid *g, uint8_t interim, uint8_t final)
       const int inside = !g->carried.marginSet ||
           (g->cx >= g->carried.leftMargin && g->cx <= g->carried.rightMargin);
       if (g->cy == top && inside) shift_region(g, 1, top, bot, 1);
-      else clxy(g, g->cy - 1, g->cx);
+      else clxy_view(g, g->cy - 1, g->cx);
       break;
     }
     case 'g': ignored(g, RC_UN_MODE); break;

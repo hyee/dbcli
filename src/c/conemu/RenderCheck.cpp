@@ -4601,6 +4601,17 @@ static void geo_edit()
   no_orphan(&g, 0, "DCH with the cursor on a leading half");
 
   rc_reset(&g, 8, 3, 0x07);
+  {
+    const uint16_t w1 = 0x4E00, w2 = 0x4E01;
+    putu(&g, &w1, 1);
+    putu(&g, &w2, 1);
+  }
+  putraw(&g, "\033[1;2H\033[2P");
+  eq_text(&g, 0, 4, "    ", "DCH 2 across a pair tail blanks both clipped pairs, not half of each");
+  grid_ok(&g, "DCH 2 deleted across two wide pairs");
+  no_orphan(&g, 0, "DCH 2 across a trailing half");
+
+  rc_reset(&g, 8, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "AB");
   put(&g, "\033[1;2Hz");
@@ -5268,6 +5279,23 @@ static void audit_1112_regressions()
   eq_u("F7: wide astral leading half carries protection", (unsigned)RC_PROT(&g, 0)[0], 1u, "");
   eq_u("F7: wide astral trailing half carries protection", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
 
+  rc_reset(&g, 10, 3, 0x07);
+  putraw(&g, "\033[?7l\033[?69h\033[4;7s\033[1;3H");
+  {
+    const uint16_t straddle = 0x4E00;
+    putu(&g, &straddle, 1);
+  }
+  eq_u("setup: margin-scroll pair lead sits left of the band",
+       RC_CELLS(&g, 0)[2].attr & RC_LVB_LEADING, RC_LVB_LEADING, "");
+  eq_u("setup: its trail sits inside the band",
+       RC_CELLS(&g, 0)[3].attr & RC_LVB_TRAILING, RC_LVB_TRAILING, "");
+  putraw(&g, "\033[1;4H\033[1L");
+  eq_u("margin IL blanks the clipped lead instead of moving half a glyph",
+       RC_CELLS(&g, 0)[2].ch, ' ', "MSFT rectangular scroll clears a cut half");
+  eq_u("margin IL blanks its trail too", RC_CELLS(&g, 0)[3].ch, ' ', "");
+  eq_u("and the shifted row receives no half either", RC_CELLS(&g, 1)[3].ch, ' ', "");
+  grid_ok(&g, "wide pair clipped by a margin scroll");
+
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "AB\nC");
   eq_u("C2: default LNM set, LF returns to column 0", RC_CELLS(&g, 1)[0].ch, 'C', "console parity");
@@ -5741,6 +5769,18 @@ static void plan_rect_family(void)
   putraw(&g, "ABCDEF\r\n");
   putraw(&g, "\033[1;2;1;6;1;1;1$v");
   eq_text(&g, 6, 7, "BCDEFF ", "deccra left onto itself: forwards, and the copy landed whole");
+
+  rc_reset(&g, 10, 3, 0x07);
+  {
+    const uint16_t w1 = 0x4E00, w2 = 0x4E01;
+    putu(&g, &w1, 1);
+    putraw(&g, "\033[2;1H");
+    putu(&g, &w2, 1);
+  }
+  putraw(&g, "\033[1;2;1;2;1;2;2$v");
+  eq_u("DECCRA clips a source trailing half instead of copying it", RC_CELLS(&g, 1)[1].ch, ' ', "");
+  eq_u("and the destination's old lead is healed with it", RC_CELLS(&g, 1)[0].ch, ' ', "");
+  grid_ok(&g, "DECCRA clipped a wide pair");
 
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   RC_CELLS(&g, 6)[0].ch = 0x4E2D; RC_CELLS(&g, 6)[0].attr = 0x07 | RC_LVB_LEADING;
@@ -6426,6 +6466,8 @@ static void geo_scroll_oracle(void)
   eq_u("RI at the top outside the horizontal margins does not scroll", (unsigned)g.nScrolls, 0u,
        "ghostty reverseIndex Terminal.zig:2524 requires x in left..right; MSFT ReverseLineFeed :2548 does too");
   eq_u("and the cursor stays at the top edge", (unsigned)g.cy, 0u, "");
+  eq_u("and RI outside the band leaves the column where it was", (unsigned)g.cx, 8u,
+       "MSFT ReverseLineFeed keeps x; clxy must not clamp it to the margin");
   eq_text(&g, 0, 10, "0123456789", "no row was pushed down by the refused RI");
   eq_text(&g, 1, 10, "abcdefghij", "");
   eq_text(&g, 2, 10, "ABCDEFGHIJ", "");
@@ -6447,6 +6489,22 @@ static void geo_scroll_oracle(void)
   putraw(&g, "\033[1;2H\n");
   eq_u("LF with LNM from left of the margin also lands at column 0", (unsigned)g.cx, 0u, "");
   eq_u("on the next row", (unsigned)g.cy, 1u, "");
+
+  rc_reset(&g, 10, 3, 0x07);
+  putraw(&g, "\033[?69h\033[4;7s\033[1;2H\033[E");
+  eq_u("CNL left of the band returns to column 0, as NEL", (unsigned)g.cx, 0u,
+       "MSFT CursorNextLine :255-258 = CUD + CHA 1 under clampInMargins");
+  eq_u("and moves down one row", (unsigned)g.cy, 1u, "");
+  putraw(&g, "\033[1;5H\033[E");
+  eq_u("CNL inside the band stops on the left margin", (unsigned)g.cx, 3u, "");
+  eq_u("and moves down one row", (unsigned)g.cy, 1u, "");
+  putraw(&g, "\033[2;2H\033[F");
+  eq_u("CPL left of the band returns to column 0, as NEL", (unsigned)g.cx, 0u,
+       "MSFT CursorPrevLine :265-268");
+  eq_u("and moves up one row", (unsigned)g.cy, 0u, "");
+  putraw(&g, "\033[2;5H\033[F");
+  eq_u("CPL inside the band stops on the left margin", (unsigned)g.cx, 3u, "");
+  eq_u("and moves up one row", (unsigned)g.cy, 0u, "");
 
   rc_reset(&g, 8, 5, 0x07);
   putraw(&g, "\033[2;3r");
