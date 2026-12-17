@@ -81,6 +81,12 @@ never clearing it (I4). A decline forces a rebuild. Consecutive declines up to a
 renderer with a reason. Any sequence whose *effect is unknown* marks the frame suspect, which forces a
 re-adopt on the next chunk; known no-ops are counted but cast no doubt.
 
+A console that refuses `ReadConsoleOutput*` with `ERROR_ACCESS_DENIED` (a process-level output restriction,
+measured 2026-12-17: an endpoint agent denies reads to every executable under one protected folder) still
+gets a renderer: the align takes the anchor and cursor from the live buffer and keeps the cells the model
+already holds — blanks at open — instead of refusing the console. I4's read applies wherever the console
+answers it; writes, cursor parks and geometry are unaffected by such a restriction.
+
 ### 2.5 Integration with the host application
 
 `ANSI_RENDER=off` is the only switch: renderer, or a plain raw write of the same bytes. The DLL is found the

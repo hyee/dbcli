@@ -823,18 +823,28 @@ int align_grid(RcHandle *h, int reshaped)
   rect.Top = (SHORT)readTop;
   rect.Bottom = (SHORT)(readTop + g->winRows - 1);
   BOOL ok = ReadConsoleOutputW(h->con, buf, size, coord, &rect);
-  if (!ok)
+  const DWORD readErr = ok ? 0 : GetLastError();
+  if (!ok && readErr != ERROR_ACCESS_DENIED)
   {
     free(buf);
-    snprintf(h->lastError, sizeof h->lastError, "align read=%lu", (unsigned long)GetLastError());
+    snprintf(h->lastError, sizeof h->lastError, "align read=%lu", (unsigned long)readErr);
     return 0;
   }
-  for (int r = 0; r < g->winRows; r++)
-    for (int c = 0; c < g->cols; c++)
-    {
-      RC_CELLS(g, hist + r)[c].ch = CH_UNICODE(buf[(size_t)r * g->cols + c]);
-      RC_CELLS(g, hist + r)[c].attr = buf[(size_t)r * g->cols + c].Attributes;
-    }
+  /* A refused read is a property of the host, not of this console: process-level output restrictions
+     can deny every ReadConsoleOutput* while every write the painter makes stays allowed (measured
+     2026-12-17: an endpoint agent blocks reads for anything started under one protected folder). Failing
+     the adopt would drop such a session to plain text for good, so adopt the model as it stands instead:
+     no cell is overwritten, the anchor and cursor still come from the live buffer, and I4 remains the
+     rule for every console that answers the read. */
+  if (ok)
+  {
+    for (int r = 0; r < g->winRows; r++)
+      for (int c = 0; c < g->cols; c++)
+      {
+        RC_CELLS(g, hist + r)[c].ch = CH_UNICODE(buf[(size_t)r * g->cols + c]);
+        RC_CELLS(g, hist + r)[c].attr = buf[(size_t)r * g->cols + c].Attributes;
+      }
+  }
   free(buf);
   g->attr = (uint16_t)csbi.wAttributes;
   g->carried.defAttr = h->defAttr;
