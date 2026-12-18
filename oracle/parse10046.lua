@@ -679,12 +679,12 @@ local function count_files(rec)
 end
 
 local function fmt_begin()
-    env.var.define_column('P_ELA,P_AVG,E_ELA,E_AVG,F_ELA,F_AVG,ELA,CPU,NONDB,N_AVG,AVG,elapsed,cpu','for','usmhd2')
+    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,elapsed,cpu','for','usmhd2')
     env.var.define_column('ELA%','for','pct3')
 end
 
 local function fmt_end()
-    env.var.define_column('P_ELA,P_AVG,E_ELA,E_AVG,F_ELA,F_AVG,ELA,CPU,NONDB,N_AVG,AVG,elapsed,cpu,ELA%','clear')
+    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,elapsed,cpu,ELA%','clear')
 end
 
 function parser:summary(sort)
@@ -703,8 +703,13 @@ function parser:summary(sort)
         if ka==kb then return primary_sql_id(a)<primary_sql_id(b) end
         return ka>kb
     end)
-    local rows={{'SQL_ID','PARSE#','P_ELA','P_AVG','EXEC#','E_ELA','E_AVG',
-                 'FETCH#','F_ELA','F_AVG','ELA','CPU','NONDB','N_AVG','DISK','QUERY','ROWS','ERR','SQL'}}
+    local rows={{'SQL_ID','|','Parse|Count','Parse|Ela','Parse|Avg','|',
+                 'Exec|Count','Exec|Ela','Exec|Avg','|',
+                 'Fetch|Count','Fetch|Ela','Fetch|Avg','|',
+                 'Total|Ela','Total|Cpu','|',
+                 'NonDB|Ela','NonDB|Avg','|',
+                 'Total|Disk','Total|Query','Total|Rows','|',
+                 'Err|Count','|','SQL'}}
     local tot={
         pc=0,pe=0,ec=0,ee=0,fc=0,fe=0,
         cpu=0,ela=0,nondb=0,nc=0,disk=0,query=0,rows=0,err=0,
@@ -725,33 +730,39 @@ function parser:summary(sort)
         tot.rows=tot.rows+s.parse.rows+s.exec.rows+s.fetch.rows
         tot.err=tot.err+s.parse_err.cnt
         rows[#rows+1]={
-            primary_sql_id(s),
-            s.parse.cnt,s.parse.ela,avg(s.parse.ela,s.parse.cnt),
-            s.exec.cnt,s.exec.ela,avg(s.exec.ela,s.exec.cnt),
-            s.fetch.cnt,s.fetch.ela,avg(s.fetch.ela,s.fetch.cnt),
-            ela,cpu,
-            s.nondb.ela,avg(s.nondb.ela,s.nondb.cnt),
+            primary_sql_id(s),'|',
+            s.parse.cnt,s.parse.ela,avg(s.parse.ela,s.parse.cnt),'|',
+            s.exec.cnt,s.exec.ela,avg(s.exec.ela,s.exec.cnt),'|',
+            s.fetch.cnt,s.fetch.ela,avg(s.fetch.ela,s.fetch.cnt),'|',
+            ela,cpu,'|',
+            s.nondb.ela,avg(s.nondb.ela,s.nondb.cnt),'|',
             s.parse.disk+s.exec.disk+s.fetch.disk,
             s.parse.query+s.exec.query+s.fetch.query,
-            s.parse.rows+s.exec.rows+s.fetch.rows,
-            s.parse_err.cnt,
+            s.parse.rows+s.exec.rows+s.fetch.rows,'|',
+            s.parse_err.cnt,'|',
             sql_preview(s.text)
         }
     end
     rows[#rows+1]={
-        'TOTAL',
-        tot.pc,tot.pe,avg(tot.pe,tot.pc),
-        tot.ec,tot.ee,avg(tot.ee,tot.ec),
-        tot.fc,tot.fe,avg(tot.fe,tot.fc),
-        tot.ela,tot.cpu,
-        tot.nondb,avg(tot.nondb,tot.nc),
-        tot.disk,tot.query,tot.rows,tot.err,''
+        'TOTAL','|',
+        tot.pc,tot.pe,avg(tot.pe,tot.pc),'|',
+        tot.ec,tot.ee,avg(tot.ee,tot.ec),'|',
+        tot.fc,tot.fe,avg(tot.fe,tot.fc),'|',
+        tot.ela,tot.cpu,'|',
+        tot.nondb,avg(tot.nondb,tot.nc),'|',
+        tot.disk,tot.query,tot.rows,'|',
+        tot.err,'|',''
     }
     if sess.leading.ela>0 then
         rows[#rows+1]={
-            'LEADING',0,0,0,0,0,0,0,0,0,0,0,
-            sess.leading.ela,avg(sess.leading.ela,sess.leading.cnt),
-            0,0,0,0,'(file-head gap, not attributed to a SQL)'
+            'LEADING','|',
+            0,0,0,'|',
+            0,0,0,'|',
+            0,0,0,'|',
+            0,0,'|',
+            sess.leading.ela,avg(sess.leading.ela,sess.leading.cnt),'|',
+            0,0,0,'|',
+            0,'|','(file-head gap, not attributed to a SQL)'
         }
     end
     fmt_begin()
