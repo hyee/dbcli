@@ -57,6 +57,11 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
   const int viewBase = v->winT - hist;
   int base = viewBase;
   if (g->baseSet && g->baseRow > base) base = g->baseRow;
+  else if (g->baseSet && !g->alt && hist > 0 && viewBase > g->baseRow
+           && (g->baseRow + g->cy < v->winT || g->baseRow + g->cy > v->winB))
+    /* The user scrolled past the cursor: rc_adopt_scrolled_view left the model unrotated, so following
+       viewBase here would move row0 without moving the rows and park the cursor on the wrong buffer row. */
+    base = g->baseRow;
   const int ours = (v->winT == base + hist);
 
   const int k = g->pendingScrolls;

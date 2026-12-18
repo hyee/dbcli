@@ -5978,6 +5978,23 @@ static void plan_scrolled_view(void)
   rc_adopt_scrolled_view(&g, v.winT, v.winB);
   eq_u("scrolled past: base stays", (unsigned)g.baseRow, 340, "cursor is off the view");
   eq_u("scrolled past: cursor row stays", (unsigned)g.cy, 59, "");
+  putraw(&g, "SQL> ");
+  rc_clear_dirty(&g);
+  putraw(&g, "h");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("scrolled past: row0 stays on the anchor", (unsigned)p.row0, 340, "never pulled to viewBase without rotating the model");
+  eq_u("scrolled past: window stays put", (unsigned)p.winTop, 400, "");
+  eq_u("scrolled past: cursor reports off-view", (unsigned)p.cursorOffView, 1, "");
+  eq_u("scrolled past: cursor is not parked", (unsigned)p.cursorMoved, 0, "");
+  eq_u("scrolled past: echo row keeps its absolute row", (unsigned)(p.row0 + p.run[0].top), 399, "");
+  eq_u("scrolled past: cursor row keeps its absolute row", (unsigned)p.curTY, 399, "");
+  rc_set_base(&g, p.row0);
+  eq_u("scrolled past: base unchanged after the flush", (unsigned)g.baseRow, 340, "");
+  {
+    int snapRow = -1, snapCol = -1;
+    eq_u("scrolled past: input snap still finds the prompt", (unsigned)rc_snap_view(&g, &v, &snapRow, &snapCol), (unsigned)RC_SNAP_PARK, "");
+    eq_u("scrolled past: snap targets the prompt row", (unsigned)snapRow, 399, "");
+  }
 }
 static void plan_scroll_band(void)
 {

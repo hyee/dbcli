@@ -59,7 +59,8 @@ the base moves, so the typed echo lands on the prompt's own buffer row instead o
 row (2026-12-18). `SetConsoleCursorPosition` re-seats a window scrolled by the wheel back on conhost's
 virtual viewport (`_virtualBottom` does not follow a user wheel), so the flush restores the planned window
 with `SetConsoleWindowInfo` after parking the cursor. A view ahead of the prompt that no longer shows the
-cursor is left alone; input snap brings it back. `isPseudoConsole` classifies the host by **window class** — the only
+cursor is left alone; the planner keeps the claim's base instead of following the scrolled view (row0 stays on the
+anchor and the cursor reports off-view until input snap brings it back). `isPseudoConsole` classifies the host by **window class** — the only
 fact that does not lie (`WT_SESSION` is inherited by plain consoles, and the VT mode bit is on in both
 hosts). An explicit `ANSICON_DEF=conemu` **outranks** the pseudo-console test: the claim means "render
 through the renderer" even inside Windows Terminal (owner's ruling).
