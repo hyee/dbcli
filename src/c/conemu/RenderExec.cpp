@@ -433,6 +433,7 @@ int paint_flush(RcHandle *h)
     return FLUSH_API;
   }
   sync_region_host(h);
+  rc_adopt_scrolled_view(g, v.winT, v.winB);
   rc_plan_paint(g, &v, &p);
   h->lastReason = p.reason;
   h->nFlush++;
@@ -635,6 +636,31 @@ int paint_flush(RcHandle *h)
   {
     LONG e = park_cursor(h->con, p.curTX, p.curTY);
     if (e) { snprintf(h->lastError, sizeof h->lastError, "cursor=%ld", e); h->nApiErrors++; }
+  }
+
+  /* SetConsoleCursorPosition re-seats the window on conhost's own virtual viewport whenever the target
+     row falls inside it (measured 2026-12-18: after the user wheeled the window 12 rows down from a
+     prompt on row 80, parking the cursor back on row 80 moved the window 44..92 back to 32..80). The
+     plan already knows the window it meant to occupy; put it back when the cursor call moved it, the
+     same restore apply_palette does, so the adopted scrolled view and the model stay in step. */
+  if (!h->ptyMode && g->baseSet)
+  {
+    CONSOLE_SCREEN_BUFFER_INFO wi;
+    if (GetConsoleScreenBufferInfo(h->con, &wi)
+        && (wi.srWindow.Top != p.winTop || wi.srWindow.Left != v.winL))
+    {
+      SMALL_RECT want;
+      want.Left = (SHORT)v.winL;
+      want.Right = (SHORT)v.winR;
+      want.Top = (SHORT)p.winTop;
+      want.Bottom = (SHORT)(p.winTop + g->winRows - 1);
+      if (want.Top >= 0 && want.Bottom >= want.Top && want.Bottom < (SHORT)wi.dwSize.Y
+          && !SetConsoleWindowInfo(h->con, TRUE, &want))
+      {
+        snprintf(h->lastError, sizeof h->lastError, "window=%lu", (unsigned long)GetLastError());
+        h->nApiErrors++;
+      }
+    }
   }
 
   if (rc_title_pending(g))

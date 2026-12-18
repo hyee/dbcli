@@ -53,7 +53,13 @@ bitnesses.
 same bytes raw, once), `GIVEUP` (model gone for good — ask `stopReason()` and write raw from here on).
 
 `snap` re-parks the window on the cursor row after a keystroke (VTP consoles do it themselves; this library
-exists for the mode where they do not). `isPseudoConsole` classifies the host by **window class** — the only
+exists for the mode where they do not). The executor also adopts a scrolled-down view before each plan when
+the claim is behind it and the cursor is still on screen: the model rows and cursor shift by the same rows
+the base moves, so the typed echo lands on the prompt's own buffer row instead of the viewport's bottom
+row (2026-12-18). `SetConsoleCursorPosition` re-seats a window scrolled by the wheel back on conhost's
+virtual viewport (`_virtualBottom` does not follow a user wheel), so the flush restores the planned window
+with `SetConsoleWindowInfo` after parking the cursor. A view ahead of the prompt that no longer shows the
+cursor is left alone; input snap brings it back. `isPseudoConsole` classifies the host by **window class** — the only
 fact that does not lie (`WT_SESSION` is inherited by plain consoles, and the VT mode bit is on in both
 hosts). An explicit `ANSICON_DEF=conemu` **outranks** the pseudo-console test: the claim means "render
 through the renderer" even inside Windows Terminal (owner's ruling).

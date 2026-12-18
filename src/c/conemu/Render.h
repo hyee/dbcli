@@ -385,6 +385,7 @@ void rc_adopt_clean(RcGrid *g);
 
 void rc_set_base(RcGrid *g, int row);
 void rc_drop_base(RcGrid *g);
+void rc_adopt_scrolled_view(RcGrid *g, int winT, int winB);
 
 int  rc_row_wrap(const RcGrid *g, int row);
 void rc_forget_row_state(RcGrid *g);

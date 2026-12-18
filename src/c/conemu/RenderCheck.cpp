@@ -5936,6 +5936,49 @@ static void plan_anchor(void)
   eq_u("dropped: re-derived from the window", (unsigned)p.row0, 8965, "the same answer the unclaimed model gives");
 }
 
+static void plan_scrolled_view(void)
+{
+  static RcGrid g; RcPlan p; RcView v;
+
+  rc_reset_hist(&g, 120, 30, 30, 0x07);
+  rc_set_base(&g, 340);
+  putraw(&g, "\033[30;1H");
+  putraw(&g, "SQL> ");
+  rc_clear_dirty(&g);
+  putraw(&g, "h");
+  v = view(120, 9001, 0, 382, 119, 411, 0x07, 1, 5, 399);
+  rc_adopt_scrolled_view(&g, v.winT, v.winB);
+  eq_u("scrolled view: base moves to the view", (unsigned)g.baseRow, 352, "winT 382 - hist 30");
+  eq_u("scrolled view: cursor model row shifts with it", (unsigned)g.cy, 47, "was 59, minus 12");
+  eq_u("scrolled view: cursor keeps its absolute row", (unsigned)(g.baseRow + g.cy), 399, "the prompt's row");
+  eq_u("scrolled view: cursor column untouched", (unsigned)g.cx, 6, "");
+  eq_text(&g, 47, 6, "SQL> h", "row content rides the rotation; absolute row unchanged");
+  eq_u("scrolled view: the revealed bottom rows are dirty",
+       (unsigned)(rc_row_dirty(&g, 48) && rc_row_dirty(&g, 59)), 1, "");
+  eq_u("scrolled view: the echo row keeps its dirty flag", (unsigned)rc_row_dirty(&g, 47), 1, "");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("scrolled view: paints", (unsigned)p.reason, (unsigned)RC_PLAN_OK, "");
+  eq_u("scrolled view: row0 is the adopted base", (unsigned)p.row0, 352, "");
+  eq_u("scrolled view: the echo row is the prompt row", (unsigned)(p.row0 + p.run[0].top), 399, "");
+  eq_u("scrolled view: the cursor lands on the prompt row", (unsigned)p.curTY, 399, "");
+  eq_u("scrolled view: cursor stays on the view", (unsigned)p.cursorOffView, 0, "");
+  eq_u("scrolled view: nothing slid", (unsigned)p.slideTo, (unsigned)-1, "ours is true after the adopt");
+  eq_u("scrolled view: no buffer scroll", (unsigned)p.bufScroll, 0, "");
+
+  rc_clear_dirty(&g);
+  rc_adopt_scrolled_view(&g, v.winT, v.winB);
+  eq_u("scrolled view: idempotent base", (unsigned)g.baseRow, 352, "");
+  eq_u("scrolled view: idempotent cursor", (unsigned)g.cy, 47, "");
+
+  rc_reset_hist(&g, 120, 30, 30, 0x07);
+  rc_set_base(&g, 340);
+  putraw(&g, "\033[30;1H");
+  rc_clear_dirty(&g);
+  v = view(120, 9001, 0, 400, 119, 429, 0x07, 1, 0, 399);
+  rc_adopt_scrolled_view(&g, v.winT, v.winB);
+  eq_u("scrolled past: base stays", (unsigned)g.baseRow, 340, "cursor is off the view");
+  eq_u("scrolled past: cursor row stays", (unsigned)g.cy, 59, "");
+}
 static void plan_scroll_band(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -6845,6 +6888,7 @@ int main(int argc, char **argv)
   plan_alt();
   plan_gutter();
   plan_anchor();
+  plan_scrolled_view();
   plan_scroll_band();
   plan_snap();
   plan_cursor_shape();

@@ -782,6 +782,36 @@ static void scroll_up(RcGrid *g, int n)
   if (g->onFlush && room > 0 && g->pendingScrolls >= room) g->onFlush(g->flushCtx);
 }
 
+/* The user wheeled the console window down into the empty buffer rows below the prompt, and the
+   viewport still shows the model's cursor. The view is ahead of the anchor here; letting the plan
+   follow viewBase alone would leave every stored row at its old index, so the next dirty cell (the
+   typed echo) is painted d rows below the prompt and the model's cursor becomes wrong too (measured
+   2026-12-18 in a real cmd window: `SQL> ` stayed on its row while the typed `help` appeared at the
+   bottom row, five columns in). Rotate the model by the same d the base moves, so every surviving
+   row keeps the absolute buffer row it was painted at, and the d rows the view reveals below the
+   old window enter blank at the bottom. Only called when the cursor is inside the view; when the
+   user scrolled past it, the anchor stays and the input snap is what brings the prompt back. */
+void rc_adopt_scrolled_view(RcGrid *g, int winT, int winB)
+{
+  if (!g || !g->baseSet || g->alt) return;
+  const int hist = g->rows - g->winRows;
+  const int viewBase = winT - hist;
+  if (viewBase <= g->baseRow) return;
+  const int want = g->baseRow + g->cy;
+  if (want < winT || want > winB) return;
+  int d = viewBase - g->baseRow;
+  if (d <= 0 || d >= g->winRows) return;
+  rotate_span(g, 0, g->rows, d, 0);
+  for (int r = g->rows - d; r < g->rows; r++)
+  {
+    fill_row(g, r, 0, g->attr);
+    row_reset_state(g, r);
+    mark_row_dirty(g, r);
+  }
+  g->cy -= d;
+  rc_set_base(g, viewBase);
+}
+
 static void line_down_page_scroll(RcGrid *g, int bot)
 {
   rotate_span(g, 0, bot + 1, 1, 0);
