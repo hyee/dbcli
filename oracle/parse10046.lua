@@ -178,11 +178,12 @@ end
 local function add_wait(map,name,ela)
     local w=map[name]
     if not w then
-        w={cnt=0,ela=0}
+        w={cnt=0,ela=0,max=0}
         map[name]=w
     end
     w.cnt=w.cnt+1
     w.ela=w.ela+ela
+    if ela>w.max then w.max=ela end
 end
 
 local function new_sql(key,text)
@@ -680,12 +681,48 @@ local function count_files(rec)
 end
 
 local function fmt_begin()
-    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,elapsed,cpu','for','usmhd2')
+    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,MAX,elapsed,cpu','for','usmhd2')
     env.var.define_column('ELA%','for','pct3')
 end
 
 local function fmt_end()
-    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,elapsed,cpu,ELA%','clear')
+    env.var.define_column('Parse|Ela,Parse|Avg,Exec|Ela,Exec|Avg,Fetch|Ela,Fetch|Avg,Total|Ela,Total|Cpu,NonDB|Ela,NonDB|Avg,ELA,AVG,MAX,elapsed,cpu,ELA%','clear')
+end
+
+local function fmt_stat_op(op)
+    return (op:gsub('time=(%d+)%s*us', function(n)
+        return 'time='..fmt_us(tonumber(n))
+    end))
+end
+
+local function stat_plan_rows(rec)
+    local nodes,byid={},{}
+    for _,line in ipairs(rec.stat_lines) do
+        local m=match('stat',line)
+        if m then
+            local id=gnum(m,2)
+            local n={id=id,cnt=gnum(m,3),pid=gnum(m,4),op=gstr(m,7) or ''}
+            nodes[#nodes+1]=n
+            byid[id]=n
+        end
+    end
+    table.sort(nodes,function(a,b) return a.id<b.id end)
+    local depth={}
+    local function dep(n)
+        local d=depth[n.id]
+        if d then return d end
+        depth[n.id]=0
+        local p=n.pid
+        if p and p~=0 and byid[p] then
+            depth[n.id]=dep(byid[p])+1
+        end
+        return depth[n.id]
+    end
+    local rows={}
+    for _,n in ipairs(nodes) do
+        rows[#rows+1]={n.cnt,string.rep(' ',dep(n))..fmt_stat_op(n.op)}
+    end
+    return rows
 end
 
 function parser:summary(sort)
@@ -864,16 +901,17 @@ function parser:sql(sql_id)
         rec.nondb.cnt,fmt_us(rec.nondb.ela),fmt_us(avg(rec.nondb.ela,rec.nondb.cnt))))
     local evs={}
     for name,w in pairs(rec.waits) do
-        evs[#evs+1]={name=name,cnt=w.cnt,ela=w.ela}
+        evs[#evs+1]={name=name,cnt=w.cnt,ela=w.ela,max=w.max or 0}
     end
     table.sort(evs,function(a,b) return a.ela>b.ela end)
     if #evs>0 then
         print('')
-        local erows={{'EVENT','COUNT','ELA','AVG'}}
+        print('Wait events for this SQL:')
+        local erows={{'EVENT','COUNT','MAX','ELA','AVG'}}
         local n=math.min(30,#evs)
         for i=1,n do
             local e=evs[i]
-            erows[#erows+1]={e.name,e.cnt,e.ela,avg(e.ela,e.cnt)}
+            erows[#erows+1]={e.name,e.cnt,e.max,e.ela,avg(e.ela,e.cnt)}
         end
         env.grid.print(erows)
         if #evs>30 then print(string.format('%d more wait events not shown.',#evs-30) ) end
@@ -881,10 +919,17 @@ function parser:sql(sql_id)
     end
     fmt_end()
     if #rec.stat_lines>0 then
+        local prows=stat_plan_rows(rec)
         print('')
-        print('Row Source Operations')
-        for i=1,#rec.stat_lines do
-            print(rec.stat_lines[i])
+        if #prows>0 then
+            local rows={{'Rows','Row Source Operation'}}
+            for i=1,#prows do rows[#rows+1]=prows[i] end
+            env.grid.print(rows)
+        else
+            print('Row Source Operations')
+            for i=1,#rec.stat_lines do
+                print(rec.stat_lines[i])
+            end
         end
     end
 end
