@@ -95,15 +95,18 @@ void drop_model(RcHandle *h)
 
 void release_all(RcHandle *h)
 {
+  /* Every console-owned thing is handed back on a best-effort basis; a failed restore must not leave
+     a stale arm/claim on a slot that is about to be handed to the next owner, so the whole cache is
+     reset below whether or not the individual SetConsoleMode/SetConsoleScreenBufferInfoEx succeeded. */
   if (h->palSaved && h->con != INVALID_HANDLE_VALUE)
   {
-    apply_palette(h, h->palOrig, 0xFFFF);
-    h->palSaved = 0;
+    if (apply_palette(h, h->palOrig, 0xFFFF)) h->palSaved = 0;
   }
-  if (h->inArmed) sync_mouse(h, 0);
-  h->inSaved = 0; h->inBase = 0;
-  if (h->outClaimed) claim_output(h, 0);
-  h->outSaved = 0; h->outBase = 0;
+  if (h->inArmed && sync_mouse(h, 0)) h->inArmed = 0;
+  if (h->outClaimed && claim_output(h, 0)) h->outClaimed = 0;
+  h->inSaved = 0; h->inBase = 0; h->inArmed = 0;
+  h->outSaved = 0; h->outBase = 0; h->outClaimed = 0;
+  h->palSaved = 0;
   drop_model(h);
   free(h->cells);
   h->cells = NULL;
@@ -288,6 +291,8 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->con = con;
   slot->ownsCon = (console == 0) ? 1 : 0;
   slot->in = INVALID_HANDLE_VALUE;
+  slot->inSaved = 0; slot->inBase = 0; slot->inArmed = 0;
+  slot->palSaved = 0;
   slot->outBase = 0; slot->outSaved = 0; slot->outClaimed = 0;
   claim_output(slot, 1);
   slot->prevSet = slot->prevBase = slot->prevRows = slot->prevWinB = 0;
@@ -302,6 +307,8 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->defAttr = (uint16_t)defAttr;
   slot->nFlush = slot->nPaints = slot->nDeclines = slot->nApiErrors = slot->nAligns = slot->nSnaps = 0;
   slot->faultRun = -1;
+  slot->faultScratch = 0;
+  slot->faultInputDisable = 0;
   slot->lastReason = 0;
   slot->lastError[0] = 0;
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
@@ -866,6 +873,24 @@ JNIEXPORT jint JNICALL Java_Render_faultRect(JNIEnv *env, jclass cls, jlong ph, 
   if (!h) return -2;
   h->faultRun = (int)run;
   return h->faultRun;
+}
+
+JNIEXPORT jint JNICALL Java_Render_faultScratch(JNIEnv *env, jclass cls, jlong ph, jint on)
+{
+  (void)env; (void)cls;
+  RcHandle *h = slot_of(ph);
+  if (!h) return -1;
+  h->faultScratch = on ? 1 : 0;
+  return h->faultScratch;
+}
+
+JNIEXPORT jint JNICALL Java_Render_faultInputDisable(JNIEnv *env, jclass cls, jlong ph, jint on)
+{
+  (void)env; (void)cls;
+  RcHandle *h = slot_of(ph);
+  if (!h) return -1;
+  h->faultInputDisable = on ? 1 : 0;
+  return h->faultInputDisable;
 }
 
 JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray text, jint len, jstring dll)

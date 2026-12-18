@@ -6775,6 +6775,133 @@ static void geo_fixes_86(void)
   eq_u("then the SGR lands and the letter follows", (unsigned)RC_CELLS(&g, 0)[2].ch, 0x41u, "");
   eq_u("the letter carries the new red pen", (unsigned)(RC_CELLS(&g, 0)[2].attr & 0x0F), 4u, "");
 }
+static void fixes_1218_model()
+{
+  static RcGrid g;
+
+  rc_reset(&g, 12, 4, 0x07);
+  putraw(&g, "\033(0");
+  {
+    const uint16_t s[] = { 0x1B, '(', 0x4E2D, 'q' };
+    putu(&g, s, 4);
+  }
+  eq_u("charset: a non-ASCII unit after ESC ( is printed, not taken for a final", RC_CELLS(&g, 0)[0].ch, 0x4E2D, "");
+  eq_u("charset: the CJK glyph keeps both halves", RC_CELLS(&g, 0)[1].ch, 0x4E2D, "");
+  eq_u("charset: the previous G0 designation survives the stray prefix", RC_CELLS(&g, 0)[2].ch, 0x2500, "");
+  eq_u("charset: the stray prefix voted no charset refusal", (unsigned)g.nUnsupported[RC_UN_CHARSET], 0u, "");
+
+  rc_reset(&g, 80, 24, 0x07);
+  putraw(&g, "\033[?1000h\033[?1015h");
+  {
+    struct RcMouseRec m;
+    memset(&m, 0, sizeof m);
+    m.x = 300; m.y = 250; m.px = m.py = -1; m.buttonState = 1;
+    uint16_t t[48];
+    const uint16_t want[] = { 27, 91, 51, 50, 59, 51, 48, 49, 59, 50, 53, 49, 77 };
+    const int n = rc_mouse_report(&g, &m, t, 48);
+    eq_b("urxvt: a decimal report reaches past cell 222", t, n, want, 13,
+         "ghostty input/mouse_encode.zig:158-162 bounds only x10; 300+1=301, 250+1=251");
+  }
+
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "01234567890123456789");
+  eq_u("wrap: setup fills the row and wraps", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
+  putraw(&g, "\033[1;11H\033[?0K");
+  eq_u("wrap: a selective erase reaching the right edge clears the wrap claim", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_NONE,
+       "I20; MSFT adaptDispatch.cpp:899 resets the delayed wrap");
+  rc_reset(&g, 20, 4, 0x07);
+  putraw(&g, "01234567890123456789");
+  putraw(&g, "\033[1;1H\033[1\"q\033[1;20HP\033[0\"q");
+  eq_u("wrap: setup protects the rightmost cell", (unsigned)RC_PROT(&g, 0)[19], 1u, "");
+  eq_u("wrap: setup still shows a wrap claim", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
+  putraw(&g, "\033[1;11H\033[?0K");
+  eq_u("wrap: the protected right edge survives", (unsigned)RC_CELLS(&g, 0)[19].ch, (unsigned)'P', "");
+  eq_u("wrap: keeping the protected edge keeps the wrap claim", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
+  rc_reset(&g, 10, 4, 0x07);
+  putraw(&g, "aaaaaaaa");
+  {
+    const uint16_t w[] = { 0x4E2D };
+    putu(&g, w, 1);
+  }
+  eq_u("wrap: setup fills the last two cells with a wide glyph and wraps",
+       (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
+  putraw(&g, "\033[1;9H\033[?1K");
+  eq_u("wrap: erasing the leading half clears the trailing cell outside the range",
+       (unsigned)RC_CELLS(&g, 0)[9].ch, (unsigned)' ', "");
+  eq_u("wrap: the heal-cleared right edge clears the wrap claim too",
+       (unsigned)rc_row_wrap(&g, 0), RC_WRAP_NONE,
+       "the rightmost cell is gone even though the rectangle stopped one short");
+
+  rc_reset(&g, 8, 4, 0x07);
+  putraw(&g, "AB");
+  eq_u("reset: a huge window height is refused instead of wrapping the bound sum",
+       (unsigned)rc_reset_hist(&g, 8, 0x7fffffff, 1, 0x07), 0u, "");
+  eq_u("reset: the overflow refusal keeps the columns", (unsigned)g.cols, 8u, "");
+  eq_u("reset: the overflow refusal keeps the rows", (unsigned)g.rows, 4u, "");
+  eq_text(&g, 0, 2, "AB", "the refused overflow reset leaves the cells intact");
+
+  rc_reset_hist(&g, 8, 3, 2, 0x07);
+  putraw(&g, "\033[?1049h");
+  eq_u("reset: setup is on the alternate screen with a snapshot", (unsigned)(g.alt == 1 && g.snap != NULL), 1u, "");
+  eq_u("reset: an oversized geometry is refused", (unsigned)rc_reset_hist(&g, RC_MAX_COLS + 1, 3, 2, 0x07), 0u, "");
+  eq_u("reset: the refused reset keeps the alt flag", (unsigned)g.alt, 1u, "invalid arguments must not half-free the model");
+  eq_u("reset: the refused reset keeps the snapshot", (unsigned)(g.snap != NULL), 1u, "");
+  if (g.snap) {
+    putraw(&g, "\033[?1049l");
+    eq_u("reset: leaving alt after the refusal restores", (unsigned)g.alt, 0u, "");
+  }
+
+  rc_reset(&g, 12, 4, 0x07);
+  putraw(&g, "A");
+  {
+    const uint16_t w[] = { 0x4E2D, 'B' };
+    putu(&g, w, 2);
+  }
+  putraw(&g, "\033[1;3H\033[2X");
+  eq_u("heal: erasing the trailing half clears the orphan leading cell", (unsigned)RC_CELLS(&g, 0)[1].ch, (unsigned)' ', "");
+  eq_u("heal: the orphan's pair bit is gone",
+       (unsigned)(RC_CELLS(&g, 0)[1].attr & (RC_LVB_LEADING | RC_LVB_TRAILING)), 0u, "");
+  no_orphan(&g, 0, "after erasing across the trailing half");
+  putraw(&g, "\033[2J\033[1;1HAB");
+  {
+    const uint16_t w[] = { 0x4E2D, 'C' };
+    putu(&g, w, 2);
+  }
+  putraw(&g, "\033[1;3H\033[1X");
+  eq_u("heal: erasing the leading half clears the orphan trailing cell", (unsigned)RC_CELLS(&g, 0)[3].ch, (unsigned)' ', "");
+  eq_u("heal: the orphan's trailing bit is gone",
+       (unsigned)(RC_CELLS(&g, 0)[3].attr & (RC_LVB_LEADING | RC_LVB_TRAILING)), 0u, "");
+  no_orphan(&g, 0, "after erasing across the leading half");
+  rc_reset(&g, 12, 4, 0x07);
+  putraw(&g, "A");
+  {
+    const uint16_t w[] = { 0x4E2D, 'B' };
+    putu(&g, w, 2);
+  }
+  putraw(&g, "\033[1;3;1;4;88$x");
+  eq_u("heal: a rect fill across a trailing half clears its orphan lead", (unsigned)RC_CELLS(&g, 0)[1].ch, (unsigned)' ', "");
+  eq_u("heal: the filled cells hold the requested glyph", (unsigned)RC_CELLS(&g, 0)[2].ch, (unsigned)'X', "");
+  no_orphan(&g, 0, "after DECFRA across the trailing half");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033]4;999;#123456;1;#ff0000;\007");
+  eq_u("osc: a bad first pair is skipped and the next pair still lands", g.carried.pal16[1], 0x000000FFu, "");
+  eq_u("osc: the bad index and the trailing empty field are two refusals", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 2u, "");
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033]4;2;#00ff00;3\007");
+  eq_u("osc: a complete pair lands before an odd trailing field", g.carried.pal16[2], 0x0000FF00u, "");
+  eq_u("osc: the odd trailing field is one refusal", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 1u, "");
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033]4;4;#ffffff\007");
+  put(&g, "\033]104;\007");
+  eq_u("osc: 104 with an empty payload after the separator is not the reset form", g.carried.pal16[4], 0x00FFFFFFu, "");
+  eq_u("osc: and that empty field is counted", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 1u, "");
+
+  rc_reset(&g, 20, 4, 0x07);
+  put(&g, "\033]133;A;foo=bar;k=s\007");
+  eq_u("ftcs: the continuation key is found after earlier fields", (unsigned)rc_row_mark(&g, 0), (unsigned)RC_PM_CONTINUATION, "");
+}
+
 static void check_damage_bounds(void)
 {
   static RcGrid g;
@@ -6919,6 +7046,7 @@ int main(int argc, char **argv)
   plan_declines();
 
   audit_1112_regressions();
+  fixes_1218_model();
   check_resumable();
   check_damage_bounds();
 

@@ -5,17 +5,17 @@ package com.hyee.ansirender;
  * can say about itself. Everything else -- parsing the escapes, holding the grid, deciding what to repaint,
  * deciding when to stop trusting the console -- is in {@code render.dll}.
  *
- * <p>The surface is deliberately one call. {@link #write} hands over a chunk and says whether it reached the
- * screen; the library owns the adoption of the console, the re-adoption after anything moved it, the run of
+ * <p>The surface is deliberately one call. {@link #write} hands over a chunk and says whether the library
+ * accepted it; the library owns the adoption of the console, the re-adoption after anything moved it, the run of
  * declines after which it stops being asked, and the wording of every refusal. A second implementation
  * would have to duplicate those decisions to be correct, which is why they are not here.
  *
  * <p>One rule for callers, and it is the whole contract: a {@code write} that returns false means
  * <em>nothing was painted</em>, so the same characters may be put in front of the console as-is without
- * duplicating them. Once a call returns true the chunk is finished and replaying it prints the text twice.
- * A false that came from {@link #isStopped} is different in kind -- the library has given up for the rest of
- * the session -- and {@link #unavailableReason} has the sentence. Read it before {@link #close}, because the
- * counters it describes go with the model.
+ * duplicating them. Once a call returns true the chunk is accepted and must never be replayed: it may be held
+ * for synchronized output or repainted after a partial failure, yet stays owned by the library; replaying prints it twice.
+ * A false from {@link #isStopped} is different in kind -- the library has given up for good; {@link #unavailableReason}
+ * has the sentence, and it must be read before {@link #close} because the counters go with the model.
  *
  * <p>This class is the library's only Java file: nothing else in {@code com.hyee.ansirender} is needed to
  * compile or run it, not even by the console gate in {@code src/c/conemu/Render.java}, which imports this
@@ -170,9 +170,9 @@ public final class NativeRenderer {
     public static native String build();
 
     /**
-     * Parse and paint one chunk: the whole per-chunk interface. Returns true when the chunk is on the
-     * screen, false when nothing was written and the caller owns those bytes. See the class comment for the
-     * difference between the two kinds of false.
+     * Hand one chunk to the renderer. Returns true when the chunk was accepted and must not be replayed (it
+     * may be held for synchronized output or repainted after a partial failure); false when nothing was
+     * written and the caller owns those bytes. See the class comment for the two kinds of false.
      */
     public synchronized boolean write(char[] text, int len) {
         if (h == 0 || len <= 0 || stopped != null) {

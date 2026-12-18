@@ -342,6 +342,16 @@ static void heal_pairs(RcGrid *g, int row, int from, int to)
   }
 }
 
+static void heal_edges(RcGrid *g, int row, int lo, int hi)
+{
+  if (row < 0 || row >= g->rows) return;
+  if (lo < 0) lo = 0;
+  if (hi > g->cols - 1) hi = g->cols - 1;
+  if (lo > hi) return;
+  if (lo > 0) heal_pairs(g, row, lo - 1, lo - 1);
+  if (hi + 1 < g->cols) heal_pairs(g, row, hi + 1, hi + 1);
+}
+
 static void detach_pair(RcGrid *g, int row, int c)
 {
   if (row < 0 || row >= g->rows || c < 0 || c + 1 >= g->cols) return;
@@ -369,7 +379,8 @@ static void fill_span(RcGrid *g, int row, int from, int to, uint16_t attr)
   }
   if (to >= g->cols - 1) RC_ST(g, row).wrap = RC_WRAP_NONE;
   mark_dirty(g, row, from, to);
-  heal_pairs(g, row, from - 1, to + 1);
+  if (from <= to && from >= 0 && to < g->cols) heal_edges(g, row, from, to);
+  else heal_pairs(g, row, from - 1, to + 1);
 }
 
 static void fill_row(RcGrid *g, int row, int from, uint16_t attr)
@@ -421,13 +432,20 @@ static void rect_fill(RcGrid *g, int rt, int rl, int rb, int rr, uint16_t ch, in
     }
     if (rr >= g->cols - 1) RC_ST(g, r).wrap = RC_WRAP_NONE;
     mark_dirty(g, r, rl, rr);
-    heal_pairs(g, r, rl - 1, rr + 1);
+    if (rl <= rr && rl >= 0 && rr < g->cols) heal_edges(g, r, rl, rr);
+    else heal_pairs(g, r, rl - 1, rr + 1);
   }
 }
 
 static void rect_selective_erase(RcGrid *g, int rt, int rl, int rb, int rr)
 {
   for (int r = rt; r <= rb; r++)
+  {
+    const int last = g->cols - 1;
+    const int edgeInRange = (rr >= last && !RC_PROT(g, r)[last]);
+    const uint16_t edgeCh = RC_CELLS(g, r)[last].ch;
+    const uint16_t edgeAttr = RC_CELLS(g, r)[last].attr;
+    const uint8_t edgeProt = RC_PROT(g, r)[last];
     for (int c = rl; c <= rr; c++)
       if (!RC_PROT(g, r)[c])
       {
@@ -435,6 +453,11 @@ static void rect_selective_erase(RcGrid *g, int rt, int rl, int rb, int rr)
         mark_dirty(g, r, c, c);
         heal_pairs(g, r, c - 1, c + 1);
       }
+    const int edgeHealed = RC_CELLS(g, r)[last].ch != edgeCh
+                        || RC_CELLS(g, r)[last].attr != edgeAttr
+                        || RC_PROT(g, r)[last] != edgeProt;
+    if (edgeInRange || edgeHealed) RC_ST(g, r).wrap = RC_WRAP_NONE;
+  }
 }
 
 static void rect_copy(RcGrid *g, int st, int sl, int sb, int sr, int dt, int dl)
@@ -528,7 +551,7 @@ static void columns_shift(RcGrid *g, int n, int insert)
       RC_PROT(g, r)[c] = 0;
     }
     mark_dirty(g, r, g->cx, x1);
-    heal_pairs(g, r, g->cx - 1, x1 + 1);
+    heal_edges(g, r, g->cx, x1);
   }
 }
 
@@ -577,7 +600,7 @@ static void margin_hscroll(RcGrid *g, int insertLeft)
       RC_PROT(g, r)[x1] = 0;
     }
     mark_dirty(g, r, x0, x1);
-    heal_pairs(g, r, x0 - 1, x1 + 1);
+    heal_edges(g, r, x0, x1);
   }
 }
 
@@ -599,7 +622,7 @@ static void insert_cells(RcGrid *g, int row, int col, int n)
     RC_PROT(g, row)[c] = RC_PROT(g, row)[c - n];
   }
   fill_span(g, row, col, col + n - 1, g->attr);
-  heal_pairs(g, row, col - 1, x1 + 1);
+  heal_edges(g, row, col, x1);
   mark_dirty(g, row, col, x1);
 }
 
@@ -691,7 +714,7 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
         memmove(&RC_CELLS(g, r)[x0], &RC_CELLS(g, r - n)[x0], cells * sizeof(RcCell));
         memmove(&RC_PROT(g, r)[x0], &RC_PROT(g, r - n)[x0], cells);
         mark_dirty(g, r, x0, x1);
-        heal_pairs(g, r, x0 - 1, x1 + 1);
+        heal_edges(g, r, x0, x1);
       }
       for (int r = top; r < top + n; r++)
       {
@@ -702,7 +725,7 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
           RC_PROT(g, r)[c] = 0;
         }
         mark_dirty(g, r, x0, x1);
-        heal_pairs(g, r, x0 - 1, x1 + 1);
+        heal_edges(g, r, x0, x1);
       }
     }
     else
@@ -712,7 +735,7 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
         memmove(&RC_CELLS(g, r)[x0], &RC_CELLS(g, r + n)[x0], cells * sizeof(RcCell));
         memmove(&RC_PROT(g, r)[x0], &RC_PROT(g, r + n)[x0], cells);
         mark_dirty(g, r, x0, x1);
-        heal_pairs(g, r, x0 - 1, x1 + 1);
+        heal_edges(g, r, x0, x1);
       }
       for (int r = bot - n + 1; r <= bot; r++)
       {
@@ -723,7 +746,7 @@ static void shift_region(RcGrid *g, int n, int top, int bot, int down)
           RC_PROT(g, r)[c] = 0;
         }
         mark_dirty(g, r, x0, x1);
-        heal_pairs(g, r, x0 - 1, x1 + 1);
+        heal_edges(g, r, x0, x1);
       }
     }
     g->nScrolls += (unsigned long)n;
@@ -982,7 +1005,6 @@ static void sgr_reset(RcGrid *g, int keep_underline)
   memset(s, 0, sizeof(*s));
   s->fg = attr_to_index(g->carried.defAttr & 0x0F);
   s->bg = attr_to_index((g->carried.defAttr >> 4) & 0x0F);
-  s->seeded = 1;
   if (keep_underline) s->underline = (g->carried.defAttr & RC_LVB_UNDERSCORE) ? 1 : 0;
   g->attr = rc_attr(g, s);
 }
@@ -1578,37 +1600,36 @@ typedef struct RcModeSpec
   uint8_t ris;
   uint8_t risVal;
   uint8_t decstr;
-  uint8_t carried;
 } RcModeSpec;
 
 static constexpr RcModeSpec rc_modes[] =
 {
-  {     1, RC_MOD_CURSORKEYS, RC_MSP_PRIV, 1, 1, 0, 1, 1 },
-  {     2, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  {     3, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  {     4, RC_MOD_INSERT,     RC_MSP_ANSI, 0, 1, 0, 1, 1 },
-  {     6, RC_MOD_ORIGIN,     RC_MSP_PRIV, 0, 1, 0, 1, 1 },
-  {     7, RC_MOD_WRAP,       RC_MSP_PRIV, 1, 1, 1, 1, 1 },
-  {     9, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  {    20, RC_MOD_LNM,        RC_MSP_ANSI, 0, 1, 1, 0, 1 },
-  {    25, RC_MOD_VISIBLE,    RC_MSP_PRIV, 1, 1, 1, 1, 1 },
-  {    47, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
-  {    69, RC_MOD_DECLRMM,    RC_MSP_PRIV, 0, 1, 0, 1, 1 },
-  {  1000, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  {  1001, RC_MOD_REFUSED,    RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  {  1002, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  {  1003, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  {  1004, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0, 1 },
-  {  1005, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0, 1 },
-  {  1006, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0, 1 },
-  {  1015, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0, 1 },
-  {  1016, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0, 1 },
-  {  1047, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
-  {  1048, RC_MOD_SAVECUR,    RC_MSP_PRIV, 0, 0, 0, 0, 0 },
-  {  1049, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0, 0 },
-  {  2004, RC_MOD_BP,         RC_MSP_PRIV, 1, 1, 0, 1, 1 },
-  {  2026, RC_MOD_SYNC,       RC_MSP_PRIV, 1, 1, 0, 1, 0 },
-  {  2048, RC_MOD_INBAND,     RC_MSP_PRIV, 1, 1, 0, 1, 1 },
+  {     1, RC_MOD_CURSORKEYS, RC_MSP_PRIV, 1, 1, 0, 1 },
+  {     2, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0 },
+  {     3, RC_MOD_NONE,       RC_MSP_PRIV, 0, 0, 0, 0 },
+  {     4, RC_MOD_INSERT,     RC_MSP_ANSI, 0, 1, 0, 1 },
+  {     6, RC_MOD_ORIGIN,     RC_MSP_PRIV, 0, 1, 0, 1 },
+  {     7, RC_MOD_WRAP,       RC_MSP_PRIV, 1, 1, 1, 1 },
+  {     9, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0 },
+  {    20, RC_MOD_LNM,        RC_MSP_ANSI, 0, 1, 1, 0 },
+  {    25, RC_MOD_VISIBLE,    RC_MSP_PRIV, 1, 1, 1, 1 },
+  {    47, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0 },
+  {    69, RC_MOD_DECLRMM,    RC_MSP_PRIV, 0, 1, 0, 1 },
+  {  1000, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0 },
+  {  1001, RC_MOD_REFUSED,    RC_MSP_PRIV, 0, 0, 0, 0 },
+  {  1002, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0 },
+  {  1003, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0 },
+  {  1004, RC_MOD_MOUSE,      RC_MSP_PRIV, 1, 1, 0, 0 },
+  {  1005, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  1006, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  1015, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  1016, RC_MOD_MFORMAT,    RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  1047, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  1048, RC_MOD_SAVECUR,    RC_MSP_PRIV, 0, 0, 0, 0 },
+  {  1049, RC_MOD_ALT,        RC_MSP_PRIV, 0, 1, 0, 0 },
+  {  2004, RC_MOD_BP,         RC_MSP_PRIV, 1, 1, 0, 1 },
+  {  2026, RC_MOD_SYNC,       RC_MSP_PRIV, 1, 1, 0, 1 },
+  {  2048, RC_MOD_INBAND,     RC_MSP_PRIV, 1, 1, 0, 1 },
 };
 
 static constexpr int rc_xt_rows()
@@ -2001,7 +2022,6 @@ static void rect_cara(RcGrid *g, int reverse)
   const RcSgr saved = g->sgr;
   const uint16_t savedAttr = g->attr;
   sgr_reset(g, 0);
-  const uint16_t attrDef = g->attr;
   sgr_apply(g, ps, pn);
   const uint16_t attrOff = g->attr;
   sgr_reset(g, 0);
@@ -2028,7 +2048,6 @@ static void rect_cara(RcGrid *g, int reverse)
     else if (v == 48 || v == 49 || (v >= 40 && v <= 47) || (v >= 100 && v <= 107)) paint_bg = 1;
   }
   if (paint_reset) { paint_fg = 1; paint_bg = 1; }
-  (void)attrDef;
 
   for (int r = rt; r <= rb; r++)
   {
@@ -2385,9 +2404,7 @@ static void sgr_pop(RcGrid *g)
   }
   else
   {
-    const int seeded = g->sgr.seeded;
     g->sgr = s;
-    g->sgr.seeded = seeded;
   }
   g->attr = rc_attr(g, &g->sgr);
 }
@@ -2587,17 +2604,25 @@ static int osc_code_of(const RcGrid *g, int *sepAt)
   return v;
 }
 
+static int ftcs_next(const uint16_t *p, int n, int *at, int *off, int *len)
+{
+  const int start = *at;
+  if (start < 0 || start > n) return 0;
+  int j = start;
+  while (j < n && p[j] != ';') j++;
+  *off = start;
+  *len = j - start;
+  *at = (j < n) ? j + 1 : -1;
+  return 1;
+}
+
 static int ftcs_field(const uint16_t *p, int n, int idx, int *off, int *len)
 {
-  int start = 0, i = 0;
-  for (;;)
-  {
-    int j = start;
-    while (j < n && p[j] != ';') j++;
-    if (i == idx) { *off = start; *len = j - start; return 1; }
-    if (j >= n) return 0;
-    start = j + 1; i++;
-  }
+  int at = 0, o = 0, l = 0;
+  if (idx < 0) return 0;
+  for (int i = 0; i < idx; i++)
+    if (!ftcs_next(p, n, &at, &o, &l)) return 0;
+  return ftcs_next(p, n, &at, off, len);
 }
 
 static int ftcs_is(const uint16_t *p, int off, int len, const char *key)
@@ -2609,8 +2634,9 @@ static int ftcs_is(const uint16_t *p, int off, int len, const char *key)
 
 static int ftcs_continuation(const uint16_t *p, int n)
 {
-  int off, len;
-  for (int i = 1; ftcs_field(p, n, i, &off, &len); i++)
+  int off = 0, len = 0, at = 0;
+  if (!ftcs_next(p, n, &at, &off, &len)) return 0;
+  while (ftcs_next(p, n, &at, &off, &len))
   {
     int e = 0;
     while (e < len && p[off + e] != '=') e++;
@@ -2770,18 +2796,25 @@ static int color_spec_of(const uint16_t *f, int n, uint32_t *out)
   return 1;
 }
 
+static int osc_next(const RcGrid *g, int *at, int *first, int *len)
+{
+  const int start = *at;
+  if (start < 0 || start > g->nOsc) return 0;
+  int j = start;
+  while (j < g->nOsc && g->osc[j] != ';') j++;
+  *first = start;
+  *len = j - start;
+  *at = (j < g->nOsc) ? j + 1 : -1;
+  return 1;
+}
+
 static int osc_field(const RcGrid *g, int sep, int k, int *first, int *len)
 {
   if (sep < 0) return 0;
-  int i = sep + 1, n = 0;
-  for (;;)
-  {
-    int j = i;
-    while (j < g->nOsc && g->osc[j] != ';') j++;
-    if (n == k) { *first = i; *len = j - i; return 1; }
-    if (j >= g->nOsc) return 0;
-    i = j + 1; n++;
-  }
+  int at = sep + 1, f = 0, l = 0;
+  for (int i = 0; i < k; i++)
+    if (!osc_next(g, &at, &f, &l)) return 0;
+  return osc_next(g, &at, first, len);
 }
 
 static int dec_of(const uint16_t *p, int n, int *out)
@@ -2823,12 +2856,15 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
   int first = 0, len = 0;
   if (code == 4)
   {
-    for (int k = 0; osc_field(g, sep, k, &first, &len); k += 2)
+    if (sep < 0) return;
+    int at = sep + 1;
+    while (osc_next(g, &at, &first, &len))
     {
+      int sf = 0, sl = 0;
+      const int haveSecond = osc_next(g, &at, &sf, &sl);
       int idx = 0;
       if (!dec_of(g->osc + first, len, &idx) || idx > 255) { unsupported(g, RC_UN_OSC_OTHER); continue; }
-      int sf = 0, sl = 0;
-      if (!osc_field(g, sep, k + 1, &sf, &sl)) { unsupported(g, RC_UN_OSC_OTHER); break; }
+      if (!haveSecond) { unsupported(g, RC_UN_OSC_OTHER); break; }
       if (sl == 1 && g->osc[sf] == '?')
       {
         arm_report(g, RC_REP_OSC, 4, idx < 16 ? g->carried.pal16[idx] : g->carried.palette[idx], idx);
@@ -2843,9 +2879,12 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
 
   if (code == 10 || code == 11)
   {
-    int resource = code;
-    for (int k = 0; osc_field(g, sep, k, &first, &len); k++, resource++)
+    int res = code;
+    int at = sep + 1;
+    if (sep >= 0)
+    while (osc_next(g, &at, &first, &len))
     {
+      const int resource = res++;
       if (resource > 12) { unsupported(g, RC_UN_OSC_OTHER); break; }
       if (len == 1 && g->osc[first] == '?')
       {
@@ -2867,7 +2906,7 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
 
   if (code == 104)
   {
-    if (!osc_field(g, sep, 0, &first, &len))
+    if (sep < 0)
     {
       for (int i = 0; i < 256; i++) g->carried.palette[i] = RgbMap[i];
       for (int i = 0; i < 16; i++) g->carried.pal16[i] = (uint32_t)Far3Color::GetStdPalette()[i];
@@ -2875,7 +2914,8 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
       g->attr = rc_attr(g, &g->sgr);
       return;
     }
-    for (int k = 0; osc_field(g, sep, k, &first, &len); k++)
+    int at = sep + 1;
+    while (osc_next(g, &at, &first, &len))
     {
       int idx = 0;
       if (!dec_of(g->osc + first, len, &idx)) { unsupported(g, RC_UN_OSC_OTHER); break; }
@@ -2890,7 +2930,7 @@ static void palette_osc(RcGrid *g, int code, int sep, int terminated)
 
   if (code == 110 || code == 111)
   {
-    if (osc_field(g, sep, 0, &first, &len)) { unsupported(g, RC_UN_OSC_OTHER); return; }
+    if (sep >= 0) { unsupported(g, RC_UN_OSC_OTHER); return; }
     g->carried.defAttr = (uint16_t)((code == 110) ? ((g->carried.defAttr & 0xFFF0) | (g->defAttrSeed & 0xF))
                                           : ((g->carried.defAttr & 0xFF0F) | (g->defAttrSeed & 0xF0)));
     g->attr = rc_attr(g, &g->sgr);
@@ -3380,8 +3420,7 @@ int rc_mouse_report(RcGrid *g, const struct RcMouseRec *m, uint16_t *out, int ca
         m->x == g->lastMoveX && m->y == g->lastMoveY && button == (int)g->lastMoveBtn) break;
 
     if (m->x < 0 || m->y < 0) break;
-    if (g->carried.mouseFormat != RC_MF_SGR && g->carried.mouseFormat != RC_MF_SGR_PX && g->carried.mouseFormat != RC_MF_UTF8 &&
-        (m->x > 222 || m->y > 222)) break;
+    if (g->carried.mouseFormat == RC_MF_X10 && (m->x > 222 || m->y > 222)) break;
 
     if (g->carried.mouseFormat == RC_MF_SGR_PX && (m->px < 0 || m->py < 0)) break;
 
@@ -3605,9 +3644,14 @@ void rc_feed(RcGrid *g, const uint16_t *units, int n)
         uint8_t intro = (uint8_t)g->escInterim;
         if (intro == '(' || intro == ')' || intro == '*' || intro == '+' || intro == '~' || intro == '%')
         {
-          esc_charset(g, intro, (uint8_t)u);
+          if (u >= 0x30 && u <= 0x7E)
+          {
+            esc_charset(g, intro, (uint8_t)u);
+            g->mode = RC_GROUND;
+            i++;
+            continue;
+          }
           g->mode = RC_GROUND;
-          i++;
           continue;
         }
         if (u >= 0x20 && u <= 0x2F) { g->escInterim = u; i++; continue; }
@@ -3718,11 +3762,11 @@ void carried_readopt(RcGrid *g, int oldCols, int oldRows, int oldWinRows)
 int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAttr)
 {
   if (!g || cols <= 0 || winRows <= 0 || histRows < 0) return 0;
+  if (cols > RC_MAX_COLS || winRows > RC_MAX_ROWS || histRows > RC_MAX_ROWS - winRows) return 0;
   free(g->snap);
   g->snap = NULL;
   free(g->snapProt);
   g->snapProt = NULL;
-  if (cols > RC_MAX_COLS || winRows + histRows > RC_MAX_ROWS) return 0;
   memset(g, 0, sizeof(*g));
   g->cols = cols;
   g->rows = winRows + histRows;

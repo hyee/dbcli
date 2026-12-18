@@ -45,12 +45,16 @@ Production methods: `open`, `render`, `openReason`, `stopReason`, `stats`, `clos
 `isPseudoConsole`, plus the mouse/focus encoders and the clipboard policy. Every other export is gate
 scaffolding: `readInput` (the only witness to what a reply *said*), `readopt` (exercises a rebuild on the
 handle a case already holds), `plan` (returns the last executed plan — the only eye on painter intent,
-because cells show where the console is, never why the painter went there). The build derives the demanded
+because cells show where the console is, never why the painter went there), and the one-shot `faultRect` /
+`faultScratch` / `faultInputDisable` injections (each disarms after one injected failure when its trigger is
+reached — scratch growth, or disarming an armed input — so an OOM or mode-restore failure path can be
+witnessed without a production switch; any local gate that declares the native can call them). The build derives the demanded
 exports from the Java `native` declarations and fails on any name the DLL does not export, in both
 bitnesses.
 
-`render()` returns three values: `PAINTED` (the chunk is on screen), `RAW` (declined — the caller writes the
-same bytes raw, once), `GIVEUP` (model gone for good — ask `stopReason()` and write raw from here on).
+`render()` returns three values: `PAINTED` (the chunk is accepted and must never be replayed — it may be held
+for synchronized output or repainted by the library after a partial failure), `RAW` (declined — the caller
+writes the same bytes raw, once), `GIVEUP` (model gone for good — ask `stopReason()` and write raw from here on).
 
 `snap` re-parks the window on the cursor row after a keystroke (VTP consoles do it themselves; this library
 exists for the mode where they do not). The executor also adopts a scrolled-down view before each plan when

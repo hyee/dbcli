@@ -20,6 +20,8 @@ public class Render {
     static native char[] focusReport(long h, int focused, int inject);
     static native long[] outputMode(long h);
     static native int faultRect(long h, int run);
+    static native int faultScratch(long h, int on);
+    static native int faultInputDisable(long h, int on);
     static native String validateGrid(long h);
     static native long argTrunc(long h);
 
@@ -124,6 +126,7 @@ public class Render {
         caseFullBufferEvicts();
         caseSnapOnInput();
         caseOpenRefusal();
+        caseFaultEdges();
         casePartialPaintFailure();
         caseEditRows();
         caseEchClamp();
@@ -3555,6 +3558,10 @@ public class Render {
         gate("a window that leaves no room for a gutter is refused",
                 open(WIDE_BUF_W, MAX_ROWS, DEF) == 0 && NativeRenderer.openStatus() == NO_GUTTER,
                 "status=" + NativeRenderer.openStatus());
+        gate("an absurdly tall window is refused, not allowed to overflow the row bound",
+                open(WIDE_BUF_W, Integer.MAX_VALUE, DEF) == 0
+                        && NativeRenderer.openStatus() == NO_GUTTER,
+                "status=" + NativeRenderer.openStatus());
         gate("width is reported ahead of height when both are wrong",
                 open(MAX_COLS + 1, MAX_ROWS, DEF) == 0 && NativeRenderer.openStatus() == WIDE,
                 "status=" + NativeRenderer.openStatus());
@@ -3603,6 +3610,94 @@ public class Render {
         }
         for (int i = 1; i < heldN; i++) close(held[i]);
         handle = outer;
+    }
+
+    private static void caseFaultEdges() {
+        if (!standardGeometry("the injected-failure leg")) return;
+
+        // A failed mouse-disable must not leave the slot claiming it is still armed: the next
+        // owner of that slot has to arm the console input for real.
+        long h = open(BUF_W, WIN_H, DEF);
+        gate("fault: a model for the input-restore leg", h != 0, "open=" + h);
+        if (h != 0) {
+            gate("fault: align for the input-restore leg", align(h) == 1, null);
+            final char[] mouseOn = "\u001b[0m\u001b[?1000h".toCharArray();
+            feed(h, mouseOn, 0, mouseOn.length);
+            long[] in = inputMode(h);
+            gate("fault: mouse tracking is armed before the injected failure", in[3] == 1,
+                    "inArmed=" + in[3] + " mode=0x" + Long.toHexString(in[0]));
+            gate("fault: the disable failure is armed", faultInputDisable(h, 1) == 1, null);
+            close(h);
+            h = open(BUF_W, WIN_H, DEF);
+            gate("fault: the freed slot is reusable", h != 0, "open=" + h);
+            if (h != 0) {
+                gate("fault: align for the reused slot", align(h) == 1, null);
+                feed(h, mouseOn, 0, mouseOn.length);
+                long[] again = inputMode(h);
+                gate("fault: the reused slot claims the input is armed", again[3] == 1, "inArmed=" + again[3]);
+                gate("fault: the reused slot opened the input and saved its baseline", again[2] == 1 && again[1] != 0,
+                        "inSaved=" + again[2] + " inBase=0x" + Long.toHexString(again[1]));
+                gate("fault: and the console's input mode really carries mouse tracking",
+                        (again[0] & 0x0090L) == 0x0090L,
+                        "mode=0x" + Long.toHexString(again[0]) + " want bits 0x90");
+                close(h);
+            }
+        }
+
+        // A scratch-growth failure after a slide already landed must skip the paint, not write
+        // the new plan through the old allocation. Then the next flush retries and recovers.
+        final int smallW = 140, smallH = 200, smallWinW = 80, smallWinH = 16;
+        final int bigW = 220, bigH = 400, bigWinW = 100, bigWinH = 30;
+        if (setGeometry(smallW, smallH, smallWinW, smallWinH, DEF) == 0) {
+            gate("fault: the small geometry took", false, "setGeometry");
+        } else {
+            long sh = open(smallW, smallWinH, DEF);
+            gate("fault: a scratch model for the small window", sh != 0, "open=" + sh);
+            if (sh != 0) {
+                gate("fault: align for the small window", align(sh) == 1, null);
+                final char[] clear = "\u001b[0m\u001b[2J\u001b[H".toCharArray();
+                gate("fault: setup feed accepted", feed(sh, clear, 0, clear.length) == 1, null);
+                flush(sh);
+                NativeRenderer.sgr(sh);
+                long[] a = stats(sh);
+                gate("fault: setup painted the small window once", a[1] >= 1, "rectangles=" + a[1]);
+                if (setGeometry(bigW, bigH, bigWinW, bigWinH, DEF) == 0) {
+                    gate("fault: the enlarged geometry took", false, "setGeometry");
+                } else {
+                    gate("fault: the enlarged console rebuilds", readopt(sh) == 1, null);
+                    gate("fault: the scratch failure is armed", faultScratch(sh, 1) == 1, null);
+                    final char[] down = new char[30];
+                    for (int i = 0; i < down.length; i++) down[i] = '\n';
+                    feed(sh, down, 0, down.length);
+                    final int fr = flush(sh);
+                    NativeRenderer.sgr(sh);
+                    long[] b = stats(sh);
+                    gate("fault: the slide had landed, so the refused growth is not a decline", fr >= 0 && b[2] == a[2],
+                            "flush=" + fr + " declines " + a[2] + " -> " + b[2]
+                                    + ": a declined chunk would not prove the landed path was exercised");
+                    gate("fault: the refused growth is counted as one API error", b[3] - a[3] == 1,
+                            "apiErrors delta=" + (b[3] - a[3]));
+                    gate("fault: no rectangle was painted through the old buffer", b[1] - a[1] == 0,
+                            "rectangles delta=" + (b[1] - a[1]));
+                    final String bad = validateGrid(sh);
+                    gate("fault: the grid stays valid after the refused growth", bad != null && bad.length() == 0,
+                            "grid=" + bad);
+                    final char[] marker = "\u001b[2J\u001b[HOK".toCharArray();
+                    feed(sh, marker, 0, marker.length);
+                    flush(sh);
+                    NativeRenderer.sgr(sh);
+                    long[] c = stats(sh);
+                    gate("fault: the next flush grows the scratch without a new API failure", c[3] - b[3] == 0,
+                            "apiErrors delta=" + (c[3] - b[3]));
+                    gate("fault: and paints the queued damage", c[1] > b[1],
+                            "rectangles before=" + b[1] + " after=" + c[1]);
+                }
+                close(sh);
+            }
+            setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF);
+            gate("fault: the standard console geometry came back", readopt(handle) == 1, null);
+            paint("the clean standard screen after the injected failures", "\u001b[0m\u001b[2J\u001b[H");
+        }
     }
 
     private static void casePartialPaintFailure() {

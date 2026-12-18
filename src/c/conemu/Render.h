@@ -33,7 +33,6 @@ typedef struct RcSgr
   uint8_t fgKind, bgKind;
   uint8_t bold, brightFore, brightBack;
   uint8_t italic, underline, inverse, crossed;
-  int     seeded;
 } RcSgr;
 
 typedef struct RcCell

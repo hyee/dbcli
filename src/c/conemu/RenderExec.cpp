@@ -352,6 +352,14 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
 int sync_mouse(RcHandle *h, int on)
 {
   if (on == h->inArmed) return 1;
+  if (!on && h->faultInputDisable)
+  {
+    h->faultInputDisable = 0;
+    if (h->in != INVALID_HANDLE_VALUE && h->inSaved) SetConsoleMode(h->in, h->inBase);
+    snprintf(h->lastError, sizeof h->lastError, "mouse: injected disable failure");
+    h->nApiErrors++;
+    return 0;
+  }
   if (h->in == INVALID_HANDLE_VALUE)
     h->in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -557,19 +565,23 @@ int paint_flush(RcHandle *h)
   if (p.nRuns > 0)
   {
     const int need = p.paintCols * g->rows;
+    int scratchOk = 1;
     if (need > h->ncells)
     {
-      CHAR_INFO *fresh = (CHAR_INFO *)realloc(h->cells, (size_t)need * sizeof(CHAR_INFO));
+      CHAR_INFO *fresh;
+      if (h->faultScratch) { h->faultScratch = 0; fresh = NULL; }
+      else fresh = (CHAR_INFO *)realloc(h->cells, (size_t)need * sizeof(CHAR_INFO));
       if (!fresh)
       {
         snprintf(h->lastError, sizeof h->lastError, "scratch %d cells", need);
         h->nApiErrors++;
         paintUndone = 1;
+        scratchOk = 0;
         if (!landed) DECLINE(FLUSH_API);
       }
       else { h->cells = fresh; h->ncells = need; }
     }
-    if (h->cells)
+    if (scratchOk && h->cells)
     {
       for (int i = 0; i < p.nRuns; i++)
       {
@@ -723,6 +735,7 @@ int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
 {
   *status = OPEN_OK;
   if (cols > RC_MAX_COLS) { *status = OPEN_WIDE; return 0; }
+  if (rows > RC_MAX_ROWS) { *status = OPEN_NO_GUTTER; return 0; }
   int hist = rows;
   if (rows + hist > RC_MAX_ROWS) hist = RC_MAX_ROWS - (int)rows;
   if (hist <= 0) { *status = OPEN_NO_GUTTER; return 0; }

@@ -178,7 +178,7 @@ for plat in x86 x64; do
        Java_com_hyee_ansirender_NativeRenderer_workingDirectory0 \
        Java_Render_prepareConsole Java_Render_setGeometry Java_Render_readCells \
        Java_Render_consoleView Java_Render_readInput Java_Render_readopt Java_Render_plan \
-       Java_Render_faultRect Java_Render_consoleTitle Java_Render_consolePalette \
+       Java_Render_faultRect Java_Render_faultScratch Java_Render_faultInputDisable Java_Render_consoleTitle Java_Render_consolePalette \
        Java_Render_censusNames Java_Render_validateGrid Java_Render_argTrunc \
        Java_com_hyee_ansirender_NativeRenderer_setClipboardPolicy0 \
        Java_com_hyee_ansirender_NativeRenderer_clipboardPolicy0" render
