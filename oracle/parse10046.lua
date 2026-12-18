@@ -661,6 +661,7 @@ function parser:open(path)
     self.sess=sess
     local nsql=0
     for _ in pairs(sess.sqls) do nsql=nsql+1 end
+    print('')
     print(string.format('%d files, %d skipped, %d sql, %d lines, %d parse-miss, %.3fs',
         sess.files_ok,sess.files_skip,nsql,sess.lines,sess.parse_miss,os.timer()-clock))
     if sess.parse_miss>0 then
@@ -781,13 +782,16 @@ function parser:summary(sort)
         erows[#erows+1]={e.name,e.cnt,e.ela,avg(e.ela,e.cnt),wait_ela==0 and 0 or e.ela/wait_ela}
     end
     if #evs>0 then
+        print('')
         print('Top wait events (breakdown; not added to ELA or NONDB):')
         env.grid.print(erows)
     end
     if sess.parse_err>0 then
+        print('')
         print(string.format('PARSE ERROR: %d occurrences (counted per error line; not added to PARSE#).',sess.parse_err))
     end
     if sess.lob.cnt>0 then
+        print('')
         print(string.format('LOB ops: %d, cpu=%s, ela=%s (session-level; not added to ELA).',
             sess.lob.cnt,fmt_us(sess.lob.cpu),fmt_us(sess.lob.ela)))
     end
@@ -830,6 +834,7 @@ function parser:sql(sql_id)
     if #aliases>0 then print('Aliases: '..table.concat(aliases,', ')) end
     print(string.format('uid=%s oct=%s files=%d',tostring(rec.uid),tostring(rec.oct),count_files(rec)))
     print(rec.text)
+    print('')
     local calls={
         {'call','count','cpu','elapsed','disk','query','current','rows'},
         {'Parse',rec.parse.cnt,rec.parse.cpu,rec.parse.ela,rec.parse.disk,rec.parse.query,rec.parse.current,rec.parse.rows},
@@ -845,6 +850,7 @@ function parser:sql(sql_id)
     }
     fmt_begin()
     env.grid.print(calls)
+    print('')
     print('Misses in library cache during parse: '..tostring(rec.parse.mis))
     if rec.parse_err.cnt>0 then
         print(string.format('Parse errors: %d (%s)',rec.parse_err.cnt,fmt_errs(rec.parse_err.errs)))
@@ -862,6 +868,7 @@ function parser:sql(sql_id)
     end
     table.sort(evs,function(a,b) return a.ela>b.ela end)
     if #evs>0 then
+        print('')
         local erows={{'EVENT','COUNT','ELA','AVG'}}
         local n=math.min(30,#evs)
         for i=1,n do
@@ -874,6 +881,7 @@ function parser:sql(sql_id)
     end
     fmt_end()
     if #rec.stat_lines>0 then
+        print('')
         print('Row Source Operations')
         for i=1,#rec.stat_lines do
             print(rec.stat_lines[i])
