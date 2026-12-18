@@ -1,22 +1,24 @@
+2026-12-17: + oracle: new command 'sys pipe'
+2026-12-16: + oracle: new command 'parse10046'
 2026-09-19: + public: new command 'flame'
-2026-09-17: * public: upgrade lib 'dygraphs' v2.0.0->v.2.2.2 
+2026-09-17: * public: upgrade lib 'dygraphs' v2.0.0->v.2.2.2
 2026-09-16: + oracle: new command 'snap rac'
 2026-09-12: * public: fix lib `opencsv`
 2026-09-11: * public: fix lib `jnlua`
 2026-09-07: + public: new lib 'utf8'
-2026-09-06: * public: update lib `luv` to v1.52-1. 
+2026-09-06: * public: update lib `luv` to v1.52-1.
                       It should be the last version for this project,newer version cannot support centos 6 and win7.
                       the source code is backup as `./src/c/luv.zip`
-2026-09-05: * public: update lib `LuaJIT-2.1` 
+2026-09-05: * public: update lib `LuaJIT-2.1`
             * public: support Java 26
-2026-05-29: + public: new command "ping" 
+2026-05-29: + public: new command "ping"
 2026-05-15: + oracle: new script 'show vmem'
 2026-05-03: + oracle: new script 'sys ofediff'
 2026-01-31: * public: many fix on lib `JNLuaJIT`
 2026-01-25: + oracle: new scripts 'show rollseg';new command 'load' that similar to SQLcl; update lib "opencsv"
 2026-01-20: + oracle: new scripts 'sys gcfreels';update lib "opencsv"
 2026-01-15: + oracle: new scripts 'ora sqlenv'; support describing SELECT statement and SQL_ID(SELECT)
-2026-01-11: + oracle: new scripts 'ora mvstat','show plsqlenv' 
+2026-01-11: + oracle: new scripts 'ora mvstat','show plsqlenv'
 2026-01-01: + oracle: new script 'ora rewrite' for mview
             + oracle: support describing mview log and dimension, improve describing mview
 2025-05-11: * public: JLine3->3.30, plus the infocomp fix for Jline3
@@ -38,7 +40,7 @@
 2023-08-07: + oracle: new script 'ora sqlset'
 2023-08-03: + oracle: new script 'sys listdir'
 2023-08-02: + oracle: new script 'ora spm/awrio'
-2023-02-23: * public: support JDK 9+ 
+2023-02-23: * public: support JDK 9+
 2023-02-05: + oracle: new scripts "adb trace/switch"
 2023-02-04: + oracle: new scripts "show userenv/acl/hwm"
                       new strings "adb list/view/delete/copy/move/unload/patch"
@@ -52,19 +54,19 @@
 2022-02-16: + public: new setting "set tracevm"
 2022-01-29: * public: update libs jansi->2.4, jna->5.10, and initially support OSX-ARM64
 2022-01-28: * public: update lib jnlua and lpeg(1.0.2)
-2022-01-21: + public: new command 'expr' for math calculation 
+2022-01-21: + public: new command 'expr' for math calculation
 2022-01-05: * oracle: update lib ojdbc8
-2021-12-23: + oracle: new script 'show iotwrite' 
+2021-12-23: + oracle: new script 'show iotwrite'
 2021-12-05: * public: update libs luajit(2.1 Beta3)/luv(1.42)
-2021-11-29: + oracle: new script 'pdb metric' 
-2021-11-28: + oracle: new script 'exa nsmtio' 
-2021-08-05: + oracle: new script 'ora awrextr/awrload' 
-2021-07-21: + mysql : new script 'ti usages' 
-2021-07-19: + mysql : new script 'ti timing' 
-2021-07-18: + mysql : new script 'ti qps' 
-2021-07-16: + mysql : new script 'sql size' 
-2021-07-12: + mysql : new script 'ti actives','ti topsql'  and 'ti slows' 
-2021-07-11: + mysql : new script 'sql cols' to search coiumns 
+2021-11-29: + oracle: new script 'pdb metric'
+2021-11-28: + oracle: new script 'exa nsmtio'
+2021-08-05: + oracle: new script 'ora awrextr/awrload'
+2021-07-21: + mysql : new script 'ti usages'
+2021-07-19: + mysql : new script 'ti timing'
+2021-07-18: + mysql : new script 'ti qps'
+2021-07-16: + mysql : new script 'sql size'
+2021-07-12: + mysql : new script 'ti actives','ti topsql'  and 'ti slows'
+2021-07-11: + mysql : new script 'sql cols' to search coiumns
 2021-07-10: + mysql : new command `info` to describe object
 2021-07-08: + mysql : support '<query>\g' to complete the input
                       support command 'charset' to switch client charset
@@ -120,7 +122,7 @@
 2020-01-12: + oracle: new command 'show last_sql'
 2019-12-27: * public: new option 'set timing on/off'
 2019-11-02: + oracle: new command 'ora comptype'
-2019-10-25: * public: update ConsoleZ to v1.19 
+2019-10-25: * public: update ConsoleZ to v1.19
 2019-10-22: + oracle: new command 'exa flashcache/ioreason'
 2019-10-16: + oracle: new command 'exa cellsrv/param'
 2019-10-15: + oracle: new command 'ora size2/search_sql'
@@ -148,8 +150,8 @@
 2019-04-15: * public: update lib ConEmu to build 190331, update lib opencsv
             + oracle: new option 'set driver thin/oci/oci8'
 2019-04-13: + oracle: new command 'snap cache'
-2019-04-12: + oracle: new option 'set cdbmode [off|cdb|pdb]' to auto replace all SQL Texts from "DBA_HIST_" AS "CDB_HIST_"/"AWR_PDB_" 
-2019-04-10: + oracle: new command 'dict [init]' to show/create separate offline db dictionary for aut-completion purpose  
+2019-04-12: + oracle: new option 'set cdbmode [off|cdb|pdb]' to auto replace all SQL Texts from "DBA_HIST_" AS "CDB_HIST_"/"AWR_PDB_"
+2019-04-10: + oracle: new command 'dict [init]' to show/create separate offline db dictionary for aut-completion purpose
 2019-04-09: * oracle: auto-set instance when taget db is ADB(ADW/ATP)
 2019-04-08: + public: update lib jsch to v0.1.55, and support key authentication of command 'ssh connect'
 2019-04-07: * public: performance opt on grid and change of 'set colsize'
@@ -161,15 +163,15 @@
                       optimize less mode and top mode
 2019-04-02: * oracle: support grid option 'autosize' to auto-eliminates the empty columns
             + oracle: new command 'ora snap_event'
-=======================begin v1.7================================================            
+=======================begin v1.7================================================
 2019-03-25: + oracle: new command 'rac enqueue/rac lms/sys dep'
 2019-03-13: + oracle: new command 'ora awrmetric'
 2019-03-02: + oracle: new command 'chart celldb'
 2019-03-02: + oracle: new command 'set noparallel [on|off]' (MOS 1114405.1)
 2019-03-01: + oracle: new command 'show metric'and 'exa threads'
-2019-02-21: + oracle: new command 'exa phase' 
+2019-02-21: + oracle: new command 'exa phase'
 2019-01-23: * public: update libs luv(libuv1.25) and luajit
-2019-01-20: + oracle: new command 'ora scn' 
+2019-01-20: + oracle: new command 'ora scn'
 2019-01-08: + public: new 'last' option of command 'less/more'(also support subsystem)
             + oracle: new command 'show events' and 'sys idn'
 2019-01-05: + public: enhancement on command "less/more" to support horizontal scrolling
@@ -192,22 +194,22 @@
 2018-12-22: + oracle: new command 'ora ashnet'
 2018-12-21: + oracle: rename org 'ora ashplan' to 'ora ashplan2' and created new command 'ora ashplan'
 2018-12-15: + oracle: some new sqlplus scripts
-2018-12-15: + oracle: new command 'exa cellstat' 
-=======================begin v1.6================================================   
+2018-12-15: + oracle: new command 'exa cellstat'
+=======================begin v1.6================================================
 2018-09-16: + public: new option 'set termout on/off'
             + oracle: new command 'sys ofetest'
 2018-09-11: + public: new command 'set spaces'
 2018-09-08: + oracle: new command 'ora gv/expand/imseg'
 2018-09-07: * public: enhanced the completer
-2018-09-06: + public: added PowerPoint doc under "docs/" 
+2018-09-06: + public: added PowerPoint doc under "docs/"
 2018-09-05: * public: fixed some issues of "pgsql/mysql/db2"
-            * oracle: enhancement on "snap system" 
+            * oracle: enhancement on "snap system"
 2018-09-01: + public: support "col <column> addratio <name>[scale]"
             * oracle: enhancement on "snap system" and "var"
 2018-08-28: * oracle: enhancement on "ora ashchain"
 2018-08-22: + public: support status bar and relative option "set status on/off", unsupported in ConEmu and Legacy Windows Console
             + oracle: add Tanel Poder's script "ora waitprof"
-2018-08-21: * oracle: performance optimization on some frequent commands(getDbmsOutput/findObject/checkAccess) 
+2018-08-21: * oracle: performance optimization on some frequent commands(getDbmsOutput/findObject/checkAccess)
 2018-08-20: + public: new option "set readonly on/off" to support read-only db connection
             * public: performance improvement of paste, and special colors on the input of "(" , ")" and ","
             + oracle: new command "sys icstats" to view RAC interconnect stats
@@ -227,14 +229,14 @@
 2017-10-15: + oracle: new command 'exa cellwait','ora sqlfn' and 'chart cellio/cellreason'
 2017-10-11: + oracle: new command 'addmdiff' (12c only)
                     : new command 'sys segcache'
-2017-10-01: + oracle: enhancement on 'ora sqlm [-avg|-l]' 
+2017-10-01: + oracle: enhancement on 'ora sqlm [-avg|-l]'
                       generate Perform Hub report on 'ora sqlm <sql_id> -l' and 'ora dsqlm <sql_id>' and 'ora perfhub'
-                      ora sqlm -snap <secs> <sid>: snap and list the sql monitor reports on a specific session 
+                      ora sqlm -snap <secs> <sid>: snap and list the sql monitor reports on a specific session
 2017-09-28: + oracle: "sys param -v" to show available parameter options
                     : supports showing 12c adaptive execution plans
                     : "sqlprof <sql_id> <sql_text>" to support dbms_sql_translator
 2017-07-24: + public: new command 'grid' to merge several query into a grid
-            * oracle: remove 'snap sestime/sesstat/systime/sysstat', replaced with 'snap session/system' 
+            * oracle: remove 'snap sestime/sesstat/systime/sysstat', replaced with 'snap session/system'
 2017-07-21: + public: supports merge grids(symbol '| + -'), type 'test_grid' for sample
 2017-07-21: * public: switchs launcher with 'luajit' instead of 'java', original scripts moved into 'bin' dir
 2017-07-21: + public: 'snap' command support repeat execution(the '+' symbol)
@@ -242,7 +244,7 @@
                     : supports piped-line output(set pipequery)
 2017-07-15: + public: supports Linux/MingW/CygWin
             + oracle: supports porting to sqlcl(puts its jar files into lib\ext to take affects)
-2017-07-14: + oracle: supports "conn / as sysdba"(12.2+) 
+2017-07-14: + oracle: supports "conn / as sysdba"(12.2+)
 2017-07-13: * public: update library "luv"
 =======================begin v1.3================================================
 2017-07-06: * public: some fixes and optimizations relative to jline upgades:
@@ -263,12 +265,12 @@
 2017-06-23: + oracle: new command  'show undo'
             * oracle: move 'ora lsi' as 'show lsi', as well as the optimization
 2017-06-21: + oracle: new commands 'show im' and 'show rscache'
-                    : new PL/SQL packge 'runstats_pkg'(Similar to Tome Kyte's version) 
+                    : new PL/SQL packge 'runstats_pkg'(Similar to Tome Kyte's version)
 2017-06-15: * public: refresh lib luajit
-            + oracle: enhancement on 'loadtrace' which supports loading trace from view(12c) 
+            + oracle: enhancement on 'loadtrace' which supports loading trace from view(12c)
 2017-06-12: + public: new option 'set bypassemptyrs on/off'
             ! oracle: fixed wrong output timezone with 'TIMESTAMP(*) WITH TIMEZONE' data type
-2017-06-11: * oracle: compression transferring on awrdump/addmdump/ashdump to save network time 
+2017-06-11: * oracle: compression transferring on awrdump/addmdump/ashdump to save network time
 2017-06-10: + public: enhancement on "snap":
                       1). supports parameters in file: before_sql and after_sql
                       2). supports linux style EOF: syntax: snap <<EOF ... EOF
@@ -276,15 +278,15 @@
                       4). eliminates zero number rows
                       5). merged 'snap sysevent' into 'snap systime'
 2017-06-10: ！public: many bug fixes
-2017-06-10: + oracle: "ora spd" for 12c only 
+2017-06-10: + oracle: "ora spd" for 12c only
 2017-06-10: * oracle: some small changes on existing command
-2017-02-25: + oracle: "ora rtaddm/dsqlm/dumptrace" for 12c only 
+2017-02-25: + oracle: "ora rtaddm/dsqlm/dumptrace" for 12c only
 2017-02-24: * public: some fixes and changes; performance optimization on lib `jnlua`
 2017-02-04: + public: new option "set heading on/off"
 =======================begin v1.2================================================
 2017-01-20: * public: miscellaneous changes
 2017-01-19: ! oracle: some fixes related to input prompt after conn to db;
-                      support 12c new 'with' clause featurs 
+                      support 12c new 'with' clause featurs
 2017-01-18: ! oracle: update on 'sqlprof' due to sometimes fixed plan doesn' work
 2017-01-17: + public: add some settings related to graphing feature,"set graph" for more detail
                       command "graph" supports CSV file source
@@ -300,14 +302,14 @@
             * public: update lib JSch to v0.1.54
 2016-09-15: ! public: fix output parameter(var) cannot be assigned twice in diff stmts
 2016-09-11: + oracle: new chart 'ch sgapga'
-2016-09-05: * public: new "Smooth" option on graph chart 
-2016-08-31: + oracle: new options "ch sysmetric -iops/-ratio/-time" 
+2016-09-05: * public: new "Smooth" option on graph chart
+2016-08-31: + oracle: new options "ch sysmetric -iops/-ratio/-time"
 2016-08-30: * public: update libs, minor fixes
 2016-07-15: * public: small enhancement on the graph charts
 2016-07-12: + pgsql : initially support PostgreSQL
 2016-07-11: ! mysql : minor fixes on some mysql modules
 =======================begin v1.1================================================
-2016-07-09: + public: new command 'search', 'edit/ed' and 'set editor/_editor' 
+2016-07-09: + public: new command 'search', 'edit/ed' and 'set editor/_editor'
             * public: minor code optimizations
 2016-07-07: * oracle: move "ora [ora]top" to "show [ora]top"
             * public: colorized 'help'
@@ -316,25 +318,25 @@
             + oracle: new command "ora stat" that supports EOF syntax
 2016-07-05: + oracle: new command 'ora fixctl'
 2016-07-04: + public: add library "luv" that depends on "libuv"
-                    : new command "ilua" for dev/debug purpose 
+                    : new command "ilua" for dev/debug purpose
 2016-07-01: * oracle: enhancement on 'ora ashchain'
             * public: luajit up to date
 2016-06-30: * public: support case-insensitive matching for 're.lua'
-                    : some lua performance optimization 
+                    : some lua performance optimization
 2016-06-29: + public: script commands(command ora/snap/show/etc) support abbr. refer to 'session_details.sql' for example
             + oracle: enhancement on 'ora sqlm' and new command 'ora sqld'
 2016-06-21: ! oracle: fix error for command 'loadtrace' in 10g
 2016-06-16: + oracle: new "-d" option for "ora awrstat"
             + public: new setting "set echo on/off"
-            ! public: fix invalid cursor position when 'Ctrl+C' in Win10 
+            ! public: fix invalid cursor position when 'Ctrl+C' in Win10
 2016-06-12: + oracle: new command 'set container/con/con_id' to limit querying target con_id for 12c
 2016-06-11: + oracle: support some 12c features
 2016-06-08: + oracle: new command 'ora sysstats','ora plan2' and 'ora/sys objbuff'
             ! public: fix the issues when the file path of dbcli is too long
-            ! oracle: fix incorrect execute plan for command 'xplan' in some cases  
+            ! oracle: fix incorrect execute plan for command 'xplan' in some cases
 2016-06-02: * public: remove 'set CSVSEP/EXPPREFETCH/SQLLINEWIDTH', ask questions each time when calling 'sql2csv/sql2file' instead
                     : support 'tee +<file> <command>' which means append mode
-            ! public: fix duplicated items issue for command 'history'  
+            ! public: fix duplicated items issue for command 'history'
 2016-06-01: ! oracle: fix on 'ora redef'
                     : minor fixes related to oracle connection
             ! public: fix some charset layout issue
@@ -354,7 +356,7 @@
             * oracle: optimization on 'ora addm'
 2016-05-05: * oracle: performance fix on 'ora addm' and other small fixes
 2016-04-30: * oracle: fixes and minor changes on command 'chart' and 'snap'
-2016-04-29: + oracle: new command 'ora sestop' 
+2016-04-29: + oracle: new command 'ora sestop'
 2016-04-28: * public: command "Chart": smooth the series; some fixes
 =======================begin v1.0================================================
 2016-04-27: ! public: minor fixes or graph charts
@@ -372,9 +374,9 @@
             * oracle: some changes on "chart" command
 2016-04-22: + public: Enhancement on "chart" commands:
                         1.add options "Multi Scale/Follow Mouse/Show Roller"
-                        2.add enum "mixed" for option "_pivot", refer to "racping.chart" for example 
+                        2.add enum "mixed" for option "_pivot", refer to "racping.chart" for example
                         3.Some other improvements
-2016-04-21: + oracle: add several sub-commands under "chart" 
+2016-04-21: + oracle: add several sub-commands under "chart"
 2016-04-20: + public: Enhancement on "chart" commands:
                         1.add comment of script format, refer to graph.lua
                         2.add "Point/Log Scale/Fill Graph/Stacked Graph/Step Plot/Stroke Pattern" checkboxes
@@ -395,19 +397,19 @@
 2016-02-05: * oracle: Can limit the depth(2nd parameter) of 'ora deptree'
             * public: improve input performance
 2016-01-26: * oracle: new -e option on 'ora ashtop'
-            * public: update LuaJIT 
+            * public: update LuaJIT
 2016-01-06: + public: new command "hotkeys" to show available hot keys
             ! oracle: minor fixes
-2016-01-02: ! public: minor bug fixes 
+2016-01-02: ! public: minor bug fixes
 2016-01-01: * mysql : fix on "reconn"
             + mysql : new command "sql buffstats"
             + public: add time cost in "his" command
 2015-12-31: + mysql : support "tee" command, but not support "notee", pls use "tee off" instead
                     : new command "ms" which run script with params via "mysql.exe" engine
                     : new command "sql search"
-            ! mysql : minor fixes        
+            ! mysql : minor fixes
             + public: new command "set null" to specify the null display value(default as empty)
-                    : in the help information, "@@NAME" would be automatically replaced as the command name            
+                    : in the help information, "@@NAME" would be automatically replaced as the command name
             * public: code optimizations and some fixes
 2015-12-30: + mysql : support syntax "\g","\G","delimiter"
                     : support all SQL commands
@@ -421,7 +423,7 @@
 2015-12-29: + mysql : plug mysql 'help'/'set' commands into dbcli(requires db connect)
                     : 'show var/sta/clt <keywword>'='show variable/status/collation like <keyword>'
                     : 'help c'='help contents', search help contents with 'help {s|search} <keyword>'
-            * public: code optimizations  
+            * public: code optimizations
 2015-12-26: + mysql : initially support mysql, refer to 'mysql\readme.txt' before use
                     : 'show' command support abbr, i.e. show variables=show var
 =======================begin v0.9================================================
@@ -430,7 +432,7 @@
                       some code changes for preparing MySQL support
                       fix the failure of capturing input when switch to native sqlplus; some other fixes
 2015-12-23: * oracle: performance tuning on command 'unwrap'; minor fixes
-            + oracle: new command 'ora trace' to enable trace for sql_id/sid/ora-xxx    
+            + oracle: new command 'ora trace' to enable trace for sql_id/sid/ora-xxx
 2015-12-18: + public: Ctrl/shift+backspace=>kill previous word; Ctrl/shift+ARROW_LEFT=>move previous word; Ctrl/shift+ARROW_RIGHT=>move next word
             * oracle: fixes; enhancement on 'desc' command
 2015-12-17: * oracle: enhancement on 'show tbs', and move 'show tbs' as 'ora tbs', refer to 'ora -h tbs' for more info
@@ -440,14 +442,14 @@
 2015-12-04: * oracle: Auto-adjust the SQL of "ora actives" based on different access rights.
 2015-12-03: + public: user is able to custimize the "ConsoleZ" settings by:
                         1) Create config file "user.xml" in folder bin\consoleZ,
-                        2) Launch the application via "console.bat".           
+                        2) Launch the application via "console.bat".
                       instead of always being overridden by the new release(console.xml)
-            + oracle: when call "@<script>" without entering the sqlplus interactive mode, the sqlplus settings will be 
+            + oracle: when call "@<script>" without entering the sqlplus interactive mode, the sqlplus settings will be
                       automatically reset as the status of "login.sql". run "store set dbcli_sqlplus_settings.sql replace"
                       in sqlplus interactive mode if you want to adjust the setting during run time.
                     : "login.sql" in folder "sqlplus\init". you may define your own "login.sql" by placing it in "sqlplus"
-                      or the folder that defined by "sp -l" without overriding this file  
-                    : new field "inst_current_time" in "show instance"                       
+                      or the folder that defined by "sp -l" without overriding this file
+                    : new field "inst_current_time" in "show instance"
 2015-12-02: ! public: minor fixes related to subsystem
             + public: support ctrl+c event in subsystem(sqlplus for example)
 2015-12-01: * oracle: enhancement on the "SQLPATH" env, which is related to sqlplus
@@ -468,7 +470,7 @@
 2015-11-17: ! public: fix unable to launch 'dbcli.bat' when path of %JRE_HOME% constains space
                     : fix Ctrl+C not working with shrinked JRE(awt.dll)
             + public: subsystem features, "sqlplus" for example
-            + oracle: "sqlplus" becomes a subsystem,so that its login action will not be taken every 
+            + oracle: "sqlplus" becomes a subsystem,so that its login action will not be taken every
                       time when 'sp' command is invoked. Type 'sqlplus' for more detail
             ! oracle: fix error on dbms_lob.writeappend when a string contains multi-bytes chars
                     : fix on error of reading "TIMESTAMP(3)" columns
@@ -486,11 +488,11 @@
                       This feature works well in black background, but not good with white bg.
                     : changes on ansi color codes
                     : fixes on "set rownum"
-2015-11-14: * public: improve query performance, also impact "snap" and "chart" 
+2015-11-14: * public: improve query performance, also impact "snap" and "chart"
 2015-11-13: + public: new command options "column <col> <KMG|TMB|SMHD|smhd|ITV>", type "col" for more detail
                     : same option in "set" allows multiple names, "set -a" for the detail
             ! public: fixes on "spool", "ansi", '-p' and command-line parsing issue
-            * Oracle: update the help info for "ora actives/ashtop/plan", type "ora -h <cmd>" for the detail 
+            * Oracle: update the help info for "ora actives/ashtop/plan", type "ora -h <cmd>" for the detail
               public: LuaJIT and ConsoleZ up to date, and move luajit.exe to folder "x86" to reuse dll
                     : remove regexp matching from command "grep", match plain text instead(case-insensitive).
                       and also apply to all outputs instead of only the grid output
@@ -499,7 +501,7 @@
                     : script based commands(ora,snap,sqlplus,etc) support batch execution. i.e.: show sga,pga
                     : support command "COLUMN <var> [new_value|format|head|print]", and omit other "COLUMN" options
                     : new option "set sep4k" to determine if show thousands seperator for number
-2015-11-11: ! oracle: change statement parsing method, so that output variable can be used as 
+2015-11-11: ! oracle: change statement parsing method, so that output variable can be used as
                       input variable inside the same PL/SQL block, and vice versa
             + public: "itv start/end/off" to loop a block of statements, refer to "show itvtest" for example
 2015-11-10: * public: change the argument orders of "snap", also some fixes
@@ -516,7 +518,7 @@
 2015-11-07: + oracle: normal user can run "sys" commands if xv$ views are created and granted. Refer to "help sys"
             + public: new command "set errcode" to customize the color of the error messages
             + public: support user-defined colors when querying or echoing. type "ansi" for more info
-2015-11-06: + oracle: "set" commands "starttime","endtime" and "instance", as the global parameters for all SQLs 
+2015-11-06: + oracle: "set" commands "starttime","endtime" and "instance", as the global parameters for all SQLs
             + oracle: some new scripts for "ora" and "sys"
             ! public: fixes on some known bugs, related to jdbc variable bindings
             ! public: fixes on ansiconx64 not function in Win 10
@@ -535,7 +537,7 @@
             ! oracle: performance improvement for "ora cursor"
             ! public: fix incomplete statement when batch executing statements from clipboard
 =======================begin v0.6================================================
-2015-10-31: ! public: fix "sys cbc" and "sys sqlheaps" 
+2015-10-31: ! public: fix "sys cbc" and "sys sqlheaps"
 2015-10-29: + oracle: new command "ora redef"
             ! public: fix repository(missing history)
 2015-10-28: ! public: minor fixes;rename jsch-0.1.5.3.jar as jsch.jar
@@ -567,11 +569,11 @@
 2015-09-03: + public: SSH: new "set term" to set the remote term type of SSH.
             + public: new "set promptsubcolor" to set the prompt color for subsystem(SSH e.g.)
             + public: SSH: support SSH login via config file data\jdbc_url.cfg
-            ! public: fix the occasionally "missing bytes" issue 
+            ! public: fix the occasionally "missing bytes" issue
             + public: use ANSICON as the default ANSI color parser(original is jline)
-2015-08-30: + public: SSH: new command "ssh -i" to enter SSH interactive mode 
+2015-08-30: + public: SSH: new command "ssh -i" to enter SSH interactive mode
             + public: SSH: new command "ssh forward" so that db is able to connect via SSH(see also "ssh link")
-            + public: SSH: new command "ssh conn/close/link/<command>" 
+            + public: SSH: new command "ssh conn/close/link/<command>"
             ! oracle: fix the issue of console title not sync when commit/rollback is applied
             + public: new configs "set AsyncExp/ExpPrefetch/SQLLineWidth/CSVSep" for export(SQL2CSV/SQL2FILE)
             * public: Multi-threads processing on sql2csv/sql2file to speed up extraction performance
@@ -584,7 +586,7 @@
 2015-08-27: + oracle: merge from https://github.com/anjuls/dbcli.git
 2015-08-26: ! oracle: use OracleDataSource instead of DriverManager
 2015-08-14: ! oracle: minor bug fix
-            * oracle: auto create corresponding <service name> sub-folder under the cache directory 
+            * oracle: auto create corresponding <service name> sub-folder under the cache directory
 2015-07-19: ! public: minor bug fixes
             * public: enable G1 garbage collector in dbcli.bat
 2015-07-17: ! public: performance and memory improvement for sql2csv,sql2file,csv2sql
@@ -593,7 +595,7 @@
 2015-07-12: ! oracle: minor fixes
             + public: new command "chart" to generate graph charts
 2015-07-12: + oracle: new command "ora deptree2" and "ora prof"
-2015-07-05: + oracle: new command "ora liblock" and "sys liblock" 
+2015-07-05: + oracle: new command "ora liblock" and "sys liblock"
 2015-07-03: ! oracle: fixes on "desc" and "ora" commands
 2015-06-27: * oracle: enhancement and performance tuning on "ora size"
 2015-06-26: ! public: update to latest consolez, which removes the "Administrator:" prefix from tab titles
@@ -610,20 +612,20 @@
 2015-05-17: ! oracle: update "ora rman"
 2015-04-03: ! public: fix issue when run another script from one script
             * oracle: rename "sqlslope" as "awrslope"
-2015-04-03: ! oracle: fix the logics of AWR-related commands 
+2015-04-03: ! oracle: fix the logics of AWR-related commands
 2015-03-28: ! public: fix the historical commands issue
             * all   : update the help messages for some existing commands
             * oracle: sp scripts: parameters _WORK_DIR_/_FILE_DIR_/_SQLPLUS_DIR_/FILE_OUTPUT_DIR
             ! oracle: sync edb360, and partial fix on "sp sqld"
             ! public: minor fixes on public modules
-            * oracle: update on "ora sqlslope" 
+            * oracle: update on "ora sqlslope"
             + oracle: include edb360,sqld360 and sqlhc
             + oracle: ora command "sqlslope" to show the summary of performance changed sqls during a specific period
             + oracle: sqlplus commands: sqlhc/sqldx/sqlhcxec. Refer to MOS#1366133.1
-            + oracle: "sp" command to run SqlPlus scripts under folder "sqlplus" 
+            + oracle: "sp" command to run SqlPlus scripts under folder "sqlplus"
             ! public: minor fixes on cancel statement and def/connect/sqlplus commands
 2015-03-27: + public: support CTRL +D or "q" to abort the running command
-            + public: support custimize & predefine a connection, something like Oracle tnsnames, refer to "data\jdbc_url_sample.cfg" 
+            + public: support custimize & predefine a connection, something like Oracle tnsnames, refer to "data\jdbc_url_sample.cfg"
 2015-03-22: + public: support IBM JRE 1.7+
             + public: support config file(data\init.cfg) which is fully managed by end user,refer to init_sample.cfg
 2015-03-22: ! public: fix the jansi cannot be loaded issue in some machines
@@ -644,19 +646,19 @@
 2015-03-07: + new command "ora logmnr"
             ! move snap,ora,var,def,print,save,print,accept commands into public commands, use inherit instead
 2015-02-08: * -noverify -XX:-UseAdaptiveSizePolicy -XX:+UseParallelGC options in "dbcli.bat"
-            + new command "snap segstat" 
-            * update on "ora ddl" to allow specifying the file extension name 
+            + new command "snap segstat"
+            * update on "ora ddl" to allow specifying the file extension name
             ! minor fixes according to 12c
             * update command "loadtrace" to remove the reference to "utl_file"
             + new "unwrap" command to unwrap oracle procedures/function/etc
-            ! fix "loadtrace alert" for Oracle 12c 
+            ! fix "loadtrace alert" for Oracle 12c
 2015-02-01: ! fixes on "ora space"(partial)
             * error message improvement
 2015-02-07: ! "ora" command fully supports accessing the dirs that not belong to the "ora" directory, i.e. "ora -h @","ora -p @","ora @"
             ! fixes on error of "ora actives" when active sql texts contain char "\0"
             ! fixes on unexpected layouts when the dbcli instance doesn"t support ansi color for unknown reason
             ! fixes on "ora space"
-2015-02-01: + "ctrl + d" to abort inputting command 
+2015-02-01: + "ctrl + d" to abort inputting command
             + supports "loadtrace alert" to extract alert log in local instance, supports extracting a specific MB data from the trace file
             ! fixes on awrdump/addmdump/ashdump commands
             * move 32 bit dlls into "x86" directory
@@ -670,7 +672,7 @@
             + new command "ora latchprof"(Tanel Poder)
             + new command "ora block2rowid" and "ora io"
 2015-01-24: * performance tuning on "ora actives" command
-            + Additional "-a" option on "login" command, to set alias name of an existing account 
+            + Additional "-a" option on "login" command, to set alias name of an existing account
 2015-01-23: command "ora deptree" to show dependence tree
             performance tuning on "desc" command
 2015-01-13: Updates on some ora scripts; add "Save" command
@@ -682,7 +684,7 @@
             fix on binding variables when it is referenced more than once
 2014-11-15: show binding variables in "ora plan"
 2014-11-14: "ora @<file> [parameters]" syntax to allow run scripts that not belongs to the "ora" folder
-            add command "accept" and parameter "define" 
+            add command "accept" and parameter "define"
 2014-11-12: changes on var/def command, allow setting the description of the variables
             add "SQLCACHESIZE" parameter for database
 2014-11-12: add "print" command and "PrintVar" parameter for the variables(command var/def)
@@ -694,7 +696,7 @@
 2014-11-10: update on "itv" command
 2014-11-09: "loadtrace" add the "default" option to dump the trace file for current session
 2014-11-08: rename password.lua as login.lua and update the format of the account name
-2014-11-07: switch from ojdbc6 to ojdbc7(12.1.0.2) 
+2014-11-07: switch from ojdbc6 to ojdbc7(12.1.0.2)
 2014-11-05: smartly determine if "alias" /"grep" is cross-line command
             performance tuning on "ora actives"
             new ora script "ashplan", and add "Ord" field into "xplan" and "ora plan"
@@ -703,7 +705,7 @@
 2014-08-21: add command "addmdump","awrdump","ashdump" to extract ADDM/AWR/ASH report into "cache" folder
 2014-08-20: add "sqlprof" command to extract SQL profile from AWR/memory/SQL Set/SPM/profile
 2014-08-19: add "-p" option for "set" command to permanently save the configurations
-2014-08-18: settings "prompt_color","command_color","headcolor" for JLine 
+2014-08-18: settings "prompt_color","command_color","headcolor" for JLine
 2014-07-20: small fixes
 2014-05-22: "color_dbcli.bat" to support jline console
 2014-05-20: fix error for "set rowdel"
@@ -721,5 +723,5 @@
 2014-05-07: Enhanced the "oracle" module related to inherit
 2014-05-06: Renamed module "matrix" to "grid"
 =======================Uploaded to github and begin v0.1==============================
-2014-04-15: Completion of the framework, common functions and scripts. 
+2014-04-15: Completion of the framework, common functions and scripts.
 2014-03-02: Start dev in order to reduce the duplicated DBA works.

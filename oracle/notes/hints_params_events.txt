@@ -244,6 +244,7 @@ Parameters
     _optimizer_ansi_join_lateral_enhance: turn off decorrelate feature (VW_DCL)
     client_statistics_level: set to off to disable client statistics collection on frequent logon system
     _send_close_with_block: fix "gc current request" for some cases in 12.2
+    _kks_reuse_ful_child_cursor: set to 3 to fix library cache lock issue since patch 35225536(19.22)
 Events:
     turn off space search cache to single block read on inserting: alter session set events '10019 trace name context forever, level 1'
     enable space scan optimization for clustered table to reduce insert overhead: alter session set events '12953 trace name context forever, level 1'
@@ -311,8 +312,7 @@ Hints:
     pq_filter(serial/hash/random/none): Random:lef-skew handling; Hash:left-skew handling+caching; none:left,right both clumped,no skew handling; serial:_px_filter_parallelized=false
     system_stats(mbrc=<num> ioseektim=<num> iotfrspeed=<num>): change system stats for a specific sql, or simply change mbrc via _db_file_optimizer_read_count
     tracing(strip|dump,<plan line id>): elimiates the data output of specific row-source of the execution plan, mainly used for testing SQL performance
-    _kks_reuse_ful_child_cursor: set to 3 to fix library cache lock issue since patch 35225536(19.22)
-
+    NO_OPT_ADV_SAMP: disable dynamic sampling(statement level)
 Fix Controls:
     13583722/16726844: impact the CBO behaviour for incr stats, ref: https://hourim.wordpress.com/2019/11/21/incremental-histogram-and-fix-control/
     16923858:  Display timings in Optimizer trace(10053) when over 10^<value> microsec
@@ -327,6 +327,7 @@ Fix Controls:
     8619631 :  Allow hash aggregation for insert select except for plsql calls
     13905599:  enable(or _optimizer_use_gtt_session_stats=false) to disable sharing execution plan for GTT across sessions which could bypass dynamic sampling on GTT and thus lead to wrong execution plan
     28345522:  Long Parse Time and excessive memory for Query with Multiple Tables in Join Order
+    27261477: 0 to reduce parse time when table degree property > 1
     8644935 :  disable to fix the skew/wrong result issue when execution plan has either "UNION ALL" and "BROADCASE/HASH LOCAL"
     30786641:  default 0, enable to support JPPD within lateral view(VW_LAT)
     33381775:  Resolves lack of null skew handling for PX HASH-HASH distribution in DML or Bloom Filter(patch 33408482 since 19.11)

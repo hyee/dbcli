@@ -890,11 +890,11 @@ function parser:__onload()
     local help=[[Analyze 10046 SQL trace. Type 'help @@NAME' for more detail.
 Usage: @@NAME {open <file|dir>|close|summary [<sort>]|sql <sql_id>}
 [| grid:{topic='List of 10046 Commands'}
- | Command | Description |
- | open <file path>|<directory> | Load one trace or every .trc in the directory |
- | close | Drop the loaded session |
- | summary [<sort>] | List SQLs and top 10 events. Sort words mimic tkprof (prsela, exeela, fchela, ...) |
- | sql <sql_id> | tkprof-style report for one SQL |
+         | Command | Description |
+         | open <file path>\|<directory> | Load one trace or every .trc in the directory |
+         | close | Drop the loaded session |
+         | summary [<sort>] | List SQLs and top 10 events. Sort words mimic tkprof (prsela, exeela, fchela, ...) |
+         | sql <sql_id> | tkprof-style report for one SQL |]
 ]]
     env.set_command(self,self.name,help,self.run_command,false,5)
 end

@@ -86,6 +86,20 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
               decode(grouping_id(TABLESPACE_NAME,file_id),0,MAX(F.ATTRS),1,MAX(T.ATTRS)) attrs
       FROM( SELECT a.*,row_number() over(partition by tablespace_name,loc order by 1) loc_seq
             FROM (
+                /*
+                SELECT b.name tablespace_name,
+                       SUM(a.KTTEFINFOUSP * c.block_size) used_size,
+                       SUM(a.KTTEFINFOSIZE * c.block_size) file_size,
+                       SUM(a.KTTEFINFOMSIZE * c.block_size) max_size,
+                       ROUND(100 * SUM(a.KTTEFINFOUSP) / SUM(a.KTTEFINFOMSIZE), 2) used_pct,
+                       b.CON_ID
+                FROM   X$KTTEFINFO a, v$tablespace b, cdb_tablespaces c
+                WHERE  b.ts# = a.KTTEFINFOTSN
+                AND    b.con_id = a.con_id
+                AND    b.con_id = c.con_id
+                AND    b.name = c.tablespace_name
+                GROUP BY b.name,b.con_id;
+                 */
                 SELECT /*+no_merge no_expand outline_leaf no_push_pred(a) use_hash(b a c)
                          opt_param('_optimizer_sortmerge_join_enabled','false')
                          opt_param('optimizer_index_cost_adj' 1000)

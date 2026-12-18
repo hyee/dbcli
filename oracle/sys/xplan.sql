@@ -131,8 +131,8 @@ BEGIN
                 ORDER  BY nvl2(bind_data,1,2),last_active_time desc
             ) WHERE rownum<2
             UNION ALL
-            SELECT parsing_schema_name, sql_text, force_matching_signature sig, bind_data,plan_hash_value,optimizer_env
-            FROM   all_sqlset_statements a
+            SELECT parsing_schema_name nam, sql_text txt, force_matching_signature sig, bind_data br,plan_hash_value phv,optimizer_env env
+            FROM   dba_sqlset_statements a
             WHERE  sql_id = sq_id
             AND    nvl(id, sqlset_id) IN (sqlset_id, plan_hash_value)
             UNION ALL

@@ -365,6 +365,7 @@ function oracle:connect(conn_str)
             set_param(q'[events '22829 trace name context forever:19119 trace name context forever, level 0x400000']');
             set_param(q'["_fix_control"='30786641:1','22258300:1']');
             --ORA-12850 on gv$ views
+            set_param(q'["_fix_control"='36004220:1','31720959:1']');
             set_param(q'["_fix_control"='27261477:1','31069997:1']');
             --wrong result for PL/SQL Open-FOR-SELECT on gv$ views
             set_param(q'["_fix_control"='34701323:1']');
