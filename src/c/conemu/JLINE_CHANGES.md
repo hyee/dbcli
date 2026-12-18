@@ -45,3 +45,29 @@ model already does autowrap and the tab table.
 
 **Witness.** CapsDump render-entry arm asserts the strings and tputs bytes; the conemu arm still
 asserts all six absent. Three-copy identity is the terminfo gate.
+---
+
+## 2026-12-18 — `Status.update` stops pretending the bar rows are blank
+
+**Files.** `terminal/src/main/java/org/jline/utils/Status.java` (both `D:\JavaProjects\jline3.29` and
+`D:\Green\github\jline3.29`), and the `lib/Jline3.jar` entries `org/jline/utils/Status.class` +
+`org/jline/utils/Status$MovingCursorDisplay.class` (909 entries before and after, same list, only these
+two byte-different).
+
+**Why.** `Status.update` called `display.empty()` immediately before `display.update(lines)`. In this
+fork `Display.empty()` rewrites `oldLines` to spaces of the old width, so the next Display diff treats
+every cell the new row also leaves as a space as already blank and emits nothing there. When the title
+became shorter than the previous one, the previous title's tail stayed on screen: renaming the stale
+bar `Oracle - Disconnected` to `Mysql - Disconnected` left the final `d` (measured in a 120x30 real
+console window on both `windows-render` and `windows-vtp`).
+
+**Spelling.** Delete the `display.empty()` call and let `display.update` diff against the real
+`oldLines` so the removed runs are erased (upstream `Status.update` has no such call). Do NOT change
+`Display.empty()` itself: its other callers (`Console.handleResize`, `LineReaderImpl.handleSignal`) call
+it right after `clr_eos`, where telling the model the screen is blank is correct.
+
+**Witness.** Real 120x30 console (`conpty_probe window`, cmd.exe): with `set -p status on` then
+`set database mysql`, the bar shows `Mysql - Disconnected` with no trailing `d`; `env status off`
+removes the bar; `env status on` brings it back clean. `help -term` and `more`/`q` restore the bar.
+Captures: `cache/top87-probe/title-persist/`, `cache/top87-probe/title-reg/`. Before the change the
+same flow showed `Mysql - Disconnectedd` (`cache/top87-probe/title-env/on-00.txt`).

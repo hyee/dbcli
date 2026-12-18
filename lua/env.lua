@@ -1346,6 +1346,7 @@ function env.onload(...)
     end
     env.IS_ENV_LOADED=true
     console:suspend(false)
+    env.sync_status()
 end
 
 function env.unload()
@@ -1569,6 +1570,20 @@ end
 function env.reset_title()
     title_list={}
     env.set_title()
+end
+
+--The Java Console outlives an environment reload (set database/RELOAD): its JLine Status still holds the
+--previous environment's bar. Reconcile the bar with this environment after the console is resumed: an
+--"on" Status repaints it with this environment's title; an "off" Status closes it, so the old title
+--cannot survive as a zombie row (and a persisted `set -p status on` gets the new title, not the old one).
+function env.sync_status()
+    if not env.set or not env.set.STATUS then return end
+    if env.set.get("STATUS") == "on" then
+        CURRENT_TITLE = nil
+        env.reset_title()
+    else
+        console:setStatus("", "")
+    end
 end
 
 function env.ask(question,range,default)
