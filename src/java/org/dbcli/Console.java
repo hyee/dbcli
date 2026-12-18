@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -69,6 +70,32 @@ public final class Console {
     //read on the signal/event thread (callback) and written on the Lua thread (setEvents/setLua)
     private volatile ActionListener event;
     private char[] keys;
+    /* Between readLine() calls the terminal reader has no consumer: the Windows pump only enqueues keys
+       into terminal.reader() while a command (top's sleep, a running statement, an async call) holds the
+       Lua thread. Loader passes the cancelling keys (q/Q, or '*') to setEvents, so this poller consumes a
+       matching key and hands it to the listener -- the EventReader the JLine3 port dropped. Without it
+       only Ctrl+C (a signal) could abort top and a typed q stayed in the queue until the next prompt.
+       Non-matching bytes are left where they were for the line editor. */
+    private final Runnable monitor = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                ActionListener listener = event;
+                char[] wanted = keys;
+                if (listener == null || wanted == null || !pause) return;
+                int ch = input.peek(1L);
+                if (ch < 0) return;
+                for (char k : wanted) {
+                    if (k != '*' && ch != k) continue;
+                    input.read(1L);
+                    listener.actionPerformed(new ActionEvent(Console.this, ActionEvent.ACTION_PERFORMED,
+                            Character.toChars(ch).toString()));
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    };
     private final EventCallback callback;
     private ParserCallback parserCallback;
     MyParser parser;
@@ -1117,7 +1144,7 @@ public final class Console {
             this.task = null;
         }
         if (this.event != null && this.keys != null) {
-            //this.task = this.threadPool.scheduleWithFixedDelay(this.monitor, 1000, 200, TimeUnit.MILLISECONDS);
+            this.task = this.threadPool.scheduleWithFixedDelay(this.monitor, 100, 100, TimeUnit.MILLISECONDS);
         }
     }
 
