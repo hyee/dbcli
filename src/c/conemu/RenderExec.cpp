@@ -381,9 +381,11 @@ int sync_mouse(RcHandle *h, int on)
         h->nApiErrors++;
         return 0;
       }
-      /* Refresh the baseline for a later disarm/restore from the live mode we just read, minus the
-         bits we forced on.  Quick-edit stays in inBase (as on the first-arm path) so a restore
-         returns the console to what it had before we armed. */
+      /* Refresh the baseline for a later disarm/restore from the live mode just read, minus the
+         bits we are forcing on: inBase mirrors the live mode, so a restore only puts back what
+         the console actually carried.  Quick-edit is preserved in inBase only if the live mode
+         actually carries it -- JLine's updateConsoleMode() builds the mode from zero and never
+         sets ENABLE_QUICK_EDIT_MODE, unlike the first-arm path's GetConsoleMode baseline. */
       h->inBase = cur & ~need;
     }
     return 1;

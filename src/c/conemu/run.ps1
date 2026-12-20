@@ -187,7 +187,7 @@ foreach ($a in $archs) {
     # writer used to load, 'ConEmuHk' on x86 and 'ConEmuHk64' on x64.
     $hk = Join-Path $Install ('lib\{0}\ConEmuHk{1}.dll' -f $a, ($a -eq 'x86' ? '' : '64'))
     if (-not (Test-Path $hk)) {
-        Write-Host "  both-leg A/B skipped: no $hk (candidates: -Install, DBCLI_HOME, $(Split-Path -Parent (Split-Path -Parent $src)))"
+        Write-Host "  both-leg A/B skipped: no $hk (candidates: -Install, DBCLI_HOME, $(Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $src))))"
         $hk = ''
     }
     if (-not (Test-Path "$Scratch\$a\probe.dll")) { Write-Host "no $Scratch\$a\probe.dll - run build.sh first"; $rc = 1; continue }

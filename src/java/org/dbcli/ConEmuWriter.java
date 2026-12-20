@@ -145,6 +145,16 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         }
     }
 
+    /**
+     * H1-R-B: the mouse-mode bits the model currently has armed, as a mask of MOUSE_BIT_*; -1 when
+     * there is no renderer or the loaded dll cannot answer (older than the mouse-mode export).
+     * WinSysTerminal snapshots this at arm time, so the bits a program had already armed through
+     * the output stream stay the stream's and are never recorded as JLine-owned.
+     */
+    public synchronized int modelMouseModes() {
+        return nativeRenderer == null ? -1 : nativeRenderer.mouseModes();
+    }
+
     public synchronized boolean writeMouseMode(org.jline.terminal.Terminal.MouseTracking tracking) {
         if (nativeRenderer == null) {
             return false;

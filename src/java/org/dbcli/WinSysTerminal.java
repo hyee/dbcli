@@ -328,8 +328,10 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
 
     /** H1-R: the mode bits JLine's own line editor (LineReaderImpl Option.MOUSE) armed through
      *  trackMouse below, as a mask of ConEmuWriter.MOUSE_BIT_* (0 when JLine armed nothing). The A1
-     *  stream-armed contract owns every other bit, so the unconditional trackMouse(Off) in
-     *  LineReaderImpl cleanup clears only the bits recorded here and leaves the program's alone. */
+     *  stream-armed contract owns every other bit; H1-R-B: a bit the program had already armed
+     *  through the output stream before a JLine arm stays the stream's and is not recorded here,
+     *  so the unconditional trackMouse(Off) in LineReaderImpl cleanup clears only what JLine
+     *  itself added and leaves the program's own modes -- ?1006h included -- alive. */
     private final AtomicInteger jlineMouseBits = new AtomicInteger(0);
 
     /* H1: AbstractWindowsTerminal.trackMouse only records the flag and updates the console mode; the
@@ -339,21 +341,35 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
        H1-R: what JLine set is recorded as a mode-bit mask, and Off clears only those bits through
        writeMouseDisable -- a program that armed ?1003h/?1006h through the stream keeps them live
        across a LineReaderImpl cleanup cycle instead of the old full-disable sequence killing them.
+       H1-R-B: at arm time the model is asked which bits are already armed (modelMouseModes, -1 when
+       the dll cannot answer) and those pre-existing stream-armed bits are excluded from the record,
+       so JLine's Normal arm on top of a program's ?1003h/?1006h owns only 1000/1005 and its Off
+       cannot downgrade the program's SGR reports to the legacy X10 format. When the model cannot
+       answer, every armed bit is recorded, as before.
+       trackMouse is synchronized: the query, the write and the record update are one step, so an
+       arm and an Off from different threads cannot interleave and lose or clear the wrong bits.
        The renderer is fed before super so that on Off its sync_mouse restore of the console input
        mode (the renderer's saved inBase) is overwritten by super's own updateConsoleMode. */
     @Override
-    public boolean trackMouse(MouseTracking tracking) {
+    public synchronized boolean trackMouse(MouseTracking tracking) {
         if (consoleWriter != null) {
             if (tracking == MouseTracking.Off) {
                 final int mask = jlineMouseBits.get();
                 if (mask != 0 && consoleWriter.writeMouseDisable(mask)) {
-                    /* Clear only the bits captured above: an arm racing with this Off keeps its own. */
+                    /* Synchronized, so no arm can race this clear; only the recorded JLine bits go. */
                     jlineMouseBits.updateAndGet(v -> v & ~mask);
                 }
             } else {
                 final int bits = ConEmuWriter.mouseModeBits(tracking);
-                if (bits != 0 && consoleWriter.writeMouseMode(tracking)) {
-                    jlineMouseBits.updateAndGet(v -> v | bits);
+                if (bits != 0) {
+                    /* Before writing: the modes the stream already armed are the stream's. */
+                    final int before = consoleWriter.modelMouseModes();
+                    if (consoleWriter.writeMouseMode(tracking)) {
+                        final int owned = before >= 0 ? (bits & ~before) : bits;
+                        if (owned != 0) {
+                            jlineMouseBits.updateAndGet(v -> v | owned);
+                        }
+                    }
                 }
             }
         }

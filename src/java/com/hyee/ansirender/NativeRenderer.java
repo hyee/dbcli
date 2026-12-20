@@ -476,6 +476,32 @@ public final class NativeRenderer {
 
     private static native int encodeFocus0(long h, int focused, char[] out);
 
+    /* ------------------------------------------- H1-R-B: the model's mouse-mode query seam -----------
+     *
+     * WinSysTerminal records the mouse modes JLine itself armed, so its trackMouse(Off) can disarm
+     * those and leave a program's stream-armed modes alone. The modes a program had already armed
+     * before JLine's arm are the stream's, not JLine's; the arm asks the model for its current mask
+     * here and excludes those pre-existing bits from what it records. A dll older than this export
+     * cannot answer: -1 says "unknown" and the caller falls back to recording every bit it armed. */
+
+    /**
+     * The mouse-mode bits the model currently has armed, in the vocabulary of ConEmuWriter.MOUSE_BIT_*
+     * (bit0=1000, bit1=1002, bit2=1003, bit3=1005, bit4=1006). Used for host ownership bookkeeping at
+     * arm time; -1 when unavailable (no live model, or a library older than this export).
+     */
+    public synchronized int mouseModes() {
+        if (h == 0) {
+            return -1;
+        }
+        try {
+            return mouseModes0(h);
+        } catch (UnsatisfiedLinkError e) {
+            return -1;
+        }
+    }
+
+    private static native int mouseModes0(long h);
+
     /** Once per process, and never on the pump's critical path louder than one line: a jar newer than its
      *  dll loses the injection seam, not the session -- the caller falls back to what it always did. */
     private static void reportMissingEncode(UnsatisfiedLinkError e) {

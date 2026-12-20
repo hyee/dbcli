@@ -578,6 +578,27 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeFocus0(
   return n;
 }
 
+/* Which mouse modes the program had already armed through the stream before JLine arms its
+   own (g->carried.mouseModes, raw Render.cpp mouseBit order), exposed as the compact mask
+   Java's ConEmuWriter already knows so JLine's Off clears only the modes it newly added:
+   bit0=1000, bit1=1002, bit2=1003, bit3=1005, bit4=1006.  Other modes (9/1004/1015/1016)
+   are deliberately not reported.  Returns -1 only when there is no live model behind ph. */
+JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_mouseModes0(
+    JNIEnv *env, jclass cls, jlong ph)
+{
+  (void)env; (void)cls;
+  RcHandle *h = handle(ph);
+  if (!h || !h->g) return -1;
+  const uint16_t m = h->g->carried.mouseModes;
+  jint out = 0;
+  if (m & (1u << 1)) out |= 1 << 0; /* 1000 */
+  if (m & (1u << 2)) out |= 1 << 1; /* 1002 */
+  if (m & (1u << 3)) out |= 1 << 2; /* 1003 */
+  if (m & (1u << 5)) out |= 1 << 3; /* 1005 */
+  if (m & (1u << 6)) out |= 1 << 4; /* 1006 */
+  return out;
+}
+
 JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_taskbar0(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
