@@ -109,7 +109,7 @@ static void no_orphan(const RcGrid *g, int row, const char *ctx)
   }
 }
 
-static char g_corpus[768][128];
+static char g_corpus[1024][128];
 static int g_ncorpus;
 
 static void corpus_add(const char *s)
@@ -605,6 +605,23 @@ static void gm_charset()
   eq_u("ESC ( B restores", RC_CELLS(&g, 0)[1].ch, 'q', "default set");
   eq_u("and neither designator is counted", g.nUnsupported[RC_UN_SUP], 0,
        "the smacs/rmacs path is modelled; a count here would make the census unreadable as a ratio");
+  {
+    static const uint16_t dec[31] = {
+      0x2666, 0x2592, 0x2409, 0x240C, 0x240D, 0x240A, 0x00B0, 0x00B1,
+      0x2424, 0x240B, 0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x23BA,
+      0x23BB, 0x2500, 0x23BC, 0x23BD, 0x251C, 0x2524, 0x2534, 0x252C,
+      0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00B7
+    };
+    uint16_t buf[31];
+    rc_reset(&g, 40, 4, 0x07);
+    put(&g, "\033(0");
+    for (int i = 0; i < 31; i++) buf[i] = (uint16_t)(0x60 + i);
+    putu(&g, buf, 31);
+    for (int i = 0; i < 31; i++)
+      eq_u(S("DEC special graphics 0x%02X", 0x60 + i), RC_CELLS(&g, 0)[i].ch, dec[i],
+           "ghostty charsets.zig:59-79 / wezterm performer.rs:73-101 / MSFT charsets.hpp:412-444 "
+           "DecSpecialGraphics, all 31 positions");
+  }
 
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033)0q");
@@ -1638,6 +1655,22 @@ static void geo_gaps(void)
        "the previous value stays: overwriting a directory with the root would be an act nobody sent");
   put(&g, "\033]7;\007");
   eq_u("and so is an empty payload", (unsigned)g.carried.nCwd, 11u, "path_is_legal's own rule, shared with 9;9");
+
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033]7;/tmp/bel\007");
+  eq_u("BEL-terminated OSC 7 stores the path", (unsigned)g.carried.nCwd, 8u, "/tmp/bel");
+  put(&g, "\033]7;/tmp/st\033\\");
+  eq_u("ST-terminated OSC 7 stores the path", (unsigned)g.carried.nCwd, 7u, "/tmp/st");
+  put(&g, "\033]7;/tmp/sub\032");
+  eq_u("SUB abandons OSC 7 without storing", (unsigned)g.carried.nCwd, 7u, "the earlier value stays");
+  eq_u("and the abandoned OSC votes other OSC once", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 1u, "");
+  put(&g, "\033]7;/tmp/can\030");
+  eq_u("CAN abandons OSC 7 without storing", (unsigned)g.carried.nCwd, 7u, "");
+  eq_u("and votes other OSC once", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 2u, "");
+  put(&g, "\033]7;/tmp/esc\033[31m");
+  eq_u("a non-ST ESC abandons OSC 7 without storing", (unsigned)g.carried.nCwd, 7u, "");
+  eq_u("and votes other OSC once", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 3u, "");
+  eq_u("the CSI after the abandoned OSC still ran", (unsigned)g.sgr.fg, 1u, "31 sets red");
   grid_ok(&g, "geo_gaps");
 }
 
@@ -2227,6 +2260,21 @@ static void geo_surrogates()
   const uint16_t low = 0xDE00;
   putu(&g, &low, 1);
   eq_u("a lone low surrogate", RC_CELLS(&g, 0)[0].ch, 0xFFFD, "");
+
+  rc_reset(&g, 20, 3, 0x07);
+  {
+    static const uint16_t zero_a[2] = {0xDB40, 0xDD00};  /* U+E0100 VARIATION SELECTOR-17, Mn */
+    static const uint16_t zero_b[2] = {0xD834, 0xDD73};  /* U+1D173 MUSICAL SYMBOL BEGIN BEAM, Cf */
+    putu(&g, zero_a, 2);
+    eq_u("a zero-width astral changes no cursor", (unsigned)g.cx, 0, "U+E0100 has width 0");
+    eq_u("writes no cell", g.nCells, 0, "");
+    eq_u("is not counted as an astral paint", g.nAstral, 0, "the cell count is what nAstral reports on");
+    eq_u("and leaves the first cell untouched", RC_CELLS(&g, 0)[0].ch, ' ', "");
+    putu(&g, zero_b, 2);
+    eq_u("the second zero-width astral also writes nothing", g.nCells, 0, "U+1D173 has width 0");
+    eq_u("and still does not move", (unsigned)g.cx, 0, "");
+    eq_u("nor is it counted", g.nAstral, 0, "");
+  }
 }
 
 static void geo_census()
@@ -2644,11 +2692,12 @@ static void geo_cursor()
 
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;10s");
-  eq_u("setup: a left/right band homes to its left edge", (unsigned)g.cx, 4, "");
-  put(&g, "\033[8a");
+  eq_u("setup: without origin the margin pair homes to the page corner", (unsigned)g.cx, 0,
+       "DECSLRM homes, and origin off means column 1 is the page's own (ghostty setCursorPos :2542-2567)");
+  put(&g, "\033[5G\033[8a");
   eq_u("HPR is not confined by the right margin", (unsigned)g.cx, 12,
        "I33: HPR/VPR clamp to the viewport, not the scroll band -- CUF would have stopped at column 9");
-  put(&g, "\033[?69h\033[5;10s\033[8C");
+  put(&g, "\033[?69h\033[5;10s\033[5G\033[8C");
   eq_u("CUF still stops at the right margin", (unsigned)g.cx, 9, "the confined twin; HPR is the one that walks out");
   put(&g, "\033[2G");
   eq_u("CHA without origin addresses the page, not the band", (unsigned)g.cx, 1,
@@ -2663,7 +2712,7 @@ static void geo_cursor()
   eq_u("HPA under origin is the same column as CHA", (unsigned)g.cx, 8, "left 4 + 5 - 1");
 
   rc_reset(&g, 20, 8, 0x07);
-  put(&g, "\033[?69h\033[5;10s\033[8a");
+  put(&g, "\033[?69h\033[5;10s\033[5G\033[8a");
   eq_u("setup: HPR left the band", (unsigned)g.cx, 12, "");
   put(&g, "\033[3d");
   eq_u("VPA without origin keeps an out-of-band column", (unsigned)g.cx, 12,
@@ -3349,6 +3398,31 @@ static void rebuild_consequences()
        "band is no band -- same convention DECSTBM itself uses when the stream asks for the whole screen");
 
   rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[?69h\033[5;16s");
+  {
+    RcCarried keep = g.carried;
+    const int oC = g.cols, oR = g.rows, oW = g.winRows;
+    rc_reset_hist(&g, 20, 6, 0, 0x07);
+    g.carried = keep;
+    g.cx = 1;
+    carried_readopt(&g, oC, oR, oW);
+  }
+  eq_u("readopt keeps an origin-off cursor on the page, not in the band", (unsigned)g.cx, 1,
+       "origin off clamps to 0..cols-1; the old clamp pulled column 1 into left margin 4");
+  rc_reset(&g, 20, 6, 0x07);
+  put(&g, "\033[?69h\033[5;16s\033[?6h");
+  {
+    RcCarried keep = g.carried;
+    const int oC = g.cols, oR = g.rows, oW = g.winRows;
+    rc_reset_hist(&g, 20, 6, 0, 0x07);
+    g.carried = keep;
+    g.cx = 16;
+    carried_readopt(&g, oC, oR, oW);
+  }
+  eq_u("readopt still clamps an origin-on cursor to the right margin", (unsigned)g.cx, 15,
+       "origin on keeps the margin clamp");
+
+  rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[3;5HX");
   put(&g, "\033" "7");
   {
@@ -3884,8 +3958,10 @@ static void geo_margins()
   eq_u("DECLRMM on, then DECSLRM: the pair is stored", (unsigned)g.carried.marginSet, 1, "");
   eq_u("the left margin is column 4 (0-based)", (unsigned)g.carried.leftMargin, 4, "");
   eq_u("the right margin is column 15", (unsigned)g.carried.rightMargin, 15, "");
-  eq_u("and a valid pair homes the cursor to the left margin", (unsigned)g.cx, 4,
-       "DEC's VT420 rule; MSFT passes homeCursor=true from the `CSI s` arm");
+  eq_u("and a valid pair homes to the page corner while origin is off", (unsigned)g.cx, 0,
+       "DECSLRM homes, but origin off means column 0 (ghostty setCursorPos :2542-2567; wezterm "
+       "set_cursor_pos :1104-1142 adds the left margin only under dec_origin_mode; MSFT CursorPosition "
+       "passes clampInMargins=false)");
   eq_u("on the first row", (unsigned)g.cy, 0, "");
   eq_u("and nothing in this cost a census vote", g.nUnsupported[RC_UN_MODE], 0,
        "a mode and a sequence that both have bodies must not read as refusals");
@@ -4049,9 +4125,13 @@ static void geo_margins()
   eq_u("the narrowing did not eat the glyph outside the band", RC_CELLS(&g, 0)[10].ch, 0x4E00,
        "margins do not erase what they hide -- if this reads blank, DECSLRM grew an erase it was never given");
   eq_u("the head stays a head", RC_CELLS(&g, 0)[9].attr & RC_LVB_LEADING, (unsigned)RC_LVB_LEADING, "");
-  eq_u("and DECSLRM homes the cursor onto the band's left edge", (unsigned)g.cx, 4,
-       "the first reading of this leg called 4 a bug and the design was right: `CSI s` homes (MSFT's "
-       "homeCursor), so a glyph left outside the band is left there by the narrowing, not by a move");
+  eq_u("and DECSLRM homes the page corner while origin is off", (unsigned)g.cx, 0,
+       "MSFT CursorPosition passes clampInMargins=false (adaptDispatch.cpp:447-450) and the clamp block at "
+       ":366 needs false || Origin; `CSI s` homes, but the home column is 0 until origin mode says otherwise");
+  put(&g, "\033[?6h\033[5;10s");
+  eq_u("the same pair under origin homes onto the band's left edge", (unsigned)g.cx, 4,
+       "origin on makes the left margin column 1");
+  put(&g, "\033[?6l");
   put(&g, "\033[1;10HX");
   eq_u("the write lands on the band's last column", RC_CELLS(&g, 0)[9].ch, 'X', "");
   eq_u("and the orphan it created is healed", RC_CELLS(&g, 0)[10].attr & RC_LVB_TRAILING, 0u,
@@ -4070,6 +4150,8 @@ static void geo_margins()
   eq_u("the saved position is the addressed one", (unsigned)g.cx, 11, "");
   put(&g, "\033[?6l\033[1;1H");
   eq_u("leaving origin walks the cursor to the page's own corner", (unsigned)g.cy, 0, "");
+  eq_u("and the page's own column", (unsigned)g.cx, 0,
+       "origin off clamps to the viewport, not the left margin (the old unconditional clamp left 4 here)");
   put(&g, "\0338");
   eq_u("and the restore brings the mode back with it", (unsigned)g.carried.originMode, 1,
        "MSFT stores IsOriginModeRelative with the position (:481) and restores it (:497)");
@@ -6731,7 +6813,8 @@ static void geo_fixes_86(void)
   eq_u("CUB outside the left margin stops at the page edge", (unsigned)g.cx, 0u, "not pulled to the left margin");
   rc_reset(&g, 20, 6, 0x07);
   putraw(&g, "\033[?69h\033[5;16s");
-  eq_u("setup: margins home the cursor onto the left margin", (unsigned)g.cx, 4u, "");
+  eq_u("setup: without origin the margin pair homes to the page corner", (unsigned)g.cx, 0u, "");
+  putraw(&g, "\033[5G");
   putraw(&g, "\033[D");
   eq_u("CUB inside the band stops at the left margin", (unsigned)g.cx, 4u, "");
 

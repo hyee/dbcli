@@ -7,7 +7,7 @@
 #include "Paint.h"
 #include "Render.h"
 
-#define RENDER_BUILD "render-2026-12-20-93"
+#define RENDER_BUILD "render-2026-12-20-94"
 enum
 {
   RENDER_GIVEUP = -1,
@@ -90,6 +90,7 @@ typedef struct RcHandle
   int faultRun;
   int faultScratch;
   int faultInputDisable;
+  int faultRead;
   DWORD syncSince;
   int   syncHolding;
   int lastReason;

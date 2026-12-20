@@ -151,6 +151,15 @@ public class SubSystem {
         }
     }
 
+    /* Progress/fallback lines must go through the renderer-aware Output, not the raw console handle:
+       System.out bypasses render.dll's model and desyncs its cells. Console.writer may be null in unit
+       contexts; the fallback keeps the old behaviour there. Output.println flushes and is thread-safe. */
+    private static void println(String s) {
+        Output w = Console.writer;
+        if (w != null) w.println(s);
+        else System.out.println(s);
+    }
+
     String getBuff(boolean wait) throws Exception {
         if (wait) waitCompletion(false);
         synchronized (this.buff) {
@@ -274,7 +283,7 @@ public class SubSystem {
                 determinPromptCount = Math.min(Math.max(100, count), 1000);
                 idleTimeout = 0L;
                 lastLine = null;
-                if (!isBreak) System.out.println("    Start to execute, please wait...");
+                if (!isBreak) println("    Start to execute, please wait...");
                 StringBuilder builder = new StringBuilder();
                 for (int i = 0; i < count; i++) {
                     builder.append(command);
@@ -283,7 +292,7 @@ public class SubSystem {
                 write(c);
                 if (!isBreak) {
                     lock = new CountDownLatch(1);
-                    System.out.println("    Fetching output, please wait...");
+                    println("    Fetching output, please wait...");
                     running = true;
                     lock.await();
                     running = false;
@@ -299,7 +308,7 @@ public class SubSystem {
                     if (isBreak) break;
 
                     if (i % 10 == 0)
-                        System.out.println("    Executing " + command.substring(0, c.length - 1) + ": round #" + i);
+                        println("    Executing " + command.substring(0, c.length - 1) + ": round #" + i);
 
                     lastOutputTs = 0L;
                     write(c);
@@ -493,7 +502,7 @@ public class SubSystem {
             } else {
                 byte[] bytes = new byte[buffer.remaining()];
                 buffer.get(bytes);
-                System.out.println(new String(bytes, Charset.defaultCharset()));
+                println(new String(bytes, Charset.defaultCharset()));
                 if (closed) {
                     isWaiting = false;
                     CountDownLatch rl = responseLock, lk = lock;

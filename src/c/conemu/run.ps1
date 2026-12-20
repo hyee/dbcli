@@ -7,6 +7,10 @@
 # java source tree it ships from (D:\JavaProjects\jline3.29\dbcli\src) -- so javac needs that root on its
 # sourcepath. The gate would otherwise be testing its own copy of the declarations, which is how an ABI can
 # go unbuilt and a gate stay green.
+#
+# By default the DLL each arch is tested against is also checked against the one the install tree ships
+# (lib\<arch>\render.dll): a mismatch in md5 or RENDER_BUILD stamp fails the run. Pass -SkipDeployCheck for
+# a pre-deploy scratch run where the pair is expected to differ.
 param(
     [ValidateSet('x86', 'x64', 'both')] [string]$Arch = 'both',
     [string]$Scratch = 'D:\dbcli\cache\native-probe',
@@ -18,12 +22,46 @@ param(
     # runs its own build, so without this path there is no comparison between what the gate tested and what ships.
     [string]$DbcliJar = '',
     [switch]$SkipJarCheck,
-    [switch]$SkipWidthCheck
+    [switch]$SkipWidthCheck,
+    [switch]$SkipDeployCheck
 )
+
+function Get-RenderStamp([string]$Path) {
+    if (-not (Test-Path $Path)) { return '<missing>' }
+    $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($Path))
+    $m = [regex]::Match($text, 'render-\d{4}-\d{2}-\d{2}-\d+')
+    if ($m.Success) { return $m.Value }
+    return '<no RENDER_BUILD stamp>'
+}
+
+function Test-DeployedRender([string]$Arch, [string]$Tested, [string]$Shipped) {
+    if (-not (Test-Path $Tested)) {
+        Write-Host "  DEPLOYED CHECK: FAILED -- no tested render.dll at $Tested"
+        return $false
+    }
+    if (-not (Test-Path $Shipped)) {
+        Write-Host "  DEPLOYED CHECK: FAILED -- no shipped render.dll at $Shipped (pass -SkipDeployCheck for a pre-deploy run)"
+        return $false
+    }
+    $ht = (Get-FileHash -Algorithm MD5 -Path $Tested).Hash
+    $hs = (Get-FileHash -Algorithm MD5 -Path $Shipped).Hash
+    $st = Get-RenderStamp $Tested
+    $ss = Get-RenderStamp $Shipped
+    if ($ht -ne $hs -or $st -ne $ss) {
+        Write-Host "  DEPLOYED CHECK: FAILED -- the DLL the gate tests ($Arch) is not the one the install ships"
+        Write-Host "    tested   $Tested  md5=$ht stamp=$st"
+        Write-Host "    shipped  $Shipped  md5=$hs stamp=$ss"
+        Write-Host '    deploy this build, or pass -SkipDeployCheck for a pre-deploy scratch run'
+        return $false
+    }
+    Write-Host "  DEPLOYED CHECK: ok -- tested and shipped $Arch render.dll are the same file (md5=$ht stamp=$st)"
+    return $true
+}
 
 $src  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $jdk  = @{ x86 = 'D:\jdkx86'; x64 = 'D:\jdkx64' }
 $rc   = 0
+$archs = if ($Arch -eq 'both') { @('x86', 'x64') } else { @($Arch) }
 
 if (-not $Install) { $Install = $env:DBCLI_HOME }
 if (-not $Install) { $Install = (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $src))) }
@@ -46,6 +84,16 @@ if (-not $JavaSrc) {
     }
 }
 Write-Host "java source tree: $JavaSrc"
+
+# The installed DLLs' stamps, printed before any leg runs so a comparison of totals names the right build.
+foreach ($a in $archs) {
+    $deployed = Join-Path $treeRoot "lib\$a\render.dll"
+    if (Test-Path $deployed) {
+        Write-Host ("  DEPLOYED: {0} stamp={1} md5={2}" -f $deployed, (Get-RenderStamp $deployed), (Get-FileHash -Algorithm MD5 -Path $deployed).Hash)
+    } else {
+        Write-Host "  DEPLOYED: no $deployed"
+    }
+}
 
 # --------------------------------------------------------------------------- width table drift
 # org/jline/utils/AnsiWidthTables.java is generated, and it is the table JLine's whole column
@@ -132,7 +180,7 @@ if ($echoed -eq $probe) {
 }
 if ($null -eq $prior -or $prior -eq '') { Set-Clipboard -Value '' } else { Set-Clipboard -Value $prior }
 
-foreach ($a in @($Arch -eq 'both' ? @('x86', 'x64') : @($Arch))) {
+foreach ($a in $archs) {
     Write-Host "=== $a ($($jdk[$a])) ==="
     # The retired fallback leg, kept only as the A/B's reference oracle: the gate names the same file the
     # writer used to load, 'ConEmuHk' on x86 and 'ConEmuHk64' on x64.
@@ -151,6 +199,11 @@ foreach ($a in @($Arch -eq 'both' ? @('x86', 'x64') : @($Arch))) {
 
     # The renderer gate: paints through render.dll and reads the cells back out of conhost.
     if (-not (Test-Path "$Scratch\$a\render.dll")) { Write-Host "no $Scratch\$a\render.dll - run build.sh first"; $rc = 1; continue }
+    if ($SkipDeployCheck) {
+        Write-Host '  DEPLOYED CHECK: skipped by -SkipDeployCheck'
+    } elseif (-not (Test-DeployedRender $a "$Scratch\$a\render.dll" (Join-Path $treeRoot "lib\$a\render.dll"))) {
+        $rc = 1
+    }
     # -g -source 8 -target 8 are build.sh's flags, repeated here deliberately. The JAR CHECK below compares the
     # NativeRenderer.class this command pulls in off -sourcepath against the one lib/dbcli.jar ships, and a
     # class file's debug tables are part of those bytes: compiling without -g produced a different hash from

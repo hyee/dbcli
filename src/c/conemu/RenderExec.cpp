@@ -351,7 +351,36 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
 
 int sync_mouse(RcHandle *h, int on)
 {
-  if (on == h->inArmed) return 1;
+  if (on == h->inArmed)
+  {
+    /* JLine writes CONIN$ through its own handle: updateConsoleMode() rebuilds the mode without
+       ENABLE_MOUSE_INPUT whenever its tracking is off, while this model can still be armed
+       (mouseModes != 0, inArmed == 1).  Re-read the live mode and reassert the arm formula when
+       the mouse/extended bits were cleared, so the next chunk heals the clobber.  Trigger only
+       on those bits (not on unrelated flag changes JLine may make), and skip the syscalls
+       entirely when mouse tracking is off. */
+    if (!on || h->in == INVALID_HANDLE_VALUE) return 1;
+    DWORD cur = 0;
+    if (!GetConsoleMode(h->in, &cur))
+    {
+      snprintf(h->lastError, sizeof h->lastError, "mouse: mode? (%lu)", (unsigned long)GetLastError());
+      h->nApiErrors++;
+      return 0;
+    }
+    const DWORD need = RC_IN_MOUSE | RC_IN_EXTENDED;
+    if ((cur & need) != need)
+    {
+      const DWORD want = (h->inBase | need) & ~(DWORD)RC_IN_QUICK_EDIT;
+      if (!SetConsoleMode(h->in, want))
+      {
+        snprintf(h->lastError, sizeof h->lastError, "mouse: rearm 0x%lx (%lu)", (unsigned long)want,
+                 (unsigned long)GetLastError());
+        h->nApiErrors++;
+        return 0;
+      }
+    }
+    return 1;
+  }
   if (!on && h->faultInputDisable)
   {
     h->faultInputDisable = 0;
@@ -437,6 +466,14 @@ int paint_flush(RcHandle *h)
   if (h->con == INVALID_HANDLE_VALUE || !view_of(h->con, &v, &csbi))
   {
     snprintf(h->lastError, sizeof h->lastError, "flush: no console (%lu)", (unsigned long)GetLastError());
+    /* This path runs before rc_plan_paint, so there is no p.reason to record and the previous
+       lastReason is left alone.  Account for the declined flush like DECLINE does: clear sync
+       and holding, count the decline, and if a mid-chunk hook already landed part of this chunk
+       return RESYNC so render() keeps that paint instead of replaying the whole chunk raw. */
+    h->nDeclines++;
+    if (g->sync) { g->sync = 0; g->nSyncDeclined++; }
+    h->syncHolding = 0;
+    if (h->landedChunk) return FLUSH_RESYNC;
     g->pendingScrolls = 0;
     rc_drop_base(g);
     return FLUSH_API;
@@ -863,8 +900,22 @@ int align_grid(RcHandle *h, int reshaped)
   rect.Right = (SHORT)(v.winL + g->cols - 1);
   rect.Top = (SHORT)readTop;
   rect.Bottom = (SHORT)(readTop + g->winRows - 1);
-  BOOL ok = ReadConsoleOutputW(h->con, buf, size, coord, &rect);
-  const DWORD readErr = ok ? 0 : GetLastError();
+  BOOL ok;
+  DWORD readErr;
+  if (h->faultRead)
+  {
+    /* Gate-only one-shot injection: simulate the host refusing the adopt read exactly like a
+       read-restricted console, without touching the model or the console. */
+    h->faultRead = 0;
+    SetLastError(ERROR_ACCESS_DENIED);
+    ok = FALSE;
+    readErr = ERROR_ACCESS_DENIED;
+  }
+  else
+  {
+    ok = ReadConsoleOutputW(h->con, buf, size, coord, &rect);
+    readErr = ok ? 0 : GetLastError();
+  }
   if (!ok && readErr != ERROR_ACCESS_DENIED)
   {
     free(buf);
@@ -891,7 +942,11 @@ int align_grid(RcHandle *h, int reshaped)
   g->carried.defAttr = h->defAttr;
   g->cx = (v.curX >= v.winL && v.curX < v.bufW) ? v.curX - v.winL : 0;
   g->cy = (v.curY >= readTop && v.curY <= readTop + g->winRows - 1) ? v.curY - base : hist;
-  g->pendingScrolls = 0;
+  /* A denied read adopted no cells: keep the model's cells, dirty rows, row state, suspicion
+     and pending scroll debt intact so a later readable adopt/flush can repaint them.  Only an
+     actual read may treat the viewport as clean.  The live geometry/cursor/anchor/attr above
+     are still adopted either way. */
+  if (ok) g->pendingScrolls = 0;
   rc_set_base(g, base);
   h->prevSet = g->baseSet;
   h->prevBase = g->baseRow;
@@ -900,8 +955,11 @@ int align_grid(RcHandle *h, int reshaped)
   g->onFlush = flush_now;
   g->flushCtx = h;
   h->nAligns++;
-  rc_forget_row_state(g);
-  rc_clear_model_suspect(g);
-  rc_adopt_clean(g);
+  if (ok)
+  {
+    rc_forget_row_state(g);
+    rc_clear_model_suspect(g);
+    rc_adopt_clean(g);
+  }
   return 1;
 }

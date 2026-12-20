@@ -293,6 +293,15 @@ public final class NativeRenderer {
     public static native long open(long console, int cols, int rows, int defAttr);
 
     /**
+     * The constructor's serialized open. The native slot claim was not atomic across concurrent constructors
+     * (J9); the C++ side also makes the claim atomic, and this lock keeps the two calls from racing even
+     * against an older render.dll. Public {@link #open} keeps its signature for gates and callers.
+     */
+    private static synchronized long openClaimed(long console, int cols, int rows, int defAttr) {
+        return open(console, cols, rows, defAttr);
+    }
+
+    /**
      * Whether the console this process is attached to is a pseudo-console: the headless conhost a ConPTY
      * client (Windows Terminal, VS Code, an agent driving a pty) puts between the application and the
      * terminal that parses the escapes itself.
@@ -496,7 +505,7 @@ public final class NativeRenderer {
         if (!loadLibrary()) {
             return;
         }
-        h = open(console, 0, 0, -1);
+        h = openClaimed(console, 0, 0, -1);
         if (h == 0) {
             return;
         }
@@ -508,7 +517,7 @@ public final class NativeRenderer {
     }
 
     /** paints-nothing mode for a pseudo-console session; see {@link #setPainting(long, boolean)}. */
-    public void setPainting(boolean on) {
+    public synchronized void setPainting(boolean on) {
         if (h != 0) {
             setPainting(h, on);
         }

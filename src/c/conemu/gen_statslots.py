@@ -209,12 +209,21 @@ def eval_chain(defines, expr):
         if name not in defines:
             die("RenderJni.cpp: %s used before defined" % name)
         expr = expr.replace(name, "(%d)" % defines[name])
-    return int(eval(expr, {"__builtins__": {}}, {}))
+    try:
+        return int(eval(expr, {"__builtins__": {}}, {}))
+    except Exception as exc:
+        die("RenderJni.cpp: cannot evaluate %r: %s" % (expr, exc))
 
 
 def check_c(path, census, fam):
     text = open(path, encoding="utf-8").read()
-    defines = {"RC_UN_MAX": len(census), "STAT_UNSUPPORTED": 17}
+    anchor = re.findall(r"#define\s+STAT_UNSUPPORTED\s+([^\n]+)", text)
+    if not anchor:
+        die("RenderJni.cpp: no #define STAT_UNSUPPORTED -- the slot-table anchor is missing")
+    if len(anchor) != 1:
+        die("RenderJni.cpp: STAT_UNSUPPORTED is defined %d times -- expected exactly one anchor" % len(anchor))
+    defines = {"RC_UN_MAX": len(census)}
+    defines["STAT_UNSUPPORTED"] = eval_chain(defines, anchor[0])
     order = []
     for m in re.finditer(r"#define\s+(STAT_[A-Z]+)\s+([^\n]+)", text):
         name, expr = m.group(1), m.group(2)
@@ -229,6 +238,8 @@ def check_c(path, census, fam):
         if r["stat"] != "-":
             fam_bases[r["stat"]] = idx[id(r)]
     bad = []
+    if defines["STAT_UNSUPPORTED"] != base:
+        bad.append("STAT_UNSUPPORTED: chain says %d, table says %d" % (defines["STAT_UNSUPPORTED"], base))
     for stat_name, want_idx in fam_bases.items():
         if defines.get(stat_name) != want_idx:
             bad.append("%s: chain says %s, table says %d" % (stat_name, defines.get(stat_name), want_idx))

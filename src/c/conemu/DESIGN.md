@@ -3,9 +3,8 @@
 `src\c\conemu` is the parser, screen model and painter that turn ANSI/VT sequences into console cells,
 shipped as `render.dll` plus one Java binding (`com.hyee.ansirender.NativeRenderer`). This page states who
 owns what and which properties must hold forever. It carries **no file/line anchors on purpose** — symbols
-are the anchors. Companion pages: `ANSI_SUPPORTS.md` (the user-facing support matrix), `ANSI_TODO.md`
-(the per-item ledger — every open item is a row there, this page keeps none), `terminfo/TERMINFO.md` (the
-capability contract), `JLINE_CHANGES.md` (accounting for jline-tree edits).
+are the anchors. Companion pages: `ANSI_SUPPORTS.md` (the user-facing support matrix), `terminfo/TERMINFO.md`
+(the capability contract), `JLINE_CHANGES.md` (accounting for jline-tree edits).
 
 ## 1 Goals and hard constraints
 
@@ -263,7 +262,7 @@ The doctrine, one line each:
 Current gates: the **host gate** (console-free — colour table, full code-point width cross-check,
 per-unit resumability, damage bounds) and the **live gate** (a real console, both bitnesses, cells read
 back; optional reference leg against upstream ConEmu's own hook). Quote totals only from a fresh run. This
-page keeps no per-build paragraphs: every build's witness is a ledger row in `ANSI_TODO.md`, and the
+page keeps no per-build paragraphs: each build's witness is its gate output, and the
 transcripts live in the scratch directories.
 
 ## 7 Known deviations
@@ -374,6 +373,6 @@ start it through a `.cmd` wrapper with `MSYS2_ARG_CONV_EXCL='*'` in the environm
 cannot be written in place but can be replaced by writing next to it and renaming over the old name; the
 generated width table is never edited by hand — regenerate, then re-run the host gate.
 
-Where the rest of the record lives: no open-work section and no ledger here, deliberately — a numbered row
-living on two pages carries its verdict on one and its row number on the other. Everything still owed is a
-row of `ANSI_TODO.md` (what to change, which arm must be seen red, which gate must go green).
+Where the rest of the record lives: no open-work section and no ledger here, deliberately — a failing gate
+and its scratch transcript carry what still has to change, so nothing is copied onto a second page that can
+drift out of date.

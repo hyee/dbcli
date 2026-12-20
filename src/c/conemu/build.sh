@@ -6,7 +6,6 @@ SELF=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P) || S
 SRC_DIR="$SELF"
 REPO=$(cd -- "$SELF/../../.." >/dev/null 2>&1 && pwd -P) || REPO=.
 SCRATCH="$REPO/cache/native-probe"
-STAGE1="$REPO/cache/conemu-stage1"
 CONEMU_SRC="/mnt/d/ConEmu-master/src"
 JDK_X86="/mnt/d/jdkx86"
 JDK_X64="/mnt/d/jdkx64"
@@ -178,7 +177,7 @@ for plat in x86 x64; do
        Java_com_hyee_ansirender_NativeRenderer_workingDirectory0 \
        Java_Render_prepareConsole Java_Render_setGeometry Java_Render_readCells \
        Java_Render_consoleView Java_Render_readInput Java_Render_readopt Java_Render_plan \
-       Java_Render_faultRect Java_Render_faultScratch Java_Render_faultInputDisable Java_Render_consoleTitle Java_Render_consolePalette \
+       Java_Render_faultRect Java_Render_faultScratch Java_Render_faultInputDisable Java_Render_faultRead Java_Render_consoleTitle Java_Render_consolePalette \
        Java_Render_censusNames Java_Render_validateGrid Java_Render_argTrunc \
        Java_com_hyee_ansirender_NativeRenderer_setClipboardPolicy0 \
        Java_com_hyee_ansirender_NativeRenderer_clipboardPolicy0" render
@@ -193,8 +192,14 @@ if [ "$DO_COLORCHECK" = 1 ]; then
     printf 'no host clang++/g++: the colour oracle and RenderCheck were skipped\n' >&2
     FAILED="$FAILED host:no-compiler"
   else
-    [ -f "$SRC_DIR/gen_rgbmap.sh" ] \
-        && { bash "$SRC_DIR/gen_rgbmap.sh" --check "$CONEMU_SRC" || FAILED="$FAILED host:rgbmap-stale"; }
+    if [ -f "$SRC_DIR/gen_rgbmap.sh" ]; then
+      if [ -f "$CONEMU_SRC/ConEmuHk/Ansi.cpp" ]; then
+        bash "$SRC_DIR/gen_rgbmap.sh" --check "$CONEMU_SRC" || FAILED="$FAILED host:rgbmap-stale"
+      else
+        printf 'vendor/ConEmuRgbMap.h: upstream %s not found -- tracked header used as-is (no upstream comparison)\n' \
+               "$CONEMU_SRC/ConEmuHk/Ansi.cpp"
+      fi
+    fi
 
     if [ -f "$SRC_DIR/gen_x11colors.sh" ]; then
         bash "$SRC_DIR/gen_x11colors.sh" --check
@@ -214,15 +219,49 @@ if [ "$DO_COLORCHECK" = 1 ]; then
         esac
     fi
 
-    RGBTXT="$STAGE1/conemu-rgbmap.txt"
-    if [ -f "$CONEMU_SRC/ConEmuHk/Ansi.cpp" ] && [ -f "$STAGE1/extract_rgbmap.py" ] \
-       && command -v python3 >/dev/null 2>&1; then
-      python3 "$STAGE1/extract_rgbmap.py" "$CONEMU_SRC/ConEmuHk/Ansi.cpp" "$STAGE1" >/dev/null \
-          || printf 'extract_rgbmap.py failed: keeping the existing %s\n' "$RGBTXT"
+    VENDOR_RGBTXT="$SRC_DIR/vendor/conemu-rgbmap.txt"
+    VENDOR_RGBEXTRACT="$SRC_DIR/vendor/extract_rgbmap.py"
+    ANSI_CPP="$CONEMU_SRC/ConEmuHk/Ansi.cpp"
+    RGBTXT="$VENDOR_RGBTXT"
+    RGB_ORIGIN="tracked vendor/conemu-rgbmap.txt"
+    if [ -f "$ANSI_CPP" ]; then
+      RGB_ORIGIN="tracked vendor/conemu-rgbmap.txt (fresh extraction not used)"
+      if [ ! -f "$VENDOR_RGBEXTRACT" ]; then
+        printf '! %s exists but the tracked extractor %s is missing -- refusing to skip the fresh read\n' \
+               "$ANSI_CPP" "$VENDOR_RGBEXTRACT" >&2
+        FAILED="$FAILED host:rgbmap-extractor"
+      elif ! command -v python3 >/dev/null 2>&1; then
+        printf '! %s exists and %s is present, but python3 is not on PATH\n' \
+               "$ANSI_CPP" "$VENDOR_RGBEXTRACT" >&2
+        FAILED="$FAILED host:rgbmap-extract"
+      else
+        rm -f "$SCRATCH/out/conemu-rgbmap.txt"
+        if python3 "$VENDOR_RGBEXTRACT" "$ANSI_CPP" "$SCRATCH/out" >/dev/null; then
+          if [ -f "$SCRATCH/out/conemu-rgbmap.txt" ]; then
+            RGBTXT="$SCRATCH/out/conemu-rgbmap.txt"
+            RGB_ORIGIN="fresh extraction from $ANSI_CPP via vendor/extract_rgbmap.py"
+            if [ -f "$VENDOR_RGBTXT" ] && ! cmp -s "$SCRATCH/out/conemu-rgbmap.txt" "$VENDOR_RGBTXT"; then
+              printf '! vendor/conemu-rgbmap.txt differs from the fresh extraction of %s (stale tracked table)\n' \
+                     "$ANSI_CPP" >&2
+              FAILED="$FAILED host:rgbmap-stale"
+            fi
+          else
+            printf '! extract_rgbmap.py exited 0 but wrote no %s\n' "$SCRATCH/out/conemu-rgbmap.txt" >&2
+            FAILED="$FAILED host:rgbmap-extract"
+          fi
+        else
+          printf '! extract_rgbmap.py failed on %s (fresh table not produced)\n' "$ANSI_CPP" >&2
+          FAILED="$FAILED host:rgbmap-extract"
+        fi
+      fi
+    else
+      RGB_ORIGIN="tracked vendor/conemu-rgbmap.txt (upstream source not present at $ANSI_CPP)"
+      printf 'colour oracle: upstream %s not found -- using tracked %s\n' "$ANSI_CPP" "$VENDOR_RGBTXT"
     fi
     TABLE_ARGS=""
     if [ -f "$RGBTXT" ] && [ "$(wc -l < "$RGBTXT" | tr -d ' ')" = 256 ]; then
       TABLE_ARGS="--table $RGBTXT"
+      printf 'colour oracle table: %s (%s)\n' "$RGBTXT" "$RGB_ORIGIN"
     else
       printf '! no 256-entry table at %s: ColorCheck would dump the REPLICA, which is not the oracle\n' "$RGBTXT" >&2
       FAILED="$FAILED host:no-rgbmap"

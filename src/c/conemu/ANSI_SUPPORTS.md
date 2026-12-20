@@ -3,8 +3,7 @@
 Scope: the native renderer behind dbcli's terminal output (`render.dll`, terminal type `windows-conemu`).
 This page answers two questions for a reader of the terminal: what a program running in this session can
 use, and what it cannot. It carries no code references on purpose — the maintainer-level evidence lives in
-`ANSI_TODO.md` (the per-item ledger), `DESIGN.md` (the invariants) and `terminfo/TERMINFO.md` (the
-capability entry).
+`DESIGN.md` (the invariants) and `terminfo/TERMINFO.md` (the capability entry).
 
 One framing rule: **an unsupported sequence is never half-applied.** It is consumed, counted by family, and
 the session keeps running. A sequence the parser has no case for at all additionally marks the frame, which
@@ -171,7 +170,7 @@ this library has to speak to a program without owning its input handle.
 
 | Property | Behaviour |
 |---|---|
-| Width source | tables generated from **Unicode 15** with measured overrides — one oracle for the whole stack |
+| Width source | tables generated from **Unicode 16.0.0** with measured overrides — one oracle for the whole stack |
 | East Asian Ambiguous | counted as **wide**, minus 206 code points measured at one cell across six real fonts |
 | Zero width | combining and format characters take no cell |
 | Wide glyphs | two cells, a leading and a trailing half; a pair that does not fit wraps whole and is never split |
@@ -277,7 +276,7 @@ All of the following are consumed and counted — none of them changes anything 
 | grid width × height | 4096 × 256 | the renderer refuses to engage and the application keeps its existing writer |
 | parameters per sequence | 16 | surplus dropped |
 | parameter value | 65535 | saturates |
-| title length | 256 | truncated and still applied |
+| title length | 254 (a 256-unit buffer, clipped two short) | truncated and still applied |
 | OSC/DCS payload collected | 32768 units | a title is truncated and applied; a clipboard payload is refused whole |
 | clipboard decoded size | 12288 bytes | refused whole |
 | queued replies | 64 | a full queue refuses the **new** question; nothing already asked is dropped |

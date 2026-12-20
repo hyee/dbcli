@@ -22,6 +22,7 @@ public class Render {
     static native int faultRect(long h, int run);
     static native int faultScratch(long h, int on);
     static native int faultInputDisable(long h, int on);
+    static native int faultRead(long h, int on);
     static native String validateGrid(long h);
     static native long argTrunc(long h);
 
@@ -119,6 +120,10 @@ public class Render {
         caseSuspectAlign();
         caseWinchPrompt();
         caseAdoptReadOnly();
+        caseAdoptDenied();
+        caseNogeomRetry();
+        caseChunkRefusal();
+        caseReadCellsBounds();
         caseNoScrollback();
         caseHookDecline();
         caseWideBuffer();
@@ -357,11 +362,12 @@ public class Render {
     }
 
     private static void same(String what, int bufRow, long[] was) {
-        checks++;
         if (was == null) {
             System.out.println("  skip " + what + ": row " + bufRow + " is above the buffer");
+            noteSkip(what + ": row " + bufRow + " is above the buffer");
             return;
         }
+        checks++;
         long[] now = row(bufRow);
         if (now == null || now.length != was.length) {
             failures++;
@@ -1331,9 +1337,12 @@ public class Render {
 
         paint("DECLRMM on, then margins at columns 5..20", "\u001b[?69h\u001b[5;20s");
         long[] v = consoleView();
-        gate("a valid pair homes the cursor onto the left margin", v[5] == 4 && v[6] == winT,
-                "(" + v[5] + "," + v[6] + ") want (4," + winT + ")");
+        gate("a valid pair homes the page corner while origin is off", v[5] == 0 && v[6] == winT,
+                "(" + v[5] + "," + v[6] + ") want (0," + winT + "): DECSLRM homes, but origin off means"
+                        + " column 0, not the left margin (ghostty setCursorPos :2542-2567; MSFT CursorPosition"
+                        + " clampInMargins=false)");
 
+        paint("move into the band the way an application would", "\u001b[1;5H");
         paint("twenty-four letters, which the band cannot hold", "ABCDEFGHIJKLMNOPQRSTUVWX");
         text("the first sixteen fill the band", winT, 4, "ABCDEFGHIJKLMNOP", DEF);
         text("and the rest continue at the margin, not at column 0", winT + 1, 4, "QRSTUVWX", DEF);
@@ -1849,8 +1858,8 @@ public class Render {
                     "base=0x" + Long.toHexString(v[1]) + " live=0x" + Long.toHexString(v[0])
                             + ": the host had a parser and the console no longer does");
         } else {
-            gate("SKIP: this console had no host parser to borrow -- the assertions above hold of a"
-                    + " renderer that changed nothing, so the WT leg is the witness here", true, null);
+            noteSkip("host parser borrow (windows-vtp/claim_output): this console had no host parser to borrow"
+                    + " -- the assertions above hold of a renderer that changed nothing, so the WT leg is the witness here");
         }
 
         final int back = readopt(handle);
@@ -2835,12 +2844,16 @@ public class Render {
     }
 
     private static int renderChunk(long h, char[] c) {
+        return renderWith(h, c, 0, c.length);
+    }
+
+    private static int renderWith(long h, char[] c, int off, int len) {
         try {
             final java.lang.reflect.Method m = NativeRenderer.class.getDeclaredMethod(
                     "render", long.class, char[].class, int.class, int.class);
             m.setAccessible(true);
             return ((Integer) m.invoke(null, new Object[] { Long.valueOf(h), c,
-                    Integer.valueOf(0), Integer.valueOf(c.length) })).intValue();
+                    Integer.valueOf(off), Integer.valueOf(len) })).intValue();
         } catch (Throwable e) {
             gate("render() was reachable", false, String.valueOf(e));
             return -99;
@@ -2891,6 +2904,114 @@ public class Render {
                 "cells=" + p[18] + " against a " + window + "-cell window");
         text("and it is the glyph that was asked for", (int) consoleView()[0] + 2, 0, "x", DEF);
         standardGeometry("leaving the viewport as the next case expects it");
+    }
+
+    private static void caseAdoptDenied() {
+        if (!standardGeometry("the denied-adopt leg")) return;
+        // G1/J5: a refused adopt read is a property of the host, not a failed flush.  The
+        // gate-only one-shot fault makes align() take the ERROR_ACCESS_DENIED branch; the model's
+        // unpainted edit must survive it and reach the console on the next flush.  The fault is
+        // consumed by that one align, so a second adopt reads normally.
+        gate("a handle that is not a slot cannot arm the read fault", faultRead(0L, 1) == -1, null);
+        final char[] dirty = "\u001b[8;1HJ5-DIRTY".toCharArray();
+        gate("the dirty chunk is fed without a paint", feed(handle, dirty, 0, dirty.length) == 1, null);
+        final long[] a = stats(handle);
+        gate("the read fault is armed once", faultRead(handle, 1) == 1, null);
+        gate("align accepts the refused read", align(handle) == 1, null);
+        long[] b = stats(handle);
+        gate("the refused read is not an API error", b[3] == a[3], "apiErrors=" + (b[3] - a[3]));
+        gate("the refused read counted as one align", b[4] - a[4] == 1, "aligns=" + (b[4] - a[4]));
+
+        final int fr = flush(handle);
+        drainSgr();
+        winT = (int) consoleView()[0];
+        gate("the flush after the refused adopt is accepted", fr == 0, "flush=" + fr);
+        gate("the refused adopt left cells for the flush to paint", plan(handle)[18] > 0,
+                "cells=" + plan(handle)[18]);
+        text("the dirty row survived the refused adopt", winT + 7, 0, "J5-DIRTY", DEF);
+
+        final char[] later = "\u001b[10;1HJ5-LATER".toCharArray();
+        gate("a second dirty chunk is fed", feed(handle, later, 0, later.length) == 1, null);
+        gate("a second align reads the console without re-arming", align(handle) == 1, null);
+        final int fr2 = flush(handle);
+        drainSgr();
+        winT = (int) consoleView()[0];
+        gate("the flush after the readable adopt is accepted", fr2 == 0 || fr2 == 1, "flush=" + fr2);
+        cell("the first align consumed the fault: the second adopt read the console", winT + 9, 0, ' ', DEF);
+        gate("no console call failed on the way", stats(handle)[3] == 0, "apiErrors=" + stats(handle)[3]);
+        standardGeometry("leaving the viewport as the next case expects it");
+    }
+
+    private static void caseNogeomRetry() {
+        if (!standardGeometry("the NOGEOM-retry leg")) return;
+        // J4: a NOGEOM retry drops a model the chunk was already fed into.  The carried state and
+        // census counters must roll back with it, or the chunk's title push and unmodelled final
+        // are applied twice when the rebuilt model is fed the same chunk again.
+        paint("a known title for the retry leg", "\u001b]0;J4-BASE\u0007");
+        gate("the title is the one the retry leg expects", "J4-BASE".equals(title()), visible(title()));
+        gate("a production render adopts the standard model",
+                renderChunk(handle, "\u001b[0m".toCharArray()) == 1, null);
+        final long[] a = stats(handle);
+        if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H - 4, DEF) == 0) {
+            gate("the shorter window the retry needs", false, "setGeometry");
+            return;
+        }
+        final int rc = renderChunk(handle, "\u001b[22;0t\u001b[1\\".toCharArray());
+        drainSgr();
+        long[] b = stats(handle);
+        gate("the geometry-changing chunk is PAINTED in one retry", rc == 1, "render=" + rc);
+        gate("its unmodelled final was counted once", b[S_UN] - a[S_UN] == 1,
+                "unrecognised=" + (b[S_UN] - a[S_UN]));
+        gate("the title push left the visible title alone", "J4-BASE".equals(title()), visible(title()));
+
+        final int pop1 = renderChunk(handle, "\u001b[23;0t".toCharArray());
+        drainSgr();
+        long[] c = stats(handle);
+        gate("the first pop found the pushed title", pop1 == 1 && c[S_UN + 9] == b[S_UN + 9],
+                "render=" + pop1 + " reports=" + (c[S_UN + 9] - b[S_UN + 9]));
+        final int pop2 = renderChunk(handle, "\u001b[23;0t".toCharArray());
+        drainSgr();
+        long[] d = stats(handle);
+        gate("a second pop found the stack empty: the push happened once",
+                pop2 == 1 && d[S_UN + 9] - c[S_UN + 9] == 1,
+                "render=" + pop2 + " reports=" + (d[S_UN + 9] - c[S_UN + 9]));
+        gate("and no console call failed on the retry", d[3] == a[3], "apiErrors=" + (d[3] - a[3]));
+        standardGeometry("leaving the viewport as the next case expects it");
+    }
+
+    private static void caseChunkRefusal() {
+        if (!standardGeometry("the refused-chunk leg")) return;
+        // J6: an unreadable chunk range is a property of that call, not of the console.  It is
+        // declined once and the caller writes it raw; the model stays and the next valid chunk is
+        // still painted instead of the renderer giving up for good.
+        final long h = open(BUF_W, WIN_H, DEF);
+        gate("a model for the refused-chunk leg", h != 0, null);
+        if (h == 0) { standardGeometry("leaving the viewport as the next case expects it"); return; }
+        gate("the refused-chunk model adopts the console", align(h) == 1, null);
+        flush(h);
+        final char[] bad = "\u001b[3;1HJ6-BAD".toCharArray();
+        final long[] a = stats(h);
+        final int refused = renderWith(h, bad, 0, bad.length + 2);
+        long[] b = stats(h);
+        gate("an out-of-range chunk is declined, not fatal", refused == 0, "render=" + refused);
+        gate("the refusal counted one decline", b[2] - a[2] == 1, "declines=" + (b[2] - a[2]));
+        gate("and cost no console call", b[3] == a[3], "apiErrors=" + (b[3] - a[3]));
+        final int next = renderChunk(h, "\u001b[4;1HJ6-OK".toCharArray());
+        NativeRenderer.sgr(h);
+        final int top = (int) consoleView()[0];
+        gate("the next valid chunk is still PAINTED", next == 1, "render=" + next);
+        text("and its text reached the console", top + 3, 0, "J6-OK", DEF);
+        close(h);
+        standardGeometry("leaving the viewport as the next case expects it");
+    }
+
+    private static void caseReadCellsBounds() {
+        // J7: the gate-only readCells export used to multiply w*h in 32 bits, so 46341*46341
+        // wrapped negative, passed the cell cap and overflowed its fixed stack buffer.
+        gate("readCells rejects a w*h that overflows 32 bits", readCells(0, 0, 46341, 46341) == null,
+                null);
+        gate("readCells rejects a row past READ_MAX_CELLS", readCells(0, 0, 4097, 1) == null, null);
+        gate("readCells rejects a column past READ_MAX_CELLS", readCells(0, 0, 1, 4097) == null, null);
     }
 
     private static void caseHookDecline() {

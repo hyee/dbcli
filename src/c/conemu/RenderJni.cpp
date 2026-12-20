@@ -83,9 +83,81 @@ void fold_counters(RcHandle *h)
   g_totSyncDeclined += h->g->nSyncDeclined;
 }
 
+typedef struct RcChunkSnap
+{
+  RcCarried carried;
+  unsigned long nUnsupported[RC_UN_MAX];
+  unsigned long nTitleSet, nTitleTrunc;
+  unsigned long nClipSet, nClipBad, nClipSel, nClipRead;
+  unsigned long nAltSwitch, nAltFail, nPromptMark;
+  unsigned long nReportOk, nReportFail, nReportFull, nArgTrunc;
+  unsigned long nSyncEngages, nSyncNested, nSyncHeld, nSyncTimeout, nSyncOverflow, nSyncDeclined;
+} RcChunkSnap;
+
+/* A NOGEOM retry feeds the same chunk twice: once into the model it drops, then again into the
+   fresh model.  rc_feed changes carried state (title/SGR stacks, modes, flags) and bumps the
+   model counters fold_counters adds to the process totals.  Snapshot those before the first
+   feed and restore them on the old model before readopt(), so build_model carries pre-chunk
+   state and folds only pre-chunk counts, while the retry applies the chunk exactly once.
+   Pointers owned by the old model (snap/snapProt etc.) are deliberately not restored. */
+static void chunk_snap_take(const RcGrid *g, RcChunkSnap *s)
+{
+  if (!g || !s) return;
+  s->carried = g->carried;
+  memcpy(s->nUnsupported, g->nUnsupported, sizeof s->nUnsupported);
+  s->nTitleSet = g->nTitleSet;
+  s->nTitleTrunc = g->nTitleTrunc;
+  s->nClipSet = g->nClipSet;
+  s->nClipBad = g->nClipBad;
+  s->nClipSel = g->nClipSel;
+  s->nClipRead = g->nClipRead;
+  s->nAltSwitch = g->nAltSwitch;
+  s->nAltFail = g->nAltFail;
+  s->nPromptMark = g->nPromptMark;
+  s->nReportOk = g->nReportOk;
+  s->nReportFail = g->nReportFail;
+  s->nReportFull = g->nReportFull;
+  s->nArgTrunc = g->nArgTrunc;
+  s->nSyncEngages = g->nSyncEngages;
+  s->nSyncNested = g->nSyncNested;
+  s->nSyncHeld = g->nSyncHeld;
+  s->nSyncTimeout = g->nSyncTimeout;
+  s->nSyncOverflow = g->nSyncOverflow;
+  s->nSyncDeclined = g->nSyncDeclined;
+}
+
+static void chunk_snap_restore(RcGrid *g, const RcChunkSnap *s)
+{
+  if (!g || !s) return;
+  g->carried = s->carried;
+  memcpy(g->nUnsupported, s->nUnsupported, sizeof g->nUnsupported);
+  g->nTitleSet = s->nTitleSet;
+  g->nTitleTrunc = s->nTitleTrunc;
+  g->nClipSet = s->nClipSet;
+  g->nClipBad = s->nClipBad;
+  g->nClipSel = s->nClipSel;
+  g->nClipRead = s->nClipRead;
+  g->nAltSwitch = s->nAltSwitch;
+  g->nAltFail = s->nAltFail;
+  g->nPromptMark = s->nPromptMark;
+  g->nReportOk = s->nReportOk;
+  g->nReportFail = s->nReportFail;
+  g->nReportFull = s->nReportFull;
+  g->nArgTrunc = s->nArgTrunc;
+  g->nSyncEngages = s->nSyncEngages;
+  g->nSyncNested = s->nSyncNested;
+  g->nSyncHeld = s->nSyncHeld;
+  g->nSyncTimeout = s->nSyncTimeout;
+  g->nSyncOverflow = s->nSyncOverflow;
+  g->nSyncDeclined = s->nSyncDeclined;
+}
+
 void drop_model(RcHandle *h)
 {
   fold_counters(h);
+  /* A dropped model's sync hold/deadline must not survive into the next model or slot reuse. */
+  h->syncHolding = 0;
+  h->syncSince = 0;
   if (!h->g) return;
   free(h->g->snap);
   free(h->g->snapProt);
@@ -107,6 +179,9 @@ void release_all(RcHandle *h)
   h->inSaved = 0; h->inBase = 0; h->inArmed = 0;
   h->outSaved = 0; h->outBase = 0; h->outClaimed = 0;
   h->palSaved = 0;
+  h->syncHolding = 0;
+  h->syncSince = 0;
+  h->faultRead = 0;
   drop_model(h);
   free(h->cells);
   h->cells = NULL;
@@ -168,10 +243,23 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   const char *bad = copyChars(env, text, off, len, &units);
   if (bad)
   {
-    char msg[192];
-    snprintf(msg, sizeof msg, "native renderer refused the chunk (%s)", bad);
-    return give_up(h, msg);
+    /* A refused copy is a property of this call (transient allocation failure or bad range),
+       not of the console: leave the model in place, count it as a declined chunk, and let the
+       caller write this chunk raw.  Repeated failures still stop the renderer at the same cap. */
+    snprintf(h->lastError, sizeof h->lastError, "chunk refused (%s)", bad);
+    h->nDeclines++;
+    if (++h->declines >= RENDER_MAX_DECLINES)
+    {
+      char msg[192];
+      snprintf(msg, sizeof msg, "native renderer stopped after %d chunk(s) it could not paint (%s);"
+               " output is written unparsed", h->declines, bad);
+      return give_up(h, msg);
+    }
+    h->adopt = RC_REBUILD;
+    return RENDER_RAW;
   }
+  RcChunkSnap snap;
+  chunk_snap_take(h->g, &snap);
   rc_feed(h->g, units, len);
   sync_mouse(h, rc_mouse_tracking(h->g));
   free(units);
@@ -194,12 +282,16 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   }
   if (r == FLUSH_NOGEOM && !h->landedChunk)
   {
+    /* Undo the first feed's carried/counter side effects before readopt() copies the model;
+       the retry feed below then applies this chunk to the fresh model exactly once. */
+    chunk_snap_restore(h->g, &snap);
     int status = OPEN_OK;
     if (readopt(h, &status))
     {
       h->adopt = RC_ADOPTED;
       uint16_t *again = NULL;
-      if (!copyChars(env, text, off, len, &again))
+      const char *badAgain = copyChars(env, text, off, len, &again);
+      if (!badAgain)
       {
         rc_feed(h->g, again, len);
         sync_mouse(h, rc_mouse_tracking(h->g));
@@ -213,6 +305,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
         }
         h->adopt = RC_REBUILD;
       }
+      else
+        snprintf(h->lastError, sizeof h->lastError, "chunk refused (%s)", badAgain);
     }
   }
   char msg[192];
@@ -279,7 +373,9 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   RcHandle *slot = NULL;
   for (int i = 0; i < (int)(sizeof g_h / sizeof g_h[0]); i++)
   {
-    if (!g_h[i].taken) { slot = &g_h[i]; break; }
+    /* Claim the slot and publish `taken` in one interlocked step: two concurrent constructors
+       must never both see the same free slot.  The winning thread owns it until open returns. */
+    if (InterlockedCompareExchange((volatile LONG *)&g_h[i].taken, 1, 0) == 0) { slot = &g_h[i]; break; }
   }
   if (!slot)
   {
@@ -287,14 +383,22 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
     if (console == 0) CloseHandle(con);
     return 0;
   }
-  slot->taken = 1;
   slot->con = con;
   slot->ownsCon = (console == 0) ? 1 : 0;
   slot->in = INVALID_HANDLE_VALUE;
   slot->inSaved = 0; slot->inBase = 0; slot->inArmed = 0;
   slot->palSaved = 0;
   slot->outBase = 0; slot->outSaved = 0; slot->outClaimed = 0;
-  claim_output(slot, 1);
+  if (!claim_output(slot, 1))
+  {
+    /* The console refused the output-mode claim; do not hand out a slot that can never paint. */
+    g_openStatus = OPEN_NO_CONSOLE;
+    slot->taken = 0;
+    slot->con = INVALID_HANDLE_VALUE;
+    slot->ownsCon = 0;
+    if (console == 0) CloseHandle(con);
+    return 0;
+  }
   slot->prevSet = slot->prevBase = slot->prevRows = slot->prevWinB = 0;
   slot->trSeq = 0;
   slot->adopt = RC_ALIGN;
@@ -309,6 +413,9 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->faultRun = -1;
   slot->faultScratch = 0;
   slot->faultInputDisable = 0;
+  slot->faultRead = 0;
+  slot->syncHolding = 0;
+  slot->syncSince = 0;
   slot->lastReason = 0;
   slot->lastError[0] = 0;
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
@@ -701,12 +808,18 @@ JNIEXPORT jlongArray JNICALL Java_Render_consoleView(JNIEnv *env, jclass cls)
 JNIEXPORT jlongArray JNICALL Java_Render_readCells(JNIEnv *env, jclass cls, jint x, jint y,
                                                    jint w, jint h)
 {
-  if (w <= 0 || h <= 0 || w * h > READ_MAX_CELLS) return NULL;
+  /* Validate dimensions before multiplying: a 32-bit w*h can wrap (e.g. 46341*46341), pass the
+     cap, and then memset a huge size into the fixed stack buffer below.  Each side is bounded
+     as well as the 64-bit product, and the SHORT rectangle endpoints must stay in range. */
+  if (w <= 0 || h <= 0 || w > READ_MAX_CELLS || h > READ_MAX_CELLS
+      || (long long)w * (long long)h > READ_MAX_CELLS) return NULL;
+  if (x < 0 || y < 0 || x > 32767 - w + 1 || y > 32767 - h + 1) return NULL;
+  const int cells = w * h;
   HANDLE con = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
   if (con == INVALID_HANDLE_VALUE) return NULL;
   CHAR_INFO buf[READ_MAX_CELLS];
-  memset(buf, 0, (size_t)(w * h) * sizeof(buf[0]));
+  memset(buf, 0, (size_t)cells * sizeof(buf[0]));
   COORD size, coord;
   SMALL_RECT rect;
   size.X = (SHORT)w;
@@ -720,11 +833,11 @@ JNIEXPORT jlongArray JNICALL Java_Render_readCells(JNIEnv *env, jclass cls, jint
   BOOL ok = ReadConsoleOutputW(con, buf, size, coord, &rect);
   CloseHandle(con);
   if (!ok) return NULL;
-  jlongArray out = env->NewLongArray(w * h);
+  jlongArray out = env->NewLongArray(cells);
   if (!out) return NULL;
   jlong *vals = (jlong *)env->GetPrimitiveArrayCritical(out, NULL);
   if (!vals) { env->DeleteLocalRef(out); return NULL; }
-  for (int i = 0; i < w * h; i++)
+  for (int i = 0; i < cells; i++)
     vals[i] = (jlong)((unsigned)CH_UNICODE(buf[i]) | ((unsigned)buf[i].Attributes << 16));
   env->ReleasePrimitiveArrayCritical(out, vals, 0);
   return out;
@@ -891,6 +1004,16 @@ JNIEXPORT jint JNICALL Java_Render_faultInputDisable(JNIEnv *env, jclass cls, jl
   if (!h) return -1;
   h->faultInputDisable = on ? 1 : 0;
   return h->faultInputDisable;
+}
+
+JNIEXPORT jint JNICALL Java_Render_faultRead(JNIEnv *env, jclass cls, jlong ph, jint on)
+{
+  (void)env; (void)cls;
+  RcHandle *h = slot_of(ph);
+  if (!h) return -1;
+  /* One-shot: align_grid() consumes the armed fault on its next ReadConsoleOutputW. */
+  h->faultRead = on ? 1 : 0;
+  return h->faultRead;
 }
 
 JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray text, jint len, jstring dll)

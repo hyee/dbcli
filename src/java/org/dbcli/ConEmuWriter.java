@@ -276,7 +276,8 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
     private void reportStrippedOnce() {
         if (strippedReported.compareAndSet(false, true)) {
             System.err.println("output is plain text: this console parses no escape sequences and "
-                    + "render.dll is not painting (ANSI_RENDER=" + System.getenv("ANSICON_DEF")
+                    + "render.dll is not painting (ANSI_RENDER=" + System.getenv("ANSI_RENDER")
+                    + ", ANSICON_DEF=" + System.getenv("ANSICON_DEF")
                     + "); colour and cursor positioning are unavailable here");
         }
     }

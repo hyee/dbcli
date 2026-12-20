@@ -29,9 +29,9 @@ int rc_width(uint32_t cp)
 }
 
 static const uint16_t G0_DRAWING[31] = {
-  0x2666, 0x2592, 0x2192, 0x21A8, 0x2190, 0x2193, 0x00B0, 0x00B1,
-  0x00B6, 0x2195, 0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x203E,
-  0x207B, 0x2500, 0x208B, 0x005F, 0x251C, 0x2524, 0x2534, 0x252C,
+  0x2666, 0x2592, 0x2409, 0x240C, 0x240D, 0x240A, 0x00B0, 0x00B1,
+  0x2424, 0x240B, 0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x23BA,
+  0x23BB, 0x2500, 0x23BC, 0x23BD, 0x251C, 0x2524, 0x2534, 0x252C,
   0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00B7
 };
 
@@ -949,6 +949,7 @@ static void put_cell(RcGrid *g, uint16_t ch, int w)
 
 static void put_pair(RcGrid *g, uint16_t hi, uint16_t lo, int w)
 {
+  if (w <= 0) return;
   g->nAstral++;
   if (w >= 2)
   {
@@ -1355,9 +1356,8 @@ static void set_margins(RcGrid *g, int left, int right);
 static void clxy(RcGrid *g, int row, int col)
 {
   int top, bot, left, right;
-  if (g->carried.originMode) region(g, &top, &bot);
-  else { top = gutter(g); bot = g->rows - 1; }
-  col_span(g, &left, &right);
+  if (g->carried.originMode) { region(g, &top, &bot); col_span(g, &left, &right); }
+  else { top = gutter(g); bot = g->rows - 1; left = 0; right = g->cols - 1; }
   if (row < top) row = top;
   if (row > bot) row = bot;
   if (col < left) col = left;
@@ -3122,7 +3122,8 @@ struct RcOscFamily
 
 static void osc_cwd7(RcGrid *g, int code, int sep, int terminated)
 {
-  (void)code; (void)terminated;
+  (void)code;
+  if (!terminated) { unsupported(g, RC_UN_OSC_OTHER); return; }
   int first = 0, len = 0;
   if (!osc_field(g, sep, 0, &first, &len)) { unsupported(g, RC_UN_OSC_OTHER); return; }
   if (len >= 8 && g->osc[first] == 'f' && g->osc[first + 1] == 'i' && g->osc[first + 2] == 'l' &&
@@ -3753,8 +3754,16 @@ void carried_readopt(RcGrid *g, int oldCols, int oldRows, int oldWinRows)
     if (sy > g->rows - 1) sy = g->rows - 1;
     g->carried.saveY = sy;
   }
-  if (g->cx < g->carried.leftMargin) g->cx = g->carried.leftMargin;
-  if (g->cx > g->carried.rightMargin) g->cx = g->carried.rightMargin;
+  if (g->carried.originMode)
+  {
+    if (g->cx < g->carried.leftMargin) g->cx = g->carried.leftMargin;
+    if (g->cx > g->carried.rightMargin) g->cx = g->carried.rightMargin;
+  }
+  else
+  {
+    if (g->cx < 0) g->cx = 0;
+    if (g->cx > g->cols - 1) g->cx = g->cols - 1;
+  }
   rc_tabs_widen(g, oldCols);
   g->moveSeen = 0;
 }

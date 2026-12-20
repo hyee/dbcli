@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 
+# Flags: --refresh rewrites the infocmp snapshot; --allow-no-jar and --allow-no-mirror are explicit
+# opt-outs for the shipped jar copy and jline's source mirror, honoured by both the conemu and render arms.
 REFRESH=no
 for a in "$@"; do [ "$a" = "--refresh" ] && REFRESH=yes; done
 
@@ -172,7 +174,9 @@ jsrc = os.environ.get("JLINE_CAPS", "")
 if jsrc and os.path.exists(jsrc):
     copies.append(("jline", open(jsrc, "rb").read()))
 else:
-    print("note jline's source copy was not found (JLINE_CAPS unset), so it is not compared")
+    print("FAIL jline's source copy was not compared (JLINE_CAPS=%r does not exist)" % jsrc)
+    if "--allow-no-mirror" not in extra:
+        bad = 1
 jar = os.environ.get("JAR", "")
 if jar and os.path.exists(jar):
     z = zipfile.ZipFile(jar)
@@ -216,7 +220,12 @@ fi
 # one compile arm and a three-copy byte compare; independent because the whole point of the fork is
 # that the two entries can now diverge -- a gate that only ever compared conemu would wave a diverged
 # render entry through.
-if [ -f "$T/windows-render.ti" ] && [ -f "$T/windows-render.caps" ]; then
+RENDER_MISSING=""
+[ -f "$T/windows-render.ti" ] || { echo "FAIL no $T/windows-render.ti -- the render entry's source is missing"; RENDER_MISSING=1; }
+[ -f "$T/windows-render.caps" ] || { echo "FAIL no $T/windows-render.caps -- the render entry's mirror is missing"; RENDER_MISSING=1; }
+if [ -n "$RENDER_MISSING" ]; then
+  rc=1
+else
   tic -x -o "$WORK/tc-render" "$T/windows-render.ti" >"$WORK/tic-render.log" 2>&1
   if [ -s "$WORK/tic-render.log" ]; then
     echo "FAIL tic -x said something about windows-render.ti:"; cat "$WORK/tic-render.log"; rc=1
@@ -228,24 +237,33 @@ if [ -f "$T/windows-render.ti" ] && [ -f "$T/windows-render.caps" ]; then
   if [ -f "$RENDER_MIRROR_JLINE" ]; then
     export RENDER_MIRROR_JLINE
   fi
-  python3 - "$T" "$RENDER_MIRROR_JLINE" <<'PY' || rc=1
+  python3 - "$T" "$RENDER_MIRROR_JLINE" "$@" <<'PY' || rc=1
 import os, sys, hashlib, zipfile
 T, jline_copy = sys.argv[1], sys.argv[2]
+extra = sys.argv[3:]   # the flags this script was given; this arm honours --allow-no-jar/--allow-no-mirror
 bad = 0
 mirror = open(os.path.join(T, "windows-render.caps"), "rb").read()
 copies = [("mirror", mirror)]
 if jline_copy and os.path.exists(jline_copy):
     copies.append(("jline", open(jline_copy, "rb").read()))
+else:
+    print("FAIL the jline source copy of windows-render.caps was not compared (%r does not exist)" % jline_copy)
+    if "--allow-no-mirror" not in extra:
+        bad = 1
 jar = os.environ.get("JAR", "")
 if jar and os.path.exists(jar):
     z = zipfile.ZipFile(jar)
     name = "org/jline/utils/windows-render.caps"
     copies.append(("jar", z.read(name) if name in z.namelist() else None))
+    print("     the shipped render entry compared: %s" % jar)
 else:
-    print("note the render jar copy was not compared (JAR unset)")
+    print("FAIL the render jar copy was not compared (JAR=%r is unset or missing)" % jar)
+    if "--allow-no-jar" not in extra:
+        bad = 1
 def md5(b):
     return hashlib.md5(b).hexdigest()
 base = copies[0][1]
+print("     arm 3 compared %d render copies of the entry" % len(copies))
 for tag, blob in copies[1:]:
     if blob is None:
         print("FAIL the %s copy of windows-render.caps is missing from the jar" % tag); bad = 1
@@ -255,8 +273,6 @@ for tag, blob in copies[1:]:
         print("FAIL the %s copy of windows-render.caps differs from the mirror: %s vs %s" % (tag, md5(blob)[:12], md5(base)[:12])); bad = 1
 sys.exit(bad)
 PY
-else
-  echo "note windows-render entry not found in the mirror, render arm skipped"
 fi
 
 
