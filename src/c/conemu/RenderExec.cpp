@@ -423,6 +423,7 @@ void sync_region_host(RcHandle *h);
 
 int paint_flush(RcHandle *h)
 {
+  h->paintUndone = 0;
   RcGrid *g = h->g;
   RcView v;
   RcPlan p;
@@ -499,7 +500,6 @@ int paint_flush(RcHandle *h)
   }
 
   int landed = h->landedChunk;
-  int paintUndone = 0;
 
   int movedAsPlanned = 1;
   if (p.slideTo >= 0 && !h->ptyMode)
@@ -575,7 +575,7 @@ int paint_flush(RcHandle *h)
       {
         snprintf(h->lastError, sizeof h->lastError, "scratch %d cells", need);
         h->nApiErrors++;
-        paintUndone = 1;
+        h->paintUndone = 1;
         scratchOk = 0;
         if (!landed) DECLINE(FLUSH_API);
       }
@@ -596,7 +596,7 @@ int paint_flush(RcHandle *h)
         {
           snprintf(h->lastError, sizeof h->lastError, "rect r%d x%d c%d..%d =%ld", top, nrows, lo, hi, e);
           h->nApiErrors++;
-          paintUndone = 1;
+          h->paintUndone = 1;
           break;
         }
         landed = 1;
@@ -719,7 +719,7 @@ int paint_flush(RcHandle *h)
   flush_reports(h, &v, &p);
 
   rc_paint_done(g);
-  if (paintUndone) rc_drop_base(g);
+  if (h->paintUndone) rc_drop_base(g);
 #undef DECLINE
   if (!landed && p.reason == RC_PLAN_EMPTY) return FLUSH_NOTHING;
   return FLUSH_PAINTED;
@@ -769,6 +769,7 @@ int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
   h->g->flushCtx = h;
   h->defAttr = (uint16_t)defAttr;
   h->landedChunk = 0;
+  h->paintUndone = 0;
   h->lastError[0] = 0;
   return 1;
 }
@@ -805,7 +806,8 @@ int refuse(RcHandle *h, int status)
 int paint_and_check(RcHandle *h)
 {
   const int r = paint_flush(h);
-  if (r >= 0 && rc_model_suspect(h->g)) align_grid(h, 0);
+  if (r >= 0 && r != FLUSH_HELD && r != FLUSH_RESYNC && !h->paintUndone && rc_model_suspect(h->g))
+    align_grid(h, 0);
   return r;
 }
 

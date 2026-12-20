@@ -154,6 +154,8 @@ public class Render {
         caseInbandResize();
         caseRelativeCursor();
         caseSyncOutput();
+        caseHeldSuspect();
+        casePartialSuspect();
         caseSyncOverflow();
         casePalette();
         caseOsc9();
@@ -3849,6 +3851,68 @@ public class Render {
         cell("and the row is still off screen", winT + 27, 13, ' ', DEF);
         paint("close it", "\u001b[?2026l");
         text("the region's text lands when it closes", winT + 27, 13, "PAID", DEF);
+    }
+
+    private static void caseHeldSuspect() {
+        if (!standardGeometry("the held-suspect leg")) return;
+        // A BSU frame carrying an unmodelled CSI is still an unpainted frame: the suspect re-adopt
+        // must wait until the frame has actually landed, or adopting the console erases the held
+        // rows from the model and ESU has nothing left to paint.
+        long[] a = stats(handle);
+        paint("a held frame with text and an unmodelled final",
+                "\u001b[0m\u001b[?2026h\u001b[21;1HHELD-J1\u001b[1\\");
+        long[] b = stats(handle);
+        gate("the text frame was held by BSU", b[S_SYNC_HELD] - a[S_SYNC_HELD] == 1,
+                "held=" + (b[S_SYNC_HELD] - a[S_SYNC_HELD]));
+        gate("the unmodelled final was counted and set the suspicion",
+                b[S_UN] - a[S_UN] == 1, "unrecognised=" + (b[S_UN] - a[S_UN]));
+        gate("the held frame bought no re-adopt", b[4] - a[4] == 0,
+                "aligns=" + (b[4] - a[4]) + ": adopting the console here sees the withheld row");
+        cell("the held row is still off screen", winT + 20, 0, ' ', DEF);
+        gate("and the region is still open", b[S_SYNC_ON] == 1, "sync=" + b[S_SYNC_ON]);
+
+        paint("close it with ESU", "\u001b[?2026l");
+        long[] c = stats(handle);
+        text("the held row lands when the region closes", winT + 20, 0, "HELD-J1", DEF);
+        gate("the suspect re-adopt ran after the row landed", c[4] - b[4] == 1,
+                "aligns=" + (c[4] - b[4]) + " after=" + c[4] + " before=" + b[4]);
+        gate("and the region is closed", c[S_SYNC_ON] == 0, "sync=" + c[S_SYNC_ON]);
+        paint("clean the held row", "\u001b[0m\u001b[21;1H\u001b[K");
+    }
+
+    private static void casePartialSuspect() {
+        if (!standardGeometry("the partial-suspect leg")) return;
+        // A frame whose second write_rect failed has paintUndone set. Even with an unmodelled CSI
+        // in the same chunk, the console must not be adopted over the refused row: the model keeps
+        // its dirty rows so a later flush can repair the damage the failure stranded.
+        final long[] a = stats(handle);
+        gate("the refusal arms on the second run", faultRect(handle, 1) == 1,
+                "armed=" + faultRect(handle, 1));
+        final char[] chunk = "\u001b[3;1HFIRST\u001b[12;1HSECOND\u001b[1\\".toCharArray();
+        feed(handle, chunk, 0, chunk.length);
+        final int fr = flush(handle);
+        drainSgr();
+        winT = (int) consoleView()[0];
+        gate("the partially painted suspect frame is accepted", fr == 0, "flush=" + fr);
+        gridClean("the partial-suspect frame");
+        long[] b = stats(handle);
+        gate("the plan had two runs", plan(handle)[15] == 2, "runs=" + plan(handle)[15]);
+        gate("the refused run was counted as one console failure", b[3] - a[3] == 1,
+                "apiErrors=" + (b[3] - a[3]));
+        gate("the unfinished frame bought no re-adopt", b[4] - a[4] == 0,
+                "aligns=" + (b[4] - a[4]) + ": adopting the console here sees the refused row blank");
+        text("the first run reached the console", winT + 2, 0, "FIRST", DEF);
+        cell("the refused run did not", winT + 11, 0, ' ', DEF);
+
+        paint("the next chunk repairs the refused row", "\u001b[20;1HZ");
+        long[] c = stats(handle);
+        text("the refused row came back unprompted", winT + 11, 0, "SECOND", DEF);
+        cell("and the new character landed", winT + 19, 0, 'Z', DEF);
+        gate("the re-adopt waited for the repair to land", c[4] - b[4] == 1,
+                "aligns=" + (c[4] - b[4]) + " after=" + c[4] + " before=" + b[4]);
+        gate("and the repair cost no second console failure", c[3] - b[3] == 0,
+                "apiErrors=" + (c[3] - b[3]));
+        paint("clean the repaired rows", "\u001b[0m\u001b[3;1H\u001b[J");
     }
 
     private static void caseSyncOverflow() {

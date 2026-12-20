@@ -105,6 +105,36 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         }
     }
 
+    /* H1: the DECSET/DECRST bytes JLine's MouseSupport would write for trackMouse, fed to the model
+       that parsed this stream instead of to the console. Only the renderer is written to: if it is
+       absent or declines, nothing is emitted (no raw/strip fallback -- these bytes carry no text and
+       a console that cannot parse them would show them literally). Synchronized on this writer for
+       the same reason writeConsole and encodeMouseInto are: the parse and the model state it mutates
+       must not interleave with the input pump asking the model for a report. */
+    public synchronized boolean writeMouseMode(org.jline.terminal.Terminal.MouseTracking tracking) {
+        if (nativeRenderer == null) {
+            return false;
+        }
+        final String seq;
+        switch (tracking) {
+            case Normal:
+                seq = "\033[?1005h\033[?1006h\033[?1000h";
+                break;
+            case Button:
+                seq = "\033[?1005h\033[?1006h\033[?1002h";
+                break;
+            case Any:
+                seq = "\033[?1005h\033[?1006h\033[?1003h";
+                break;
+            case Off:
+                seq = "\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1016l";
+                break;
+            default:
+                return false;
+        }
+        return nativeRenderer.write(seq.toCharArray(), seq.length());
+    }
+
     /* ------------------------------------------------------------- A1: the input-report injection ----
      *
      * The pump has read a mouse or focus record off CONIN$; the model -- the only thing that parsed the

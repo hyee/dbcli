@@ -325,6 +325,33 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
 
     private ConEmuWriter consoleWriter;
 
+    /** Whether JLine's own line editor (LineReaderImpl Option.MOUSE) armed the renderer's mouse modes
+     *  through trackMouse below. The A1 stream-armed contract owns `?1000h` etc. when this is false, so
+     *  the unconditional trackMouse(Off) in LineReaderImpl cleanup must not disarm what the program
+     *  asked for through the output stream. */
+    private volatile boolean jlineMouseArmed = false;
+
+    /* H1: AbstractWindowsTerminal.trackMouse only records the flag and updates the console mode; the
+       DECSET bytes the renderer's model reads are emitted by JLine's own MouseSupport, which this
+       terminal does not use. Arm/disarm the model through the writer's renderer instead, and only
+       for the modes JLine itself set, so the legacy A1 stream-armed path is untouched.
+       The renderer is fed before super so that on Off its sync_mouse restore of the console input
+       mode (the renderer's saved inBase) is overwritten by super's own updateConsoleMode. */
+    @Override
+    public boolean trackMouse(MouseTracking tracking) {
+        if (consoleWriter != null) {
+            if (tracking == MouseTracking.Off) {
+                if (jlineMouseArmed) {
+                    jlineMouseArmed = false;
+                    consoleWriter.writeMouseMode(tracking);
+                }
+            } else if (consoleWriter.writeMouseMode(tracking)) {
+                jlineMouseArmed = true;
+            }
+        }
+        return super.trackMouse(tracking);
+    }
+
     @Override
     public Status getStatus(boolean create) {
         super.getStatus(create);
