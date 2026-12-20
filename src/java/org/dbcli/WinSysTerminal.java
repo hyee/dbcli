@@ -8,6 +8,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 
 import com.hyee.ansirender.NativeRenderer;
@@ -116,14 +117,14 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
            A screenshot of `help` followed by a resize showed it plainly -- two status bars, the listing
            interleaved in two columns, two prompts. Clearing ENABLE_VIRTUAL_TERMINAL_PROCESSING does not help
            with that one: headless conhost serialises buffer changes to the pty whatever this buffer's mode
-           says. The fix is in align_grid's `rc_mark_all_dirty` (ANSI_TODO #103 has the line).
+           says. The fix is in align_grid's `rc_mark_all_dirty`.
            ANSI_RENDER=off is the way out of both -- but it is not "correct and only slower", as this comment
            used to claim: ConEmuWriter then holds no renderer, and on a console that parses nothing the bytes
            would arrive as literal text. What ConEmuWriter does with them depends on whether anything above it
            reads escapes (its hostParses argument); where nothing does, it writes the text stripped, in plain
            type, and says once that colour is unavailable here. That is a degradation, not a fix: #103 is still
            owed inside render.dll.
-           See DESIGN.md rows #37, #38 and #99, ANSI_TODO #103/#104, and JLINE_CHANGES.md. */
+           See DESIGN.md and JLINE_CHANGES.md. */
         final String claim = System.getenv("ANSICON_DEF");
         final String term = System.getenv("TERM");
         /* Only the render forms claim the painter. `ANSICON_DEF=conemu` stopped being one of them on
@@ -187,7 +188,7 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
            ANSICON_DEF=render and TERM=windows-render / TERM=render.
            What painting under a pseudo-console has to get right is then render.dll's business -- the
            re-serialization hazard is real (MSFT VtIo.cpp:771-830 turns a cell write back into escapes) and
-           is tracked as ANSI_TODO #103/#104; it is a defect to fix in the renderer, not a licence to skip
+           is a known renderer defect; it is a bug to fix in the renderer, not a licence to skip
            the renderer. */
         if (rendererClaimed) {
             /* A claim is a statement about who parses this stream, so the type is the renderer's own: the
@@ -325,28 +326,35 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
 
     private ConEmuWriter consoleWriter;
 
-    /** Whether JLine's own line editor (LineReaderImpl Option.MOUSE) armed the renderer's mouse modes
-     *  through trackMouse below. The A1 stream-armed contract owns `?1000h` etc. when this is false, so
-     *  the unconditional trackMouse(Off) in LineReaderImpl cleanup must not disarm what the program
-     *  asked for through the output stream. */
-    private volatile boolean jlineMouseArmed = false;
+    /** H1-R: the mode bits JLine's own line editor (LineReaderImpl Option.MOUSE) armed through
+     *  trackMouse below, as a mask of ConEmuWriter.MOUSE_BIT_* (0 when JLine armed nothing). The A1
+     *  stream-armed contract owns every other bit, so the unconditional trackMouse(Off) in
+     *  LineReaderImpl cleanup clears only the bits recorded here and leaves the program's alone. */
+    private final AtomicInteger jlineMouseBits = new AtomicInteger(0);
 
     /* H1: AbstractWindowsTerminal.trackMouse only records the flag and updates the console mode; the
        DECSET bytes the renderer's model reads are emitted by JLine's own MouseSupport, which this
        terminal does not use. Arm/disarm the model through the writer's renderer instead, and only
        for the modes JLine itself set, so the legacy A1 stream-armed path is untouched.
+       H1-R: what JLine set is recorded as a mode-bit mask, and Off clears only those bits through
+       writeMouseDisable -- a program that armed ?1003h/?1006h through the stream keeps them live
+       across a LineReaderImpl cleanup cycle instead of the old full-disable sequence killing them.
        The renderer is fed before super so that on Off its sync_mouse restore of the console input
        mode (the renderer's saved inBase) is overwritten by super's own updateConsoleMode. */
     @Override
     public boolean trackMouse(MouseTracking tracking) {
         if (consoleWriter != null) {
             if (tracking == MouseTracking.Off) {
-                if (jlineMouseArmed) {
-                    jlineMouseArmed = false;
-                    consoleWriter.writeMouseMode(tracking);
+                final int mask = jlineMouseBits.get();
+                if (mask != 0 && consoleWriter.writeMouseDisable(mask)) {
+                    /* Clear only the bits captured above: an arm racing with this Off keeps its own. */
+                    jlineMouseBits.updateAndGet(v -> v & ~mask);
                 }
-            } else if (consoleWriter.writeMouseMode(tracking)) {
-                jlineMouseArmed = true;
+            } else {
+                final int bits = ConEmuWriter.mouseModeBits(tracking);
+                if (bits != 0 && consoleWriter.writeMouseMode(tracking)) {
+                    jlineMouseBits.updateAndGet(v -> v | bits);
+                }
             }
         }
         return super.trackMouse(tracking);

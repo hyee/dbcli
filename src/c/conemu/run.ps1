@@ -8,15 +8,16 @@
 # sourcepath. The gate would otherwise be testing its own copy of the declarations, which is how an ABI can
 # go unbuilt and a gate stay green.
 #
-# By default the DLL each arch is tested against is also checked against the one the install tree ships
-# (lib\<arch>\render.dll): a mismatch in md5 or RENDER_BUILD stamp fails the run. Pass -SkipDeployCheck for
-# a pre-deploy scratch run where the pair is expected to differ.
+# By default the DLL each arch is tested against is also checked against the one this dbcli tree ships
+# (the script's own tree root, lib\<arch>\render.dll): a mismatch in md5 or RENDER_BUILD stamp fails the run.
+# -Install/DBCLI_HOME name the ConEmuHk reference tree, not this tree; pass -SkipDeployCheck for a pre-deploy
+# scratch run where the pair is expected to differ.
 param(
     [ValidateSet('x86', 'x64', 'both')] [string]$Arch = 'both',
     [string]$Scratch = 'D:\dbcli\cache\native-probe',
     [string]$JavaSrc = '',
-    # the install tree, for the optional ConEmuHk reference leg the both-leg A/B compares against. Never a hardcoded default:
-    # param > env > the tree this script sits in, and the candidates are named when none of them work.
+    # the ConEmuHk reference installation tree for the optional both-leg A/B (never the dbcli tree under test).
+    # Never a hardcoded default: param > env > the tree this script sits in, and the candidates are named when none work.
     [string]$Install = '',
     # The jar the *application* loads NativeRenderer from. This gate compiles the class out of the source tree and
     # runs its own build, so without this path there is no comparison between what the gate tested and what ships.

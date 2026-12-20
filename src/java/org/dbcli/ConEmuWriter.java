@@ -111,6 +111,40 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
        a console that cannot parse them would show them literally). Synchronized on this writer for
        the same reason writeConsole and encodeMouseInto are: the parse and the model state it mutates
        must not interleave with the input pump asking the model for a report. */
+
+    /* H1-R: one bit per mouse mode number (the DECSET ?1000..?1006 family). JLine's own trackMouse
+       arms only the three base modes and the two coordinate formats; a program that armed modes
+       through the output stream owns its bits. These constants are the vocabulary WinSysTerminal's
+       bookkeeping and writeMouseDisable share: what JLine set is recorded as an OR of these bits,
+       and Off disarms only those. */
+    /** DECSET ?1000 -- X10/normal press+release tracking. */
+    public static final int MOUSE_BIT_1000 = 1 << 0;
+    /** DECSET ?1002 -- button-event tracking. */
+    public static final int MOUSE_BIT_1002 = 1 << 1;
+    /** DECSET ?1003 -- any-event (motion) tracking. */
+    public static final int MOUSE_BIT_1003 = 1 << 2;
+    /** DECSET ?1005 -- UTF-8 coordinates. */
+    public static final int MOUSE_BIT_1005 = 1 << 3;
+    /** DECSET ?1006 -- SGR coordinates. */
+    public static final int MOUSE_BIT_1006 = 1 << 4;
+
+    /** The mode bits {@link #writeMouseMode} arms for {@code tracking}; 0 for Off or an unknown mode. */
+    public static int mouseModeBits(org.jline.terminal.Terminal.MouseTracking tracking) {
+        if (tracking == null) {
+            return 0;
+        }
+        switch (tracking) {
+            case Normal:
+                return MOUSE_BIT_1000 | MOUSE_BIT_1005 | MOUSE_BIT_1006;
+            case Button:
+                return MOUSE_BIT_1002 | MOUSE_BIT_1005 | MOUSE_BIT_1006;
+            case Any:
+                return MOUSE_BIT_1003 | MOUSE_BIT_1005 | MOUSE_BIT_1006;
+            default:
+                return 0;
+        }
+    }
+
     public synchronized boolean writeMouseMode(org.jline.terminal.Terminal.MouseTracking tracking) {
         if (nativeRenderer == null) {
             return false;
@@ -133,6 +167,47 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
                 return false;
         }
         return nativeRenderer.write(seq.toCharArray(), seq.length());
+    }
+
+    /**
+     * H1-R: disarm only the mode bits in {@code mask} -- the ones JLine's own trackMouse armed.
+     * A mode a program armed through the stream, which JLine never recorded, stays live, so a
+     * LineReaderImpl cleanup cannot silence a program's mouse reports. The DECRST order is fixed
+     * (1000, 1002, 1003, 1005, 1006), the same order writeMouseMode(Off) has always used. Like
+     * writeMouseMode, only the renderer is written to: with no renderer, or one that declines,
+     * nothing is emitted and the caller keeps its record of the armed bits.
+     *
+     * @return true when there was nothing to send or the renderer accepted the sequence; false when
+     *         there is no renderer to send it to
+     */
+    public synchronized boolean writeMouseDisable(int mask) {
+        if (mask == 0) {
+            return true;
+        }
+        if (nativeRenderer == null) {
+            return false;
+        }
+        final StringBuilder seq = new StringBuilder(40);
+        if ((mask & MOUSE_BIT_1000) != 0) {
+            seq.append("\033[?1000l");
+        }
+        if ((mask & MOUSE_BIT_1002) != 0) {
+            seq.append("\033[?1002l");
+        }
+        if ((mask & MOUSE_BIT_1003) != 0) {
+            seq.append("\033[?1003l");
+        }
+        if ((mask & MOUSE_BIT_1005) != 0) {
+            seq.append("\033[?1005l");
+        }
+        if ((mask & MOUSE_BIT_1006) != 0) {
+            seq.append("\033[?1006l");
+        }
+        if (seq.length() == 0) {
+            return true;
+        }
+        final char[] chars = seq.toString().toCharArray();
+        return nativeRenderer.write(chars, chars.length);
     }
 
     /* ------------------------------------------------------------- A1: the input-report injection ----

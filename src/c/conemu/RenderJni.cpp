@@ -194,7 +194,7 @@ void release_all(RcHandle *h)
   h->ownsCon = 0;
   if (h->in != INVALID_HANDLE_VALUE) CloseHandle(h->in);
   h->in = INVALID_HANDLE_VALUE;
-  h->taken = 0;
+  InterlockedExchange((volatile LONG *)&h->taken, 0);
 }
 
 const char *open_name(int status)
@@ -391,12 +391,16 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->outBase = 0; slot->outSaved = 0; slot->outClaimed = 0;
   if (!claim_output(slot, 1))
   {
-    /* The console refused the output-mode claim; do not hand out a slot that can never paint. */
+    /* The console refused the output-mode claim; do not hand out a slot that can never paint.
+       Finish all slot teardown first, then release ownership last: once `taken` drops another
+       constructor may claim this slot immediately and our stale con/ownsCon writes would race it. */
     g_openStatus = OPEN_NO_CONSOLE;
-    slot->taken = 0;
+    slot->g = NULL;
     slot->con = INVALID_HANDLE_VALUE;
     slot->ownsCon = 0;
+    slot->outSaved = 0; slot->outBase = 0; slot->outClaimed = 0;
     if (console == 0) CloseHandle(con);
+    InterlockedExchange((volatile LONG *)&slot->taken, 0);
     return 0;
   }
   slot->prevSet = slot->prevBase = slot->prevRows = slot->prevWinB = 0;
@@ -420,12 +424,16 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->lastError[0] = 0;
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
   {
+    /* Same rule: release the output mode while con is still valid, finish the teardown, and only
+       then publish the slot as free so a new owner cannot see half-torn-down fields. */
     g_openStatus = hist_status;
     claim_output(slot, 0);
-    slot->taken = 0;
+    slot->g = NULL;
     slot->con = INVALID_HANDLE_VALUE;
     slot->ownsCon = 0;
+    slot->outSaved = 0; slot->outBase = 0; slot->outClaimed = 0;
     if (console == 0) CloseHandle(con);
+    InterlockedExchange((volatile LONG *)&slot->taken, 0);
     return 0;
   }
   g_openStatus = OPEN_OK;

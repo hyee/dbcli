@@ -370,7 +370,10 @@ int sync_mouse(RcHandle *h, int on)
     const DWORD need = RC_IN_MOUSE | RC_IN_EXTENDED;
     if ((cur & need) != need)
     {
-      const DWORD want = (h->inBase | need) & ~(DWORD)RC_IN_QUICK_EDIT;
+      /* Read-modify-write the LIVE mode, never the frozen first-arm baseline: JLine may have put
+         CONIN$ into raw mode (ECHO/LINE/PROCESSED cleared) while this model stayed armed, and
+         OR-ing the mouse bits into the stale inBase would write the old cooked flags back. */
+      const DWORD want = (cur | need) & ~(DWORD)RC_IN_QUICK_EDIT;
       if (!SetConsoleMode(h->in, want))
       {
         snprintf(h->lastError, sizeof h->lastError, "mouse: rearm 0x%lx (%lu)", (unsigned long)want,
@@ -378,6 +381,10 @@ int sync_mouse(RcHandle *h, int on)
         h->nApiErrors++;
         return 0;
       }
+      /* Refresh the baseline for a later disarm/restore from the live mode we just read, minus the
+         bits we forced on.  Quick-edit stays in inBase (as on the first-arm path) so a restore
+         returns the console to what it had before we armed. */
+      h->inBase = cur & ~need;
     }
     return 1;
   }
