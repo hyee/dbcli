@@ -19,7 +19,7 @@ Options:
     &V1: default={&_SQL_ID} last={X} x={X}
     &V3: none={} ol={outline alias &hint} report={&hint}
     &LAST: last={LAST} all={OUTLINE ALL} allstats={}
-    &DF: default={ALLSTATS PARALLEL COST PARTITION REMOTE &LAST -PROJECTION -ALIAS}, basic={BASIC}, adv={advanced}, all={ALLSTATS ALL outline alias}
+    &DF: default={ALLSTATS PARALLEL COST PARTITION REMOTE &LAST -PROJECTION -ALIAS}, s={BASIC}, basic={BASIC}, adv={advanced}, all={ALLSTATS ALL outline alias}
     &SRC: {
             default={0}, # Both
             g={1}        # GV only
@@ -60,7 +60,7 @@ Options:
                   WHERE  a.sql_id = '&v1'
                   AND    &SRC IN (0,2)
                   AND    '&v1' not in('X','&_sql_id')
-                  AND    a.plan_hash_value = coalesce('&v2'+0,(
+                  AND    a.plan_hash_value = coalesce(to_number(regexp_substr('&v2','^[0-9]+$')),(
                      select --+precompute_subquery index(c.sql(WRH$_SQLSTAT.SQL_ID)) index(c.sn)
                             max(plan_hash_value) keep(dense_rank last order by snap_id)
                      from &check_access_pdb.sqlstat c
@@ -107,7 +107,7 @@ Options:
                         where  sql_id='&v1'
                         AND    &SRC IN (0,8)
                         AND    '&v1' not in('X','&_sql_id')
-                        and    plan_hash_value=nvl('&v2'+0,plan_hash_value))}
+                        and    plan_hash_value=nvl(to_number(regexp_substr('&v2','^[0-9]+$')),plan_hash_value))}
            default={}
     }
 
@@ -138,7 +138,7 @@ Options:
                   AND    a.signature = st.signature
                   AND    a.signature = o.signature
                   AND    a.plan_id   = o.p
-                  AND    ('&v1' = o.name or a.plan_id = coalesce('&V2'+0,(
+                  AND    ('&v1' = o.name or a.plan_id = coalesce(to_number(regexp_substr('&V2','^[0-9]+$')),(
                         select max(plan_id) keep(dense_rank last order by timestamp)
                         from   sys.sqlobj$plan b
                         where  b.signature=a.signature
@@ -264,7 +264,7 @@ BEGIN
                    cast(extractvalue(column_value, '//dtype') AS VARCHAR2(30)) data_type,
                    cast(extractvalue(column_value, '//last_captured') AS VARCHAR2(20)) last_captured,
                    cast(extractvalue(column_value, '//src') AS VARCHAR2(30)) source
-            FROM   TABLE(xmlsequence(extract(binds, '/BINDS/BIND')));
+            FROM   TABLE(xmlsequence(extract(binds, '/BINDS/bind')));
     END IF;
 
     IF '&v1' = '&_SQL_ID' THEN
@@ -277,33 +277,35 @@ END;
 &msg
 
 print c
-WITH /*INTERNAL_DBCLI_CMD*/ sql_plan_data AS
+WITH /*INTERNAL_DBCLI_CMD*/GV as(
+    SELECT /*+no_expand materialize*/ id,
+            min(id) OVER() minid,
+            decode(parent_id,-1,id-1,parent_id) parent_id,
+            child_number    ha,
+            1               flag,
+            timestamp       tm,
+            child_number,
+            sql_id,
+            plan_hash_value,
+            inst_id,
+            qblock_name qb,
+            replace(object_alias,'"') alias,
+            io_cost,position,
+            &proj,
+            access_predicates ap,filter_predicates fp,search_columns sc,
+            &dop OVER(PARTITION BY inst_id,child_number) dop,
+            &g_mbrc mbrc
+    FROM   gv$sql_plan_statistics_all a
+    WHERE  a.sql_id = '&v1'
+    AND   ('&v1' != '&_sql_id' OR nvl(to_number(regexp_substr('&V2','^[0-9]+$')),1)>0 OR inst_id=userenv('instance'))
+    AND    '&v1' !='X'
+    AND    &SRC IN (0,1)
+    AND    nvl(abs(to_number(regexp_substr('&V2','^[0-9]+$'))),-1) IN(plan_hash_value,child_number,-1))
+,sql_plan_data AS
  (SELECT /*+materialize opt_param('optimizer_dynamic_sampling' 5)*/ *
   FROM   (SELECT /*+no_merge(a) NO_PQ_CONCURRENT_UNION*/ DISTINCT a.*,
                  dense_rank() OVER(ORDER BY flag, tm DESC, child_number DESC, plan_hash_value DESC,inst_id) seq
-          FROM   (SELECT /*+no_expand*/ id,
-                         min(id) OVER() minid,
-                         decode(parent_id,-1,id-1,parent_id) parent_id,
-                         child_number    ha,
-                         1               flag,
-                         timestamp       tm,
-                         child_number,
-                         sql_id,
-                         plan_hash_value,
-                         inst_id,
-                         qblock_name qb,
-                         replace(object_alias,'"') alias,
-                         io_cost,position,
-                         &proj,
-                         access_predicates ap,filter_predicates fp,search_columns sc,
-                         &dop OVER(PARTITION BY inst_id,child_number) dop,
-                         &g_mbrc mbrc
-                  FROM   gv$sql_plan_statistics_all a
-                  WHERE  a.sql_id = '&v1'
-                  AND   ('&v1' != '&_sql_id' OR nvl('&V2'+0,1)>0 OR inst_id=userenv('instance'))
-                  AND    '&v1' !='X'
-                  AND    &SRC IN (0,1)
-                  AND    nvl(abs('&V2'+0),-1) IN(plan_hash_value,child_number,-1)
+          FROM  ( SELECT * FROM gv
                   UNION ALL
                   SELECT /*+no_expand*/ id,
                          min(id) OVER() minid,
@@ -334,7 +336,7 @@ WITH /*INTERNAL_DBCLI_CMD*/ sql_plan_data AS
                         WHERE  sql_id='&V1'
                         AND    &SRC IN (0)
                         AND    '&v1' NOT IN('X','&_sql_id')
-                        AND    plan_hash_value=nvl('&V2'+0,plan_hash_value))
+                        AND    plan_hash_value=nvl(to_number(regexp_substr('&V2','^[0-9]+$')),plan_hash_value))
                   &check_access_awr
                   &check_access_advisor
                   &check_access_spm

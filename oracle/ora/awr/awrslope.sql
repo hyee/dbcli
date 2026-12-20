@@ -35,7 +35,7 @@ col Weight,avg_diff for pct3 break
 col avg_ela,cpu_time,io_time for usmhd2
 col buff,reads,writes,dxwrites,execs,rows# for tmb1
 col io,ofl_in,ofl_out for kmg2
-col hv,sig_weight,sig_rows,plans,grps,all_ela,all_execs,seq,dbid noprint
+col hv,sig_weight,sig_rows,total_weight,plans,grps,all_ela,all_execs,seq,dbid noprint
 col signature,# break
 set autohide col
 set verify off feed off
@@ -113,7 +113,10 @@ BEGIN
                 nullif(round(sum(ofl_out) / sum(execs),2),0) ofl_out,
                 nullif(round(sum(rows_processed) / sum(execs),2),0) "ROWS#"
         FROM   (SELECT dbid,
-                       CASE WHEN dbid=dbid1 AND end_interval_time+0 BETWEEN st1-5/1440 AND ed1+5/1440 THEN 'PRE' ELSE 'POST' END grp,
+                       CASE WHEN dbid=dbid1
+                                  AND end_interval_time+0 BETWEEN st1-5/1440 AND ed1+5/1440
+                                  AND (st2 IS NULL OR NOT (dbid=dbid2 AND end_interval_time+0 BETWEEN st2-5/1440 AND ed2+5/1440))
+                             THEN 'PRE' ELSE 'POST' END grp,
                        plan_hash_value plan_hash,
                        sql_id,
                        nvl(nullif(force_matching_signature,0),plan_hash_value) signature,
@@ -138,7 +141,10 @@ BEGIN
                       AND    (&filter)
                       AND    ('&instance' IS NULL OR instance_number=0+'&instance')) a
                 GROUP  BY dbid,plan_hash_value,sql_id,force_matching_signature,
-                          CASE WHEN dbid=dbid1 AND end_interval_time+0 BETWEEN st1-5/1440 AND ed1+5/1440 THEN 'PRE' ELSE 'POST' END
+                          CASE WHEN dbid=dbid1
+                               AND end_interval_time+0 BETWEEN st1-5/1440 AND ed1+5/1440
+                               AND (st2 IS NULL OR NOT (dbid=dbid2 AND end_interval_time+0 BETWEEN st2-5/1440 AND ed2+5/1440))
+                          THEN 'PRE' ELSE 'POST' END
                 HAVING sum(exec) > 0)
         GROUP  BY dbid,grp,plan_hash,&sql
     $IF dbms_db_version.version > 11 AND &snap=2 $THEN
@@ -189,8 +195,8 @@ BEGIN
     $END
     ),
     r1 AS(
-        SELECT sum(decode(grp,'POST',all_ela/all_execs)) OVER(PARTITION BY &sql)/
-               sum(decode(grp,'PRE',all_ela/all_execs)) OVER(PARTITION BY &sql) avg_diff,
+        SELECT max(decode(grp,'POST',all_ela/nullif(all_execs,0))) OVER(PARTITION BY &sql)/
+               max(decode(grp,'PRE',all_ela/nullif(all_execs,0))) OVER(PARTITION BY &sql) avg_diff,
                a.*,
                sys_op_combined_hash(&sql) hv,
                max(decode(grp,'POST',avg_ela*execs)) OVER(PARTITION BY &sql) sig_weight,
@@ -207,9 +213,11 @@ BEGIN
         SELECT /*+materialized*/ r.*,ROWNUM seq
         FROM (
             SELECT dense_rank() OVER(ORDER BY sig_weight DESC,avg_diff,hv) "#",
-                   sig_weight/nullif(sum(sig_weight/sig_rows) OVER(),0) "Weight",
-                   r1.*
-            FROM   r1
+                   sig_weight/nullif(total_weight,0) "Weight",
+                   f.*
+            FROM   (SELECT r1.*,
+                           sum(sig_weight/sig_rows) OVER() total_weight
+                    FROM   r1) f
             WHERE  (avg_diff &diff)
             ORDER  BY "Weight" DESC,avg_diff,hv,grp DESC,avg_ela*execs DESC) r
         WHERE  "#"<=50
