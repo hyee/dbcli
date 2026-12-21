@@ -349,6 +349,27 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
 #define RC_IN_EXTENDED     0x0080
 #define RC_OUT_VTP         0x0004
 
+/* A failed disarm must not leave the console carrying the bits this model forced on.  Best-effort:
+   re-read the live input mode and clear the three bits the arm formula touches -- ENABLE_MOUSE_INPUT
+   and ENABLE_EXTENDED_FLAGS which it forces on, and ENABLE_QUICK_EDIT_MODE which it clears -- then
+   restore only the quick-edit/extended flags this handle's saved baseline carried.  Those two are
+   legitimate host baseline bits (a console may start with ENABLE_EXTENDED_FLAGS, e.g. 0x1a7), so
+   they come back from inBase instead of being presumed absent; every other live bit is left alone.
+   With no saved baseline (inSaved == 0) only the forced bits are cleared.  Only a SetConsoleMode
+   that really succeeded clears inArmed, so a later owner reads a clean live mode instead of
+   inheriting the armed state.  The caller still reports the original failure: this is recovery,
+   not success. */
+static void mouse_disable_fallback(RcHandle *h)
+{
+  if (h->in == INVALID_HANDLE_VALUE) return;
+  DWORD cur = 0;
+  if (!GetConsoleMode(h->in, &cur)) return;
+  DWORD clean = cur & ~(DWORD)(RC_IN_MOUSE | RC_IN_EXTENDED | RC_IN_QUICK_EDIT);
+  if (h->inSaved)
+    clean |= h->inBase & (DWORD)(RC_IN_EXTENDED | RC_IN_QUICK_EDIT);
+  if (SetConsoleMode(h->in, clean)) h->inArmed = 0;
+}
+
 int sync_mouse(RcHandle *h, int on)
 {
   if (on == h->inArmed)
@@ -393,9 +414,9 @@ int sync_mouse(RcHandle *h, int on)
   if (!on && h->faultInputDisable)
   {
     h->faultInputDisable = 0;
-    if (h->in != INVALID_HANDLE_VALUE && h->inSaved) SetConsoleMode(h->in, h->inBase);
     snprintf(h->lastError, sizeof h->lastError, "mouse: injected disable failure");
     h->nApiErrors++;
+    mouse_disable_fallback(h);
     return 0;
   }
   if (h->in == INVALID_HANDLE_VALUE)
@@ -417,7 +438,6 @@ int sync_mouse(RcHandle *h, int on)
     }
     h->inSaved = 1;
   }
-  if (on == h->inArmed) return 1;
   const DWORD want = on ? ((h->inBase | RC_IN_MOUSE | RC_IN_EXTENDED) & ~(DWORD)RC_IN_QUICK_EDIT)
                         : h->inBase;
   if (!SetConsoleMode(h->in, want))
@@ -425,6 +445,7 @@ int sync_mouse(RcHandle *h, int on)
     snprintf(h->lastError, sizeof h->lastError, "mouse: set 0x%lx (%lu)", (unsigned long)want,
              (unsigned long)GetLastError());
     h->nApiErrors++;
+    if (!on) mouse_disable_fallback(h);
     return 0;
   }
   h->inArmed = on;

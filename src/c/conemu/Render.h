@@ -231,6 +231,10 @@ typedef struct RcCarried
   uint8_t  gshift;
   uint16_t mouseModes;
   uint8_t  mouseFormat;
+  /* Enabled mouse encodings (RC_MF_UTF8..RC_MF_SGR_PX) oldest -> newest, so dropping the current
+     format falls back to the most recently enabled one still set rather than straight to X10. */
+  uint8_t  mouseFormatOrder[4];
+  uint8_t  mouseFormatOrderLen;
   uint32_t lastBtn;
   RcSgr    sgrStack[RC_SGR_STACK];
   uint8_t  sgrParts[RC_SGR_STACK];

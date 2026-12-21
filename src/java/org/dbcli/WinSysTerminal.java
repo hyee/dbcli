@@ -346,10 +346,25 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
        so JLine's Normal arm on top of a program's ?1003h/?1006h owns only 1000/1005 and its Off
        cannot downgrade the program's SGR reports to the legacy X10 format. When the model cannot
        answer, every armed bit is recorded, as before.
-       trackMouse is synchronized: the query, the write and the record update are one step, so an
-       arm and an Off from different threads cannot interleave and lose or clear the wrong bits.
-       The renderer is fed before super so that on Off its sync_mouse restore of the console input
-       mode (the renderer's saved inBase) is overwritten by super's own updateConsoleMode. */
+       P3: the snapshot and the write are one atomic step now. armMouseMode holds the writer's
+       monitor across both -- a separate modelMouseModes() followed by writeMouseMode() let another
+       writer-side mouse operation slip in between -- and returns the bits JLine owns, which are
+       ORed into the record only when the write was accepted. trackMouse itself is synchronized, so
+       an arm and an Off from different threads cannot interleave.
+       The renderer is fed before super on both paths: on Off, super.trackMouse rebuilds the console
+       input mode from JLine's own state, and its updateConsoleMode would overwrite the console
+       input mode the renderer's sync_mouse restore (its saved inBase) had just put back.
+       P1: that same super call is why an Off needs reassertMouse afterwards. updateConsoleMode with
+       tracking Off writes a console input mode without the hardware mouse bits
+       (ENABLE_MOUSE_INPUT/ENABLE_EXTENDED_FLAGS), even when the model still has modes armed: a
+       program that wrote ?1003h?1006h, then saw JLine trackMouse(Normal) and trackMouse(Off),
+       loses the hardware mouse the moment super runs, because the Off write above only took away
+       the bits JLine owned. So after super returns, Off asks the renderer to re-sync the hardware
+       bits from the model's remaining modes. The model decides: 1003+1006 still armed -> hardware
+       mouse is back immediately, without waiting for another output; JLine owned all the bits and
+       Off disarmed them -> the model has no mouse tracking left and the hardware stays off; neither
+       JLine nor any program ever armed a mode -> nothing remains and the hardware stays off. A
+       non-Off call needs no reassert: super itself sets the mouse bits for a live tracking. */
     @Override
     public synchronized boolean trackMouse(MouseTracking tracking) {
         if (consoleWriter != null) {
@@ -360,20 +375,19 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
                     jlineMouseBits.updateAndGet(v -> v & ~mask);
                 }
             } else {
-                final int bits = ConEmuWriter.mouseModeBits(tracking);
-                if (bits != 0) {
-                    /* Before writing: the modes the stream already armed are the stream's. */
-                    final int before = consoleWriter.modelMouseModes();
-                    if (consoleWriter.writeMouseMode(tracking)) {
-                        final int owned = before >= 0 ? (bits & ~before) : bits;
-                        if (owned != 0) {
-                            jlineMouseBits.updateAndGet(v -> v | owned);
-                        }
-                    }
+                final int owned = consoleWriter.armMouseMode(tracking);
+                if (owned > 0) {
+                    jlineMouseBits.updateAndGet(v -> v | owned);
                 }
             }
         }
-        return super.trackMouse(tracking);
+        final boolean ret = super.trackMouse(tracking);
+        if (tracking == MouseTracking.Off && consoleWriter != null) {
+            /* After super: JLine has just rebuilt the console mode from its own state, so only now
+               can the model's remaining modes be put back on the hardware. */
+            consoleWriter.reassertMouse();
+        }
+        return ret;
     }
 
     @Override

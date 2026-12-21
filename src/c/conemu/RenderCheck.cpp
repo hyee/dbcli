@@ -1534,6 +1534,149 @@ static void gm_inputreports()
 #undef RECP
 }
 
+/* Mouse encodings are one bit each here (so every `?10xx$p` answers for itself), while the report
+   format in force is the most recently enabled format that is still set.  These legs pin the
+   fallback when the current format is cleared: the newest remaining enabled one takes over, and
+   only when none remains does the format fall all the way back to X10. */
+static void gm_mouse_format_order()
+{
+  static RcGrid g;
+  uint16_t t[48];
+  struct RcMouseRec m;
+  int n;
+  static const uint16_t kUtfWide[] = {27, 91, 77, 32, 283, 36};
+  static const uint16_t kSgr[] = {27, 91, 60, 48, 59, 56, 48, 59, 50, 52, 77};
+  static const uint16_t kSgrUp[] = {27, 91, 60, 48, 59, 56, 48, 59, 50, 52, 109};
+  static const uint16_t kUrx[] = {27, 91, 51, 50, 59, 56, 48, 59, 50, 52, 77};
+  static const uint16_t kPixPress[] = {27, 91, 60, 48, 59, 54, 52, 48, 59, 51, 48, 48, 77};
+  static const uint16_t kX10[] = {27, 91, 77, 32, 36, 36};
+
+#define MREPORT(x_, y_, px_, py_) (memset(&m, 0, sizeof m), m.buttonState = 1, m.eventFlags = 0, \
+    m.ctrlKeyState = 0, m.x = (x_), m.y = (y_), m.px = (px_), m.py = (py_), rc_mouse_report(&g, &m, t, 48))
+#define MRELEASE(x_, y_) (memset(&m, 0, sizeof m), m.buttonState = 0, m.eventFlags = 0, \
+    m.ctrlKeyState = 0, m.x = (x_), m.y = (y_), m.px = -1, m.py = -1, rc_mouse_report(&g, &m, t, 48))
+
+  /* (a) ?1000h?1005h -> UTF-8; ?1006h -> SGR; ?1006l leaves 1000+1005, which must report UTF-8
+     again (cell 250 proves the fallback is not the X10 shape, which drops coordinates past 222). */
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1005h");
+  eq_u("mformat a: 1000+1005 selects UTF-8", (unsigned)g.carried.mouseFormat, (unsigned)RC_MF_UTF8,
+       "ghostty stream_terminal.zig:1700-1703: enabling 1005 sets mouse_format utf8");
+  n = MREPORT(250, 3, -1, -1);
+  eq_b("mformat a: a UTF-8 report reaches cell 250", t, n, kUtfWide, 6, "33+250=283, 33+3=36");
+  put(&g, "\033[?1006h");
+  eq_u("mformat a: 1006h makes SGR the current format", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_SGR, "ghostty stream_terminal.zig:1701: the last enable wins");
+  eq_u("mformat a: while all three bits stay set", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 5) | (1u << 6)), "one bit per number: 1000 + 1005 + 1006");
+  n = MRELEASE(79, 23);
+  eq_b("mformat a: reports now take the SGR shape", t, n, kSgrUp, 11, "ESC[<0;80;24m");
+  put(&g, "\033[?1006l");
+  eq_u("mformat a: clearing the current 1006 leaves 1000+1005 set", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 5)), "the other bits are not the current format's to clear");
+  eq_u("mformat a: and the format falls back to the still-enabled UTF-8, not X10",
+       (unsigned)g.carried.mouseFormat, (unsigned)RC_MF_UTF8,
+       "wezterm mod.rs:1939-1948 would reset to X10 from a single field; here 1005 is still on");
+  n = MREPORT(250, 3, -1, -1);
+  eq_b("mformat a: the fallback UTF-8 report still reaches cell 250", t, n, kUtfWide, 6,
+       "an X10 fallback would drop x=250 and report nothing");
+
+  /* (b) ?1015h and ?1016h each come back as the newest remaining format: URXVT and SGR-with-pixels. */
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1015h\033[?1006h");
+  put(&g, "\033[?1006l");
+  eq_u("mformat b: clearing 1006 restores the remaining 1015 as URXVT", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_URXVT, "ghostty stream_terminal.zig:1702 names urxvt");
+  eq_u("mformat b: bits are 1000+1015", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 7)), "");
+  n = MREPORT(79, 23, -1, -1);
+  eq_b("mformat b: and the report is urxvt ESC[32;80;24M", t, n, kUrx, 11,
+       "MSFT mouseInput.cpp:330-380 picks one encoding; the survivor here is 1015's");
+
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1016h\033[?1006h");
+  put(&g, "\033[?1006l");
+  eq_u("mformat b: clearing 1006 restores the remaining 1016 as SGR-with-pixels",
+       (unsigned)g.carried.mouseFormat, (unsigned)RC_MF_SGR_PX, "ghostty stream_terminal.zig:1703 names sgr_pixels");
+  eq_u("mformat b: bits are 1000+1016", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 8)), "");
+  n = MREPORT(79, 23, 640, 300);
+  eq_b("mformat b: and the report is pixel-addressed ESC[<0;640;300M", t, n, kPixPress, 13, "");
+  put(&g, "\033[?1016l");
+  eq_u("mformat b: clearing the last format leaves only the tracking bit", (unsigned)g.carried.mouseModes,
+       (unsigned)(1u << 1), "");
+  eq_u("mformat b: and the format is back to X10", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_X10, "no format bit is set any more");
+
+  /* (c) clearing a format that is not current must not disturb the current one. */
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1005h\033[?1006h");
+  put(&g, "\033[?1005l");
+  eq_u("mformat c: clearing non-current 1005 keeps SGR current", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_SGR, "only the dropped format leaves the order table");
+  eq_u("mformat c: bits are 1000+1006 with 1005 clear", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 6)), "");
+  n = MREPORT(79, 23, -1, -1);
+  eq_b("mformat c: the report is still SGR ESC[<0;80;24M", t, n, kSgr, 11,
+       "MSFT terminalInput.cpp:62-78 clears other encodings only when a new one is enabled");
+
+  /* (d) three formats 1006 -> 1015 -> 1005: last enabled wins; clearing walks back in reverse
+     enable order (1005 -> 1015 -> 1006) rather than jumping straight to X10. */
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1006h\033[?1015h\033[?1005h");
+  eq_u("mformat d: 1006->1015->1005 leaves 1005 (UTF-8) current", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_UTF8, "last enable wins (ghostty stream_terminal.zig:1700-1703)");
+  eq_u("mformat d: the order table holds three formats oldest first", (unsigned)g.carried.mouseFormatOrderLen,
+       3u, "pebrel mouse.rs:25-35 swaps SGR/UTF8; here each keeps its bit and the order is kept");
+  eq_u("mformat d: order is 1006, 1015, 1005", (g.carried.mouseFormatOrder[0] == (uint8_t)RC_MF_SGR
+       && g.carried.mouseFormatOrder[1] == (uint8_t)RC_MF_URXVT
+       && g.carried.mouseFormatOrder[2] == (uint8_t)RC_MF_UTF8) ? 1u : 0u, 1u, "");
+  put(&g, "\033[?1005l");
+  eq_u("mformat d: clearing UTF-8 falls back to the most recent remaining, 1015 (URXVT)",
+       (unsigned)g.carried.mouseFormat, (unsigned)RC_MF_URXVT, "");
+  eq_u("mformat d: bits are 1000+1006+1015", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 6) | (1u << 7)), "");
+  n = MREPORT(79, 23, -1, -1);
+  eq_b("mformat d: and reports in the urxvt shape", t, n, kUrx, 11, "");
+  put(&g, "\033[?1015l");
+  eq_u("mformat d: then clearing 1015 falls back to SGR", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_SGR, "");
+  eq_u("mformat d: bits are 1000+1006", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 6)), "");
+  n = MRELEASE(79, 23);
+  eq_b("mformat d: and reports in the SGR release shape", t, n, kSgrUp, 11, "");
+
+  /* (e) DECSTR leaves mouse state alone (existing semantics); RIS clears bits, format and order,
+     and a format enabled and cleared after RIS must not fall back to anything from before it. */
+  rc_reset(&g, 80, 24, 0x07);
+  put(&g, "\033[?1000h\033[?1006h\033[?1015h\033[?1005h");
+  put(&g, "\033[!p");
+  eq_u("mformat e: DECSTR keeps every mouse bit", (unsigned)g.carried.mouseModes,
+       (unsigned)((1u << 1) | (1u << 5) | (1u << 6) | (1u << 7)), "MSFT adaptDispatch.cpp:2989 has no mouse mode");
+  eq_u("mformat e: DECSTR keeps the current format (UTF-8)", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_UTF8, "");
+  eq_u("mformat e: DECSTR keeps the enable order", (unsigned)g.carried.mouseFormatOrderLen, 3u, "");
+  put(&g, "\033[?1005l");
+  eq_u("mformat e: after DECSTR the order still falls back to URXVT", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_URXVT, "");
+  put(&g, "\033c");
+  eq_u("mformat e: RIS clears every mouse bit", (unsigned)g.carried.mouseModes, 0u, "");
+  eq_u("mformat e: RIS returns the format to X10", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_X10, "");
+  eq_u("mformat e: RIS empties the enable-order table", (unsigned)g.carried.mouseFormatOrderLen, 0u, "");
+  put(&g, "\033[?1000h\033[?1006h");
+  put(&g, "\033[?1006l");
+  eq_u("mformat e: no pre-RIS format survives to be restored", (unsigned)g.carried.mouseFormat,
+       (unsigned)RC_MF_X10, "1005 and 1015 were enabled before RIS and must not come back");
+  eq_u("mformat e: only 1000 is left set", (unsigned)g.carried.mouseModes, (unsigned)(1u << 1), "");
+  n = MREPORT(3, 3, -1, -1);
+  eq_b("mformat e: a post-RIS press reports in the X10 shape", t, n, kX10, 6, "");
+
+#undef MREPORT
+#undef MRELEASE
+  grid_ok(&g, "gm_mouse_format_order");
+}
+
 static void geo_gaps(void)
 {
   static RcGrid g;
@@ -7062,6 +7205,7 @@ int main(int argc, char **argv)
   gm_clipboard();
   gm_reports();
   gm_inputreports();
+  gm_mouse_format_order();
   geo_gaps();
   gm_dropped();
   gm_wrap_suspect();

@@ -3755,11 +3755,20 @@ public class Render {
             gate("fault: the freed slot is reusable", h != 0, "open=" + h);
             if (h != 0) {
                 gate("fault: align for the reused slot", align(h) == 1, null);
+                // The injected disable failure must still take ENABLE_MOUSE_INPUT down (the
+                // best-effort live clear): read the real input mode before this owner feeds
+                // anything or arms its model. EXTENDED_FLAGS/QUICK_EDIT are legitimate baseline
+                // bits, so only the mouse bit is the leak witness here.
+                long[] live = inputMode(h);
+                gate("fault: the failed disable cleared the live mouse bit", (live[0] & 0x0010L) == 0L,
+                        "mode=0x" + Long.toHexString(live[0]));
                 feed(h, mouseOn, 0, mouseOn.length);
                 long[] again = inputMode(h);
                 gate("fault: the reused slot claims the input is armed", again[3] == 1, "inArmed=" + again[3]);
                 gate("fault: the reused slot opened the input and saved its baseline", again[2] == 1 && again[1] != 0,
                         "inSaved=" + again[2] + " inBase=0x" + Long.toHexString(again[1]));
+                gate("fault: the reused slot's saved baseline carries no leaked mouse bit",
+                        (again[1] & 0x0010L) == 0L, "inBase=0x" + Long.toHexString(again[1]));
                 gate("fault: and the console's input mode really carries mouse tracking",
                         (again[0] & 0x0090L) == 0x0090L,
                         "mode=0x" + Long.toHexString(again[0]) + " want bits 0x90");

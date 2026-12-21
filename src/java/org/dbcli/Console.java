@@ -80,18 +80,33 @@ public final class Console {
         @Override
         public void run() {
             try {
-                ActionListener listener = event;
-                char[] wanted = keys;
-                if (listener == null || wanted == null || !pause) return;
-                int ch = input.peek(1L);
-                if (ch < 0) return;
-                for (char k : wanted) {
-                    if (k != '*' && ch != k) continue;
+                final ActionListener listener;
+                final int ch;
+                /* Same monitor as setEvents: confirm the listener, the wanted keys and the key itself,
+                   then consume it, all under the lock. Cancelling (or replacing) the poller therefore
+                   cannot let a stale run consume a key meant for the new listener or for readLine. */
+                synchronized (Console.this) {
+                    listener = event;
+                    char[] wanted = keys;
+                    if (listener == null || wanted == null || !pause) return;
+                    ch = input.peek(1L);
+                    if (ch < 0) return;
+                    boolean hit = false;
+                    for (char k : wanted) {
+                        if (k == '*' || ch == k) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (!hit) return;
                     input.read(1L);
-                    listener.actionPerformed(new ActionEvent(Console.this, ActionEvent.ACTION_PERFORMED,
-                            Character.toChars(ch).toString()));
-                    return;
                 }
+                /* Outside the lock: the listener is foreign code that may call back into Console,
+                   and setEvents may be waiting for this monitor to cancel the task -- calling out
+                   under the lock could deadlock. The key was already consumed above, so a
+                   cancelled poller never takes another one. */
+                listener.actionPerformed(new ActionEvent(Console.this, ActionEvent.ACTION_PERFORMED,
+                        Character.toChars(ch).toString()));
             } catch (Throwable ignored) {
             }
         }

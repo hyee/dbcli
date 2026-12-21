@@ -155,6 +155,40 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         return nativeRenderer == null ? -1 : nativeRenderer.mouseModes();
     }
 
+    /**
+     * P3: arm {@code tracking} in the model and report which of its mode bits JLine now owns, as one
+     * step under this writer's monitor. The snapshot of what the model already had armed and the
+     * write that changes it cannot be split by another writer-side mouse operation: a bit a program
+     * had armed through the stream before the arm stays the program's, and a bit JLine itself has
+     * just armed is not mistaken for the program's. When the model cannot answer (-1) every armed bit
+     * is recorded as JLine's, as before.
+     *
+     * @return the bits JLine owns after this arm -- possibly 0 when the program already owned every
+     *         bit of {@code tracking}; -1 when there is no renderer, {@code tracking} is null or Off,
+     *         the mode is unknown, or the renderer refused the write (the caller must keep its record)
+     */
+    public synchronized int armMouseMode(org.jline.terminal.Terminal.MouseTracking tracking) {
+        if (nativeRenderer == null || tracking == null
+                || tracking == org.jline.terminal.Terminal.MouseTracking.Off) {
+            return -1;
+        }
+        final int bits = mouseModeBits(tracking);
+        if (bits == 0) {
+            return -1;
+        }
+        final int before = nativeRenderer.mouseModes();
+        if (!writeMouseMode(tracking)) {
+            return -1;
+        }
+        return before >= 0 ? (bits & ~before) : bits;
+    }
+
+    /**
+     * P3: feed the model the DECSET sequence that arms Normal/Button/Any tracking. Off is deliberately
+     * not handled here: since -95 the Off path is {@link #writeMouseDisable(int)} with the recorded
+     * JLine-owned mask, so a program's own modes survive a JLine cleanup; Off falls to the default arm
+     * and returns false. The Normal/Button/Any byte sequences are unchanged.
+     */
     public synchronized boolean writeMouseMode(org.jline.terminal.Terminal.MouseTracking tracking) {
         if (nativeRenderer == null) {
             return false;
@@ -170,9 +204,6 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
             case Any:
                 seq = "\033[?1005h\033[?1006h\033[?1003h";
                 break;
-            case Off:
-                seq = "\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1016l";
-                break;
             default:
                 return false;
         }
@@ -183,7 +214,7 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
      * H1-R: disarm only the mode bits in {@code mask} -- the ones JLine's own trackMouse armed.
      * A mode a program armed through the stream, which JLine never recorded, stays live, so a
      * LineReaderImpl cleanup cannot silence a program's mouse reports. The DECRST order is fixed
-     * (1000, 1002, 1003, 1005, 1006), the same order writeMouseMode(Off) has always used. Like
+     * (1000, 1002, 1003, 1005, 1006), the full-disable order writeMouseMode(Off) used before -95. Like
      * writeMouseMode, only the renderer is written to: with no renderer, or one that declines,
      * nothing is emitted and the caller keeps its record of the armed bits.
      *
@@ -218,6 +249,23 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         }
         final char[] chars = seq.toString().toCharArray();
         return nativeRenderer.write(chars, chars.length);
+    }
+
+    /**
+     * P1: put the console's hardware mouse input back the way the model's remaining tracking modes
+     * require. {@code super.trackMouse(Off)} runs JLine's updateConsoleMode with tracking Off, which
+     * writes a console input mode without ENABLE_MOUSE_INPUT/ENABLE_EXTENDED_FLAGS -- clearing the
+     * hardware mouse bits even when the model still holds modes a program armed through the stream.
+     * WinSysTerminal calls this only after that super call: render.dll re-syncs the console bits from
+     * the model, so a program's remaining modes are set again immediately while no remaining mode
+     * leaves the console as JLine set it (nothing re-opens the mouse). The dll decides from the model,
+     * not from a mask passed here.
+     *
+     * @return true only when the loaded dll confirmed the reassert (1); false when there is no
+     *         renderer, the model is gone or stopped, or the dll predates the export
+     */
+    public synchronized boolean reassertMouse() {
+        return nativeRenderer != null && nativeRenderer.reassertMouse() > 0;
     }
 
     /* ------------------------------------------------------------- A1: the input-report injection ----

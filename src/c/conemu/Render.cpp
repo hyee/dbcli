@@ -1501,6 +1501,8 @@ static void full_reset(RcGrid *g)
   mode_reset_walk(g, 1);
   g->carried.mouseModes = 0;
   g->carried.mouseFormat = RC_MF_X10;
+  g->carried.mouseFormatOrderLen = 0;
+  memset(g->carried.mouseFormatOrder, 0, sizeof g->carried.mouseFormatOrder);
   g->carried.lastBtn = 0; g->moveSeen = 0;
   g->lastMoveX = g->lastMoveY = 0; g->lastMoveBtn = 0;
   g->carried.regSet = 0; g->regionSerial++;
@@ -1572,6 +1574,50 @@ static uint16_t mouseBit(int v)
     case 1016: return (uint16_t)(1u << 8);
     default:   return 0;
   }
+}
+
+/* Mouse encodings (1005/1006/1015/1016) are a second family inside the same one-bit-per-number
+   mouseModes word.  Upstream makes the encoding a single field and lets the last enable win --
+   ghostty stream_terminal.zig:1700-1703 (last enable sets mouse_format, disable falls straight to
+   x10), wezterm term/src/terminalstate/mod.rs:1939-1980 (one mouse_encoding, reset -> X10),
+   msfterm terminalInput.cpp:62-78 + mouseInput.cpp:330-380 (one encoding tested; a new enable
+   clears the other encoding bits), pebrel pebrel_terminal/src/term/mouse.rs:25-35 (SgrMouse and
+   Utf8Mouse remove each other).  This project deliberately deviates: every format number keeps
+   its own bit so `?1005$p`, `?1006$p`, `?1015$p`, `?1016$p` each answer for themselves.  With
+   bits that outlive a disable, the single field alone cannot say which still-set format is in
+   force after the current one is turned off, so mouseFormatOrder[] remembers the enable order:
+   mouseFormat is its newest entry, and dropping that entry falls back to the newest one left
+   (X10 only when none is left).  Enabling an already-set format moves it to the newest end. */
+static uint8_t mouseFormatOf(int v)
+{
+  switch (v)
+  {
+    case 1005: return (uint8_t)RC_MF_UTF8;
+    case 1006: return (uint8_t)RC_MF_SGR;
+    case 1015: return (uint8_t)RC_MF_URXVT;
+    case 1016: return (uint8_t)RC_MF_SGR_PX;
+    default:   return (uint8_t)RC_MF_X10;
+  }
+}
+
+static void mouseFormatEnable(RcCarried *c, uint8_t f)
+{
+  int n = 0;
+  for (int i = 0; i < (int)c->mouseFormatOrderLen; i++)
+    if (c->mouseFormatOrder[i] != f) c->mouseFormatOrder[n++] = c->mouseFormatOrder[i];
+  if (n < (int)sizeof c->mouseFormatOrder) c->mouseFormatOrder[n++] = f;
+  c->mouseFormatOrderLen = (uint8_t)n;
+  c->mouseFormat = f;
+}
+
+static void mouseFormatDisable(RcCarried *c, uint8_t f)
+{
+  int n = 0;
+  for (int i = 0; i < (int)c->mouseFormatOrderLen; i++)
+    if (c->mouseFormatOrder[i] != f) c->mouseFormatOrder[n++] = c->mouseFormatOrder[i];
+  c->mouseFormatOrderLen = (uint8_t)n;
+  for (int i = n; i < (int)sizeof c->mouseFormatOrder; i++) c->mouseFormatOrder[i] = 0;
+  if (c->mouseFormat == f) c->mouseFormat = n ? c->mouseFormatOrder[n - 1] : (uint8_t)RC_MF_X10;
 }
 
 enum
@@ -1713,12 +1759,11 @@ static void mode_set(RcGrid *g, const RcModeSpec *m, int on)
     case RC_MOD_MFORMAT:
     {
       const uint16_t b = mouseBit(m->num);
+      const uint8_t f = mouseFormatOf(m->num);
       g->carried.mouseModes = on ? (uint16_t)(g->carried.mouseModes | b)
                          : (uint16_t)(g->carried.mouseModes & (uint16_t)~b);
-      const uint8_t f = (m->num == 1005) ? RC_MF_UTF8 : (m->num == 1006) ? RC_MF_SGR
-                      : (m->num == 1015) ? RC_MF_URXVT : RC_MF_SGR_PX;
-      if (on) g->carried.mouseFormat = f;
-      else if (g->carried.mouseFormat == f) g->carried.mouseFormat = RC_MF_X10;
+      if (on) mouseFormatEnable(&g->carried, f);
+      else mouseFormatDisable(&g->carried, f);
       return;
     }
     case RC_MOD_ALT:        alt_screen(g, on); return;
@@ -1750,10 +1795,8 @@ static void mode_restore(RcGrid *g, const RcModeSpec *m)
       return;
     case RC_MOD_MFORMAT:
     {
-      const uint8_t f = (m->num == 1005) ? RC_MF_UTF8 : (m->num == 1006) ? RC_MF_SGR
-                      : (m->num == 1015) ? RC_MF_URXVT : RC_MF_SGR_PX;
       g->carried.mouseModes = (uint16_t)(g->carried.mouseModes & ~mouseBit(m->num));
-      if (g->carried.mouseFormat == f) g->carried.mouseFormat = RC_MF_X10;
+      mouseFormatDisable(&g->carried, mouseFormatOf(m->num));
       return;
     }
     default: return;
@@ -3794,6 +3837,8 @@ int rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAt
   g->carried.cursorKeys = 0;
   g->carried.mouseModes = 0;
   g->carried.mouseFormat = RC_MF_X10;
+  g->carried.mouseFormatOrderLen = 0;
+  memset(g->carried.mouseFormatOrder, 0, sizeof g->carried.mouseFormatOrder);
   g->carried.lastBtn = 0; g->moveSeen = 0;
   g->lastMoveX = g->lastMoveY = 0; g->lastMoveBtn = 0;
   g->carried.inbandResize = 0;

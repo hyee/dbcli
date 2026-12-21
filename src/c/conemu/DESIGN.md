@@ -47,7 +47,11 @@ handle a case already holds), `plan` (returns the last executed plan — the onl
 because cells show where the console is, never why the painter went there), and the one-shot `faultRect` /
 `faultScratch` / `faultInputDisable` injections (each disarms after one injected failure when its trigger is
 reached — scratch growth, or disarming an armed input — so an OOM or mode-restore failure path can be
-witnessed without a production switch; any local gate that declares the native can call them). The build derives the demanded
+witnessed without a production switch; any local gate that declares the native can call them). A disable
+that fails (injected or real) still takes a best-effort live clear: the input mode is re-read, the bits
+the arm formula touched are cleared (mouse, extended, quick-edit), then only the saved baseline's
+quick-edit/extended flags are restored from inBase, so the console itself is disarmed even though the
+call reports the failure and keeps its API-error count. The build derives the demanded
 exports from the Java `native` declarations and fails on any name the DLL does not export, in both
 bitnesses.
 

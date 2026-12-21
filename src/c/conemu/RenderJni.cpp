@@ -599,6 +599,18 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_mouseModes0(
   return out;
 }
 
+/* Java-side P1 repair hook: let the owner of the JLine terminal re-run the same idempotent mouse
+   arm/disarm as a feed does, without bytes.  handle() already checks the slot is taken and has a
+   live model; sync_mouse uses the live-mode read-modify-write arm/reassert path. */
+JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_reassertMouse0(
+    JNIEnv *env, jclass cls, jlong ph)
+{
+  (void)env; (void)cls;
+  RcHandle *h = handle(ph);
+  if (!h) return -1;
+  return sync_mouse(h, rc_mouse_tracking(h->g));
+}
+
 JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_taskbar0(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;

@@ -502,6 +502,31 @@ public final class NativeRenderer {
 
     private static native int mouseModes0(long h);
 
+    /* ------------------------------------------- P1: reassert the model's remaining mouse modes --------
+     *
+     * WinSysTerminal.trackMouse(Off) lets JLine's super.trackMouse run updateConsoleMode after the
+     * model has been disarmed. That rewrites the console input mode from JLine's own tracking flag,
+     * which is Off, and so clears the hardware mouse bits (ENABLE_MOUSE_INPUT/ENABLE_EXTENDED_FLAGS)
+     * even when the model still holds modes a program armed through the output stream (e.g. ?1003h
+     * and ?1006h before JLine's arm/Off cycle). The host therefore asks for this seam after super,
+     * and the library re-syncs the console from the modes the model actually has left. */
+
+    /**
+     * P1: re-apply the console's hardware mouse bits from the model's remaining tracking modes, after
+     * JLine's Off path has rewritten the console input mode from zero. With no remaining mouse mode
+     * the model leaves the hardware bits off, and with no live model there is nothing to do.
+     *
+     * @return 1 when the console was re-synced, 0 when the library failed, -1 when there is no live
+     *         model or the loaded dll predates this export (nothing to say about the console mode)
+     */
+    public synchronized int reassertMouse() {
+        if (h == 0 || stopped != null) return -1;
+        try { return reassertMouse0(h); }
+        catch (UnsatisfiedLinkError e) { return -1; }
+    }
+
+    private static native int reassertMouse0(long h);
+
     /** Once per process, and never on the pump's critical path louder than one line: a jar newer than its
      *  dll loses the injection seam, not the session -- the caller falls back to what it always did. */
     private static void reportMissingEncode(UnsatisfiedLinkError e) {
