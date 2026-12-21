@@ -7,6 +7,7 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
     private final long console;
     private final NativeRenderer nativeRenderer;
     private final boolean hostParses;
+    private final java.io.PrintStream diagnostics = System.err;
     private final AtomicBoolean reported = new AtomicBoolean(false);
     private final AtomicBoolean stoppedReported = new AtomicBoolean(false);
     private final AtomicBoolean strippedReported = new AtomicBoolean(false);
@@ -21,17 +22,25 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         }
         this.nativeRenderer = r;
     }
+    void captureStandardStreams() {
+        if (nativeRenderer != null) nativeRenderer.captureStandardStreams();
+    }
     @Override
     protected synchronized void writeConsole(char[] text, int len) {
         if (len <= 0) {
             return;
         }
-        if (nativeRenderer != null) {
-            if (nativeRenderer.write(text, len)) {
-                return;
-            }
-            reportStopped();
+        if (nativeRenderer == null) {
+            fallback(text, len);
+            return;
         }
+        synchronized (nativeRenderer) {
+            if (nativeRenderer.write(text, len)) return;
+            reportStopped();
+            fallback(text, len);
+        }
+    }
+    private void fallback(char[] text, int len) {
         if (hostParses) {
             writeRaw(text, 0, len);
             return;
@@ -227,7 +236,7 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
     }
     private void reportStrippedOnce() {
         if (strippedReported.compareAndSet(false, true)) {
-            System.err.println("output is plain text: this console parses no escape sequences and "
+            diagnostics.println("output is plain text: this console parses no escape sequences and "
                     + "render.dll is not painting (ANSI_RENDER=" + System.getenv("ANSI_RENDER")
                     + ", ANSICON_DEF=" + System.getenv("ANSICON_DEF")
                     + "); colour and cursor positioning are unavailable here");
@@ -249,17 +258,17 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
     }
     private void report(String message) {
         if (reported.compareAndSet(false, true)) {
-            System.err.println(message);
+            diagnostics.println(message);
         }
     }
     private void reportStopped() {
         String why = nativeRenderer.unavailableReason();
         if (why != null && stoppedReported.compareAndSet(false, true)) {
-            System.err.println(why);
+            diagnostics.println(why);
         }
     }
     @Override
-    public void close() {
+    public synchronized void close() {
         if (nativeRenderer != null) {
             nativeRenderer.close();
         }

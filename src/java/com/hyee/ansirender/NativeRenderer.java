@@ -31,7 +31,10 @@ public final class NativeRenderer {
     private static final String[] UNMODELLED = {"escape", "scroll region", "alt buffer", "mouse tracking", "mode", "bracketed paste", "private OSC 9", "other OSC", "DCS", "report request", "colon subparameter", "clipboard refused", "charset named but not drawable"};
     private static final long EXIT_UNKNOWN = -1, EXIT_UNPARSABLE = 0x7FFFFFFFL;
     public static boolean isEnabled() {
-        String v = System.getenv("ANSI_RENDER");
+        return enabled("ANSI_RENDER");
+    }
+    private static boolean enabled(String key) {
+        String v = System.getenv(key);
         return v == null
                 || !(v.equals("0")
                         || v.equalsIgnoreCase("off")
@@ -96,7 +99,7 @@ public final class NativeRenderer {
             snap(h);
         } catch (UnsatisfiedLinkError e) {
             snapMissing = true;
-            System.err.println("native renderer: no snap-on-input -- " + e.getMessage()
+            StandardStreams.diagnostics().println("native renderer: no snap-on-input -- " + e.getMessage()
                     + " (the library is older than the jar that loaded it; repaints are unaffected)");
         }
     }
@@ -109,12 +112,27 @@ public final class NativeRenderer {
         if (s[0] == 0 && s[2] == 0) {
             return;
         }
-        System.err.println("native renderer: " + s[0] + " flush(es), " + s[1] + " rectangle(s), "
+        StandardStreams.diagnostics().println("native renderer: " + s[0] + " flush(es), " + s[1] + " rectangle(s), "
                 + s[5] + " cell(s), " + s[6] + " scroll(s), " + s[4] + " align(s); " + s[2]
                 + " decline(s), " + s[3] + " console call(s) failed, " + s[16]
                 + " SGR capture overflow(s)" + unmodelled(s) + snapped(s));
     }
+    // Capture is opt-in for library clients. Only the actual Windows console streams qualify.
+    static native java.io.OutputStream consoleSink0(java.io.PrintStream stream, java.io.FileDescriptor descriptor, boolean error);
+    public synchronized boolean captureStandardStreams() {
+        if (h == 0 || stopped != null) return false;
+        try {
+            return enabled("ANSI_RENDER_STDIO") && StandardStreams.install(this);
+        } catch (SecurityException | LinkageError unavailable) {
+            // Security policy, older renderer or an unknown JVM stream layout: keep the originals.
+            return false;
+        }
+    }
+    public synchronized void restoreStandardStreams() {
+        StandardStreams.restore(this);
+    }
     public synchronized void close() {
+        restoreStandardStreams();
         if (h != 0) {
             close(h);
             h = 0;
@@ -234,7 +252,7 @@ public final class NativeRenderer {
     private static native int reassertMouse0(long h);
     private static void reportMissingEncode(UnsatisfiedLinkError e) {
         if (encodeMissing.compareAndSet(false, true)) {
-            System.err.println("native renderer: no input-report seam -- " + e.getMessage()
+            StandardStreams.diagnostics().println("native renderer: no input-report seam -- " + e.getMessage()
                     + " (the library is older than the jar that loaded it; mouse reports fall back to X10)");
         }
     }

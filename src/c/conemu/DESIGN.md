@@ -99,9 +99,54 @@ answers it; writes, cursor parks and geometry are unaffected by such a restricti
 
 ### 2.5 Integration with the host application
 
-`ANSI_RENDER=off` is the only switch: renderer, or a plain raw write of the same bytes. The DLL is found the
+`ANSI_RENDER=off` disables rendering. The DLL is found the
 ordinary way (`java.library.path`, then `PATH`). With the renderer off, a full-screen repaint still leaves
 the JVM as one chunk — the optimisation is of the text leaving the JVM and is worth the same either way.
+
+### 2.6 Output paths and foreign writes
+
+`NativeRenderer.write()` remains the primary seam. A library client opts in with `captureStandardStreams()`;
+dbcli calls it only after building a render terminal. `ANSI_RENDER_STDIO=off` (also `0`, `false`, `no`)
+leaves the JVM streams alone. Only one renderer can capture at a time. Each stream must independently
+match its JVM descriptor and live console handle; pipes, files, unrelated Java streams and unknown
+JDK layouts are left alone. Old DLLs simply decline capture. Separate incremental decoders keep partial
+characters across flushes and feed the same synchronized renderer. RAW/GIVEUP passes the consumed bytes
+once to the saved stream, never through the proxy. `restoreStandardStreams()` and `close()` restore only
+streams that still belong to the renderer. Cached proxy references then forward to the originals.
+Renderer diagnostics bypass the proxies to avoid recursion and inverted lock ordering.
+
+The fallback uses a private `PrintStream` over the verified JVM byte sink, never the publicly lockable
+original stream under the renderer lock. A flush keeps an incomplete character pending; detach forwards
+its remaining bytes. The intended encodings are UTF-8 and stateless Windows code pages. A stateful
+encoding cannot guarantee byte-for-byte recovery of shift sequences consumed before a decline.
+
+On classic consoles the executor remembers the physical cursor and attribute after a completed visible
+paint. Before the next batch it checks for drift; a normal write adds one buffer-info query, not a screen
+read. A moved cursor or changed attribute triggers `align_grid_at` before parsing. Never adopt a held
+or partially applied frame, follow a cursor parked in scrollback, or treat a clipped physical column as
+the model column. If a raw newline passes the old claim, include its new cursor row in the read. The
+probe cannot see an overwrite returning to the same cursor and attribute. It is disabled for ConPTY:
+its shadow buffer is not the terminal's display. Java capture does not require this fallback.
+
+Reference points in `D:/Green/github/` (the file/line references here are to the external implementations):
+
+- `msfterm/src/host/getset.cpp:124-144,752-775` distinguishes cursor, window and virtual viewport.
+  `_stream.cpp:123-149` clamps the cursor on bottom overflow. `directio.cpp:421-454` clips reads and
+  `consoleInformation.cpp:376-387` reduces a glyph to one UCS-2 unit. On the measured hosts a wide
+  surrogate pair can read back as two high units: keep two cells but substitute U+FFFD in the model,
+  never guess the lost low unit. Adoption itself does not repaint the screen.
+- `ghostty/src/terminal/Terminal.zig:2542-2566` and `wezterm/term/src/terminalstate/mod.rs:1095-1104`
+  reset pending wrap on cursor addressing; `pebrel/pebrel_terminal/src/term/mod.rs:1346-1354` does so
+  on carriage return. We retain the measured classic-console immediate wrap rather than introducing
+  a delayed wrap flag when observing a parked cursor.
+- `ghostty/src/terminal/page.zig:522-541`, `wezterm/term/src/terminalstate/performer.rs:223-230` and
+  `pebrel/pebrel_terminal/src/term/input.rs:164-174` associate a wide glyph with its full column span.
+  Preserve both LVB halves even when the scalar cannot be reconstructed.
+
+`Render.caseExternalOutput()` uses an independent `CONOUT$` stream. Run `RenderStreams <report-path>`
+with `Render` on the classpath, UTF-8 stdout (`-Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8`),
+and a separate classic console with neither standard stream redirected. It checks actual cells and
+attributes, stream identity, split bytes and lifetime rather than parsing printed test output.
 
 ## 3 Invariants
 

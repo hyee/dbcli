@@ -438,6 +438,7 @@ int claim_output(RcHandle *h, int on)
 void sync_region_host(RcHandle *h);
 int paint_flush(RcHandle *h)
 {
+  h->observed = 0;
   h->paintUndone = 0;
   RcGrid *g = h->g;
   RcView v;
@@ -662,8 +663,14 @@ int paint_flush(RcHandle *h)
   if (!h->ptyMode && g->baseSet)
   {
     CONSOLE_SCREEN_BUFFER_INFO wi;
-    if (GetConsoleScreenBufferInfo(h->con, &wi)
-        && (wi.srWindow.Top != p.winTop || wi.srWindow.Left != v.winL))
+    const BOOL haveInfo = GetConsoleScreenBufferInfo(h->con, &wi);
+    if (haveInfo && !h->paintUndone && !p.cursorOffView && !g->sync)
+    {
+      h->lastCursor = wi.dwCursorPosition;
+      h->lastAttr = wi.wAttributes;
+      h->observed = 1;
+    }
+    if (haveInfo && (wi.srWindow.Top != p.winTop || wi.srWindow.Left != v.winL))
     {
       SMALL_RECT want;
       want.Left = (SHORT)v.winL;
@@ -728,6 +735,7 @@ void flush_now(void *ctx)
 {
   RcHandle *h = (RcHandle *)ctx;
   if (paint_flush(h) < 0) h->g->onFlush = NULL;
+  h->observed = 0; // mid-feed: the parser can still append damage before returning
 }
 int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
 {
@@ -767,6 +775,7 @@ int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
   h->g->flushCtx = h;
   h->defAttr = (uint16_t)defAttr;
   h->landedChunk = 0;
+  h->observed = 0;
   h->paintUndone = 0;
   h->lastError[0] = 0;
   return 1;
@@ -828,17 +837,36 @@ void sync_region_host(RcHandle *h)
   }
   if (wasClaimed) claim_output(h, 1);
 }
-int align_grid(RcHandle *h, int reshaped)
+// CHAR_INFO has only one UTF-16 unit per cell. Some conhosts repeat a wide
+// glyph's high surrogate in both halves. The low unit is unrecoverable: choose
+// an explicit replacement pair instead of reusing stale model text as if exact.
+static void recover_astral(CHAR_INFO *pair)
 {
-  if (!h) return 0;
+  const uint16_t high = CH_UNICODE(pair[0]);
+  if (high >= 0xD800 && high <= 0xDBFF && CH_UNICODE(pair[1]) == high &&
+      (pair[1].Attributes & RC_LVB_TRAILING))
+    CH_UNICODE(pair[0]) = CH_UNICODE(pair[1]) = 0xFFFD;
+}
+static int align_grid_at(RcHandle *h, int reshaped, int external)
+{
+  if (!h || !h->g) return 0;
+  h->observed = 0;
   RcGrid *g = h->g;
   const int hist = g->rows - g->winRows;
   RcView v;
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   if (h->con == INVALID_HANDLE_VALUE || !view_of(h->con, &v, &csbi)) return 0;
   if (v.bufW - v.winL != g->cols || v.winB - v.winT + 1 != g->winRows) return 0;
-  const int base = rc_anchor_adopt(h->prevSet, h->prevBase, h->prevRows, h->prevWinB, reshaped,
-                                   v.winT, v.winB, v.bufH, g->rows, g->winRows);
+  int base = rc_anchor_adopt(h->prevSet, h->prevBase, h->prevRows, h->prevWinB, reshaped,
+                             v.winT, v.winB, v.bufH, g->rows, g->winRows);
+  // A raw CRLF can carry the cursor past the old claim. A wheel scroll by itself
+  // must never re-anchor the model. Prefer the live window only if it contains the cursor.
+  if (external && (v.curY < base + hist || v.curY >= base + g->rows))
+  {
+    if (v.curY >= v.winT && v.curY <= v.winB) base = v.winT - hist;
+    else if (v.curY < base + hist) base = v.curY - hist;
+    else base = v.curY + 1 - g->rows;
+  }
   const int readTop = base + hist;
   const int cells = g->cols * g->winRows;
   CHAR_INFO *buf = (CHAR_INFO *)malloc((size_t)cells * sizeof(CHAR_INFO));
@@ -874,13 +902,25 @@ int align_grid(RcHandle *h, int reshaped)
     snprintf(h->lastError, sizeof h->lastError, "align read=%lu", (unsigned long)readErr);
     return 0;
   }
+  if (ok && external && (rect.Left != v.winL || rect.Top != readTop ||
+      rect.Right != v.winL + g->cols - 1 || rect.Bottom != readTop + g->winRows - 1))
+  {
+    free(buf);
+    return 0;
+  }
   if (ok)
   {
     for (int r = 0; r < g->winRows; r++)
       for (int c = 0; c < g->cols; c++)
       {
-        RC_CELLS(g, hist + r)[c].ch = CH_UNICODE(buf[(size_t)r * g->cols + c]);
-        RC_CELLS(g, hist + r)[c].attr = buf[(size_t)r * g->cols + c].Attributes;
+        RcCell *cell = &RC_CELLS(g, hist + r)[c];
+        CHAR_INFO &src = buf[(size_t)r * g->cols + c];
+        if ((src.Attributes & RC_LVB_LEADING) && c + 1 < g->cols)
+          recover_astral(&src);
+        if (external && (cell->ch != CH_UNICODE(src) || cell->attr != src.Attributes))
+          RC_PROT(g, hist + r)[c] = 0;
+        cell->ch = CH_UNICODE(src);
+        cell->attr = src.Attributes;
       }
   }
   free(buf);
@@ -904,4 +944,30 @@ int align_grid(RcHandle *h, int reshaped)
     rc_adopt_clean(g);
   }
   return 1;
+}
+int align_grid(RcHandle *h, int reshaped)
+{
+  return align_grid_at(h, reshaped, 0);
+}
+// Consume the witness once, before feeding any text. Only a completed paint can
+// arm the next one, so a second feed in the same batch cannot erase pending cells.
+int check_external_output(RcHandle *h)
+{
+  if (!h->observed) return 1;
+  h->observed = 0;
+  const RcGrid *g = h->g;
+  if (!h->painting || h->ptyMode || h->paintUndone || h->syncHolding ||
+      g->sync || g->pendingScrolls || !g->baseSet) return 1;
+  CONSOLE_SCREEN_BUFFER_INFO now;
+  if (!GetConsoleScreenBufferInfo(h->con, &now)) return 1;
+  // A host can reposition both viewport and cursor when showing scrollback.
+  // Never mistake a cursor parked in history for a new place to print a prompt.
+  const int pageTop = g->baseRow + g->rows - g->winRows;
+  if (now.srWindow.Bottom < h->prevWinB && now.dwCursorPosition.Y < pageTop) return 1;
+  if (now.dwCursorPosition.X == h->lastCursor.X && now.dwCursorPosition.Y == h->lastCursor.Y &&
+      now.wAttributes == h->lastAttr) return 1;
+  // A resize is already handled by the no-geometry retry, not a foreign write.
+  if (now.dwSize.X - now.srWindow.Left != g->cols ||
+      now.srWindow.Bottom - now.srWindow.Top + 1 != g->winRows) return 1;
+  return align_grid_at(h, 0, 1);
 }

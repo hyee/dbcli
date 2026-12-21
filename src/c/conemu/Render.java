@@ -107,6 +107,7 @@ public class Render {
         caseWinchPrompt();
         caseAdoptReadOnly();
         caseAdoptDenied();
+        caseExternalOutput();
         caseNogeomRetry();
         caseChunkRefusal();
         caseReadCellsBounds();
@@ -2372,6 +2373,10 @@ public class Render {
                 "declines=" + (s1[2] - declines0) + ": a decline would send the bytes to conhost's own alt buffer");
     }
     private static void caseRealign() {
+        // The optional hook's DECSTBM case also writes to buffer row zero. Preserve the
+        // actual pre-resize row, not the contents left by casePlainText without that hook.
+        final long[] before = row(0);
+        gate("the pre-resize history row is readable", before != null && before.length == BUF_W, null);
         if (setGeometry(BUF_W, BUF_H, 80, 24, DEF) == 0) { gate("resize", false, "setGeometry"); return; }
         char[] c = "stale geometry".toCharArray();
         feed(handle, c, 0, c.length);
@@ -2390,8 +2395,13 @@ public class Render {
         gate("painting works again", flush(handle) == 0, null);
         drainSgr();
         text("after realign", winT, 0, "ok", 0x02);
-        text("after realign keeps the row", winT, 2, "llo world", DEF);
-        span("after realign tail", winT, 11, BUF_W - 1, ' ', DEF);
+        if (before != null && before.length == BUF_W) {
+            before[0] = (0x02L << 16) | 'o';
+            before[1] = (0x02L << 16) | 'k';
+            same("after realign only the first two cells changed", winT, before);
+        }
+        cell("after realign writes o", winT, 0, 'o', 0x02);
+        cell("after realign writes k", winT, 1, 'k', 0x02);
         if (setGeometry(BUF_W, BUF_H, 60, 24, DEF) == 0) { gate("narrow resize", false, "setGeometry"); return; }
         winT = (int) consoleView()[0];
         gotoRow(1);
@@ -2602,6 +2612,66 @@ public class Render {
             gate("render() was reachable", false, String.valueOf(e));
             return -99;
         }
+    }
+    private static void caseExternalOutput() {
+        if (!standardGeometry("external writer")) return;
+        // The gate's own stdout is a pipe. Open CONOUT$ independently like a native library would.
+        try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
+            gate("production path starts the row", renderChunk(handle, "A".toCharArray()) == 1, null);
+            long reads = stats(handle)[4];
+            raw.write('X');
+            gate("production path follows a foreign write", renderChunk(handle, "B".toCharArray()) == 1, null);
+            text("raw write was not overwritten", winT, 0, "AXB", DEF);
+            gate("exactly one adopt after drift", stats(handle)[4] == ++reads, null);
+            renderChunk(handle, "\033[2;106H1".toCharArray());
+            renderChunk(handle, "2".toCharArray());
+            text("physical clipping does not reset the logical column", winT + 1, 105, "12", DEF);
+            gate("normal writes do not read back cells", stats(handle)[4] == reads, null);
+            renderChunk(handle, "\033[3;1HC".toCharArray());
+            raw.write('D');
+            faultRead(handle, 1);
+            renderChunk(handle, "E".toCharArray());
+            text("read denied still adopts the physical cursor", winT + 2, 0, "CDE", DEF);
+            gate("denied read consumed once", stats(handle)[4] == ++reads, null);
+            renderChunk(handle, "\033[?2026h\033[4;1HHELD".toCharArray());
+            raw.write('F');
+            renderChunk(handle, "!\033[?2026l".toCharArray());
+            text("do not replace the uncommitted synchronized frame", winT + 3, 0, "HELD!", DEF);
+            gate("no adopt in a held frame", stats(handle)[4] == reads, null);
+            renderChunk(handle, "\033[5;1HG".toCharArray());
+            raw.write('H');
+            feed(handle, new char[] {'I'}, 0, 1);
+            feed(handle, new char[] {'J'}, 0, 1);
+            flushQuietly();
+            text("split feed keeps both fragments", winT + 4, 0, "GHIJ", DEF);
+            gate("one adopt for the entire batch", stats(handle)[4] == ++reads, null);
+            renderChunk(handle, "\033[6;1H\uD83D\uDE00R".toCharArray());
+            raw.write('S');
+            renderChunk(handle, "T".toCharArray());
+            long[] pair = readCells(0, winT + 5, 2, 1);
+            gate("the physical astral pair is readable", pair != null && pair.length == 2, null);
+            text("after an astral glyph the raw and rendered suffixes both survive", winT + 5, 2, "RST", DEF);
+            gate("foreign write really re-read the astral row", stats(handle)[4] == ++reads, null);
+            gridClean("readback of an astral pair after a foreign write");
+            // Adopting cells must not paint. Move the pair to observe what the model kept.
+            renderChunk(handle, "\033[6;1H\033[@".toCharArray());
+            if (pair != null && pair.length == 2 && (char)pair[0] == '\uD83D' && (char)pair[1] == '\uD83D') {
+                cell("lossy lead after repaint", winT + 5, 1, '\uFFFD', DEF | 0x0100);
+                cell("lossy trail after repaint", winT + 5, 2, '\uFFFD', DEF | 0x0200);
+            }
+            text("repaint keeps both suffixes", winT + 5, 3, "RST", DEF);
+            renderChunk(handle, ("\033[" + WIN_H + ";1HK").toCharArray());
+            int bottom = (int)consoleView()[6];
+            raw.write(new byte[] {'L', '\r', '\n'});
+            gate("raw newline moved beyond the claim", consoleView()[6] == bottom + 1, null);
+            renderChunk(handle, "M".toCharArray());
+            text("raw tail survives an anchor change", bottom, 0, "KL", DEF);
+            cell("renderer continued below the old window", bottom + 1, 0, 'M', DEF);
+            gridClean("external writer");
+        } catch (java.io.IOException e) {
+            gate("independent CONOUT$ writer", false, e.toString());
+        }
+        standardGeometry("after external writer");
     }
     private static void caseAdoptReadOnly() {
         if (!standardGeometry("the adopt-reads-only leg")) return;

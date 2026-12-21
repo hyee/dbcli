@@ -4,7 +4,7 @@
 #include <jni.h>
 #include "Paint.h"
 #include "Render.h"
-#define RENDER_BUILD "render-2026-12-21-97"
+#define RENDER_BUILD "render-2026-12-21-98"
 enum
 {
   RENDER_GIVEUP = -1,
@@ -64,6 +64,10 @@ typedef struct RcHandle
   int    outSaved, outClaimed;
   int landedChunk;
   int paintUndone;
+  // Physical console position after a completed paint (not the possibly clipped model column).
+  int observed;
+  COORD lastCursor;
+  WORD lastAttr;
   int adopt, declines;
   char stopped[128];
   int painting;
@@ -98,6 +102,7 @@ int console_window_is_pty(void);
 int clip_apply(const wchar_t *wide, int chars, DWORD *why);
 int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi);
 int align_grid(RcHandle *h, int reshaped);
+int check_external_output(RcHandle *h);
 int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status);
 int readopt(RcHandle *h, int *status);
 int give_up(RcHandle *h, const char *why);

@@ -212,6 +212,12 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
       h->adopt = RC_ADOPTED;
     }
   }
+  else if (!check_external_output(h))
+  {
+    h->adopt = RC_REBUILD;
+    h->nDeclines++;
+    return RENDER_RAW;
+  }
   h->landedChunk = 0;
   uint16_t *units = NULL;
   const char *bad = copyChars(env, text, off, len, &units);
@@ -427,6 +433,7 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env,
     snprintf(h->lastError, sizeof h->lastError, "feed: %s", bad);
     return 0;
   }
+  if (!check_external_output(h)) { free(units); return 0; }
   rc_feed(h->g, units, len);
   sync_mouse(h, rc_mouse_tracking(h->g));
   free(units);
@@ -480,8 +487,42 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_snap(JNIEnv *env,
     h->nApiErrors++;
     return (jint)r;
   }
+  if (h->observed)
+  {
+    h->lastCursor.X = (SHORT)col;
+    h->lastCursor.Y = (SHORT)row;
+  }
   h->nSnaps++;
   return (jint)r;
+}
+// Test the JVM's actual stream, not CONOUT$: a process can have a perfectly
+// good console while stdout or stderr goes to a file. Unknown JDK layouts opt out.
+JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_consoleSink0(
+    JNIEnv *env, jclass cls, jobject stream, jobject descriptor, jboolean error)
+{
+  HANDLE out = GetStdHandle(error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (!stream || !descriptor || !GetConsoleScreenBufferInfo(out, &info)) return NULL;
+  jclass filter = env->FindClass("java/io/FilterOutputStream");
+  if (!filter) return NULL;
+  jfieldID target = env->GetFieldID(filter, "out", "Ljava/io/OutputStream;");
+  if (!target) return NULL;
+  jobject sink = env->GetObjectField(stream, target);
+  if (!sink) return NULL;
+  jobject fileStream = sink;
+  jclass buffered = env->FindClass("java/io/BufferedOutputStream");
+  if (!buffered) return NULL;
+  if (env->IsSameObject(env->GetObjectClass(sink), buffered))
+    fileStream = env->GetObjectField(sink, target);
+  jclass file = env->FindClass("java/io/FileOutputStream");
+  if (!file || !fileStream || !env->IsSameObject(env->GetObjectClass(fileStream), file)) return NULL;
+  jfieldID fd = env->GetFieldID(file, "fd", "Ljava/io/FileDescriptor;");
+  if (!fd || !env->IsSameObject(env->GetObjectField(fileStream, fd), descriptor)) return NULL;
+  jclass desc = env->GetObjectClass(descriptor);
+  if (!desc) return NULL;
+  jfieldID handleField = env->GetFieldID(desc, "handle", "J");
+  return handleField && (HANDLE)(intptr_t)env->GetLongField(descriptor, handleField) == out
+      ? sink : NULL;
 }
 JNIEXPORT jboolean JNICALL Java_com_hyee_ansirender_NativeRenderer_isPseudoConsole(JNIEnv *env, jclass cls)
 {
@@ -656,6 +697,7 @@ JNIEXPORT void JNICALL Java_com_hyee_ansirender_NativeRenderer_setPainting(JNIEn
   if (!h) return;
   const int want = on ? 1 : 0;
   if (want == h->painting) return;
+  h->observed = 0;
   h->painting = want;
   claim_output(h, want);
 }

@@ -128,6 +128,7 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
         if (!paused) {
             terminal.resume();
         }
+        if (terminal.consoleWriter != null) terminal.consoleWriter.captureStandardStreams();
         return terminal;
     }
     public static long getConsole(SystemStream systemStream) {
@@ -188,6 +189,15 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
         t.start();
     }
     private ConEmuWriter consoleWriter;
+    @Override
+    protected void doClose() throws IOException {
+        try {
+            super.doClose();
+        } finally {
+            // The parent can fail closing its reader before it reaches writer.close().
+            if (consoleWriter != null) consoleWriter.close();
+        }
+    }
     private final AtomicInteger jlineMouseBits = new AtomicInteger(0);
     @Override
     public synchronized boolean trackMouse(MouseTracking tracking) {
