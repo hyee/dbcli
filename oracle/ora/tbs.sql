@@ -70,7 +70,6 @@ Notes:
                        f.file_name,
                        regexp_substr(f.file_name, '^.[^\\/]+') loc,
                        'Temporary' IS_TEMP,
-                       NULL,NULL,NULL,
                        TRIM(',' FROM REGEXP_REPLACE(
                           DECODE(f.STATUS,'AVAILABLE','',f.STATUS||',')||
                           'NEXT('||DECODE(f.AUTOEXTENSIBLE,'YES',TRIM(DBMS_XPLAN.FORMAT_SIZE2(f.INCREMENT_BY*f.BYTES/f.BLOCKS)),'0')||')'||
@@ -107,7 +106,6 @@ SELECT &cid2,TABLESPACE_NAME,
        FREE_SPACE "FREE_SPACE",
        siz+FREE_SPACE-space "TOTAL_FREE",
        ROUND((SPACE - NVL(FREE_SPACE, 0))/nullif(siz, 0),4) "USED(%)",
-       IOPS,MBPS,latency,
        FSFI,
        g location,
        attrs
@@ -120,9 +118,6 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
               sum(nvl(hwm_block*blocksiz,space)) HWM_SPACE,
               SUM(siz) siz,
               SUM(space) SPACE,
-              NULLIF(ROUND(SUM(IOPS)),0) IOPS,
-              NULLIF(SUM(MBPS*blocksiz),0) MBPS,
-              NULLIF(round(1E4*SUM(latency)/nullif(SUM(IOPS),0)),0) latency,
               IS_TEMP,
               decode(grouping_id(file_id),0,max(file_name),&aggs) g,
               decode(grouping_id(TABLESPACE_NAME,file_id),0,MAX(F.ATTRS),1,MAX(T.ATTRS)) attrs
@@ -148,7 +143,6 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                        max(b.file_name) file_name,
                        max(decode(seq,1,regexp_substr(b.file_name, '^.[^\\/]+'))) loc,
                        'Permanent' IS_TEMP,
-                       max(IOPS) IOPS,MAX(MBPS) MBPS,MAX(latency) latency,
                        MAX(TRIM(',' FROM REGEXP_REPLACE(
                           DECODE(STATUS,'AVAILABLE','',STATUS||',')||
                           DECODE(ONLINE_STATUS,'ONLINE','',ONLINE_STATUS||',')||
@@ -157,15 +151,6 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                 FROM   (&freespc) a
                 RIGHT JOIN (select b.*,row_number() over(partition by TABLESPACE_NAME,regexp_substr(b.file_name, '^.[^\\/]+') order by 1) seq from &CON.DATA_FILES b) b
                 USING (RELATIVE_FNO,&tscid)
-                LEFT JOIN (select /*+no_merge*/
-                                  file_id,&cid2 con_id,
-                                  SUM((PHYSICAL_READS+PHYSICAL_WRITES)*60/INTSIZE_CSEC) IOPS,
-                                  SUM((PHYSICAL_BLOCK_READS+PHYSICAL_BLOCK_WRITES)*60/INTSIZE_CSEC) MBPS,
-                                  SUM(PHYSICAL_READS+PHYSICAL_WRITES)/nullif(SUM(PHYSICAL_READS*AVERAGE_READ_TIME*1E4+PHYSICAL_WRITES*AVERAGE_WRITE_TIME*1E4),0) latency
-                           FROM   gv$filemetric
-                           WHERE  &fmcon
-                           GROUP  BY file_id,&cid2) c
-                USING  (&filecid)
                 WHERE  (:V1 IS NULL OR TABLESPACE_NAME=upper(:V1))
                 GROUP  BY &cid2,TABLESPACE_NAME,FILE_ID
                 UNION ALL
@@ -179,7 +164,7 @@ FROM (SELECT /*+opt_param('optimizer_dynamic_sampling' 11) NO_EXPAND_GSET_TO_UNI
                        null hwm_block,
                        max(f.file_name) file_name,
                        max(decode(seq,1,loc)) loc,
-                       'Temporary',NULL,NULL,NULL,
+                       'Temporary',
                        MAX(TRIM(',' FROM REGEXP_REPLACE(
                           DECODE(STATUS,'AVAILABLE','',STATUS||',')||
                           'NEXT('||DECODE(AUTOEXTENSIBLE,'YES',TRIM(DBMS_XPLAN.FORMAT_SIZE2(INCREMENT_BY*f.BYTES/f.BLOCKS)),'0')||')'||

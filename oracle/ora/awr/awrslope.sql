@@ -199,7 +199,7 @@ BEGIN
                max(decode(grp,'PRE',all_ela/nullif(all_execs,0))) OVER(PARTITION BY &sql) avg_diff,
                a.*,
                sys_op_combined_hash(&sql) hv,
-               max(decode(grp,'POST',avg_ela*execs)) OVER(PARTITION BY &sql) sig_weight,
+               max(decode(grp,'POST',all_ela)) OVER(PARTITION BY &sql) sig_weight,
                count(*) OVER(PARTITION BY &sql) sig_rows
         FROM   (SELECT r.*,
                        sum(execs*avg_ela) OVER(PARTITION BY &sql,grp) all_ela,

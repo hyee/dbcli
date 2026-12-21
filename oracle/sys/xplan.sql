@@ -1,7 +1,7 @@
 /*[[explain/trace/execute SQL. Usage: @@NAME [-o|-c|-exec|-10046|-obj] {<sql_id> [<schema>|<child_num>|<snap_id>|<phv>]} | <sql_text>
     The script will call DBMS_SQLTUNE_INTERNAL.I_PROCESS_SQL_CALLOUT instead of "EXPLAIN PLAN" or "EXECUTE IMMEDIATE" so that the bind variables can be applied.
     When the SQL has bind_data, the "Bind Info" grid will list every bind variable with the data type (including precision/length from the peeked bind metadata), the declared max length, the peeked value (from the generated plan) and the value stored in bind_data, both decoded into readable format. The character set ID (csid) of peeked binds is resolved into the character set name via NLS_CHARSET_NAME (blank for non-character types). Values that cannot be decoded are shown as "(0x) <hex>".
-   
+
     -o [-low|-high]: generate optimizer trace
     -c [-low|-high]: generate compiler trace(10053)
     -env           : load sql optimizer env as well
@@ -54,7 +54,7 @@ DECLARE
     st      DATE;
     ctrl    VARCHAR2(2000);
     siz     INT;
-    PROCESS_CTRL_DTD CONSTANT VARCHAR2(4000) :=  
+    PROCESS_CTRL_DTD CONSTANT VARCHAR2(4000) :=
         '<?xml version="1.0"?>
          <!DOCTYPE process_ctrl [
          <!ELEMENT process_ctrl (parameter*, outline_data?, hint_data?)>
@@ -63,7 +63,7 @@ DECLARE
          <!ELEMENT hint_data (hint+)>
          <!ELEMENT hint (#PCDATA)>
          <!ATTLIST parameter name CDATA #IMPLIED>
-         ]>'; 
+         ]>';
     PROCESS_CTRL_BEGIN CONSTANT VARCHAR2(14) := '<process_ctrl>';
     PROCESS_CTRL_END   CONSTANT VARCHAR2(15) := '</process_ctrl>';
     $IF DBMS_DB_VERSION.VERSION>12 $THEN
@@ -96,40 +96,44 @@ DECLARE
             LIBRARY SYS.DBMS_SQLTUNE_LIB;
     $ELSE
         PROCEDURE I_PROCESS_SQL_CALLOUT(
-            STMT         IN OUT SQLSET_ROW, 
-            ACTION       IN     BINARY_INTEGER, 
+            STMT         IN OUT SQLSET_ROW,
+            ACTION       IN     BINARY_INTEGER,
             TIME_LIMIT   IN     POSITIVE,
             CTRL_OPTIONS IN     XMLTYPE:=NULL,
             EXTRA_RESULT OUT    CLOB,
             ERR_CODE     OUT    BINARY_INTEGER,
             ERR_MESG     OUT    VARCHAR2)
-          IS EXTERNAL NAME "kestsProcessSqlCallout" 
+          IS EXTERNAL NAME "kestsProcessSqlCallout"
           WITH CONTEXT
-          PARAMETERS (CONTEXT, 
+          PARAMETERS (CONTEXT,
                       STMT, STMT INDICATOR STRUCT, STMT DURATION OCIDURATION,
                       ACTION UB4,
-                      TIME_LIMIT UB4, 
-                      CTRL_OPTIONS, CTRL_OPTIONS INDICATOR SB2, 
+                      TIME_LIMIT UB4,
+                      CTRL_OPTIONS, CTRL_OPTIONS INDICATOR SB2,
                       EXTRA_RESULT OCILOBLOCATOR, EXTRA_RESULT INDICATOR SB2,
                       ERR_CODE SB4, ERR_CODE INDICATOR SB2,
                       ERR_MESG OCISTRING, ERR_MESG INDICATOR SB2)
-          LIBRARY SYS.DBMS_SQLTUNE_LIB;   
+          LIBRARY SYS.DBMS_SQLTUNE_LIB;
     $END
 BEGIN
     dbms_output.enable(null);
     own := replace(own,id);
     IF sq_id IS NOT NULL THEN
     BEGIN
-        SELECT /*+NO_MINITOR OPT_PARAM('_fix_control' '26552730:0')*/ nvl(upper(own),nam),txt,sig,br,phv,env
-        INTO own,sq_text,sig,bw,phv,env
-        FROM (
-            SELECT * FROM (
+        WITH gv AS(
+            SELECT /*+materialize*/ *
+            FROM (
                 SELECT parsing_schema_name nam, sql_fulltext txt, force_matching_signature sig, bind_data br,plan_hash_value phv,optimizer_env env
                 FROM   gv$sql a
                 WHERE  sql_id = sq_id
                 AND    nvl(id, child_number) IN (child_number, plan_hash_value)
                 ORDER  BY nvl2(bind_data,1,2),last_active_time desc
             ) WHERE rownum<2
+        )
+        SELECT /*+NO_MINITOR*/ nvl(upper(own),nam),txt,sig,br,phv,env
+        INTO own,sq_text,sig,bw,phv,env
+        FROM (
+            SELECT * FROM gv
             UNION ALL
             SELECT parsing_schema_name nam, sql_text txt, force_matching_signature sig, bind_data br,plan_hash_value phv,optimizer_env env
             FROM   dba_sqlset_statements a
@@ -200,7 +204,7 @@ BEGIN
     --FROM   v$parameter where name='sort_area_size';
     --execute immediate 'alter session set sort_area_size='||round(65536+1024*1024*512*dbms_random.value);
 
-    IF bitand(&opt + &base,1)=1 THEN 
+    IF bitand(&opt + &base,1)=1 THEN
         ctrl := q'~<hint_data><hint><![CDATA[monitor]]></hint></hint_data>~';
     END IF;
     /*
@@ -229,7 +233,7 @@ BEGIN
 
     IF stmt.sql_plan is not null and stmt.sql_plan.count>0 THEN
         SELECT nvl(max(PLAN_ID),COUNT(1)),
-               MAX(CASE WHEN OTHER_XML IS NOT NULL THEN 
+               MAX(CASE WHEN OTHER_XML IS NOT NULL THEN
                         regexp_substr(to_char(regexp_substr(other_xml,'"plan_hash">\d+<')),'\d+')
                END),
                COUNT(CASE WHEN operation LIKE 'PX%' THEN 1 END)
@@ -440,23 +444,23 @@ BEGIN
     IF sq_text IS NOT NULL THEN
         IF bitand(&opt,3)>0 THEN
             OPEN cur FOR
-                SELECT /*+NO_MINITOR*/ 
+                SELECT /*+NO_MINITOR*/
                         xplan_cost, a.name,
                        '$HEADCOLOR$/$NOR$' "/",
                        b.first_row,b.all_rows,b.name
                 FROM (
                     SELECT a.*,row_number() over(order by name) r
-                    FROM   XMLTABLE('//stats[@type="compilation" and number()>-1][1]/stat' 
+                    FROM   XMLTABLE('//stats[@type="compilation" and number()>-1][1]/stat'
                            passing xmltype(sq_text)
                            columns name       varchar2(128) path '@name',
                                    xplan_cost INT path 'number()') a) a
                 FULL JOIN (
                     SELECT name,first_row,all_rows,row_number() over(order by name) r
-                    FROM   XMLTABLE('//stats[@type="execution" and number()>-1][1]/stat' 
+                    FROM   XMLTABLE('//stats[@type="execution" and number()>-1][1]/stat'
                            passing xmltype(sq_text)
                            columns name       varchar2(128) path '@name',
                                    all_rows  INT path 'number()') a
-                    FULL JOIN  XMLTABLE('//stats[@type="execution_first_row" and number()>-1][1]/stat' 
+                    FULL JOIN  XMLTABLE('//stats[@type="execution_first_row" and number()>-1][1]/stat'
                            passing xmltype(sq_text)
                            columns name       varchar2(128) path '@name',
                                    first_row  INT path 'number()') b
@@ -465,7 +469,7 @@ BEGIN
                 ORDER  BY R;
         ELSIF bitand(&opt,4)=4 THEN
             OPEN cur FOR
-                SELECT /*+opt_estimate(query,rows=5)*/ 
+                SELECT /*+opt_estimate(query,rows=5)*/
                        0+EXTRACTVALUE(VALUE(P), '/object/num') object_id,
                        NVL(EXTRACTVALUE(VALUE(P), '/object/owner'), 'N/A') owner,
                        EXTRACTVALUE(VALUE(P), '/object/name') object_name,
