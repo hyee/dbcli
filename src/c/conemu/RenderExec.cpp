@@ -5,7 +5,6 @@
 #include <string.h>
 #include "Paint.h"
 #include "Render.h"
-
 int console_window_is_pty(void)
 {
   static const wchar_t PSEUDO[] = L"PseudoConsoleWindow";
@@ -23,7 +22,6 @@ int console_window_is_pty(void)
   }
   return 1;
 }
-
 int clip_apply(const wchar_t *wide, int chars, DWORD *why)
 {
   if (!OpenClipboard(NULL)) { *why = GetLastError(); return RC_CLIP_OPEN; }
@@ -47,7 +45,6 @@ int clip_apply(const wchar_t *wide, int chars, DWORD *why)
   CloseClipboard();
   return RC_CLIP_OK;
 }
-
 int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi)
 {
   if (!GetConsoleScreenBufferInfo(con, csbi)) return 0;
@@ -69,7 +66,6 @@ int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi)
   }
   return 1;
 }
-
 void build_row(const RcGrid *g, int row, int lo, int hi, CHAR_INFO *dst)
 {
   const RcCell *src = RC_CELLS(g, row);
@@ -79,7 +75,6 @@ void build_row(const RcGrid *g, int row, int lo, int hi, CHAR_INFO *dst)
     CH_UNICODE(dst[c - lo]) = src[c].ch;
   }
 }
-
 LONG write_rect(HANDLE con, const RcView *v, const RcPlan *p, int top, int nrows,
                        int lo, int hi, const CHAR_INFO *cells)
 {
@@ -96,7 +91,6 @@ LONG write_rect(HANDLE con, const RcView *v, const RcPlan *p, int top, int nrows
   SetLastError(0);
   return WriteConsoleOutputW(con, cells, size, coord, &rect) ? 0L : (LONG)GetLastError();
 }
-
 LONG scroll_region(HANDLE con, const RcView *v, const RcPlan *p, int modelRows,
                           int by, uint16_t attr)
 {
@@ -117,7 +111,6 @@ LONG scroll_region(HANDLE con, const RcView *v, const RcPlan *p, int modelRows,
   SetLastError(0);
   return ScrollConsoleScreenBufferW(con, &src, NULL, dest, &fill) ? 0L : (LONG)GetLastError();
 }
-
 LONG park_cursor(HANDLE con, int x, int y)
 {
   COORD c;
@@ -126,12 +119,10 @@ LONG park_cursor(HANDLE con, int x, int y)
   SetLastError(0);
   return SetConsoleCursorPosition(con, c) ? 0L : (LONG)GetLastError();
 }
-
 static void w_lit(wchar_t *b, int *n, int cap, const char *s)
 {
   for (; *s && *n + 1 < cap; s++) b[(*n)++] = (wchar_t)(unsigned char)*s;
 }
-
 static void w_dec(wchar_t *b, int *n, int cap, int v)
 {
   char t[12];
@@ -139,14 +130,12 @@ static void w_dec(wchar_t *b, int *n, int cap, int v)
   snprintf(t, sizeof t, "%d", v);
   w_lit(b, n, cap, t);
 }
-
 static void w_hex4(wchar_t *b, int *n, int cap, unsigned v)
 {
   char t[8];
   snprintf(t, sizeof t, "%04x", v & 0xFFFFu);
   w_lit(b, n, cap, t);
 }
-
 int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
                       const struct RcReportItem *it, wchar_t *out, int cap)
 {
@@ -234,7 +223,6 @@ int reply_text(int kind, const RcGrid *g, const RcView *v, const RcPlan *p,
   out[n] = 0;
   return n;
 }
-
 int write_input_units(RcHandle *h, const wchar_t *txt, int n)
 {
   INPUT_RECORD rec[160];
@@ -266,7 +254,6 @@ int write_input_units(RcHandle *h, const wchar_t *txt, int n)
   }
   return 1;
 }
-
 void flush_reports(RcHandle *h, const RcView *v, const RcPlan *p)
 {
   RcGrid *g = h->g;
@@ -302,7 +289,6 @@ void flush_reports(RcHandle *h, const RcView *v, const RcPlan *p)
     }
   }
 }
-
 int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
 {
   CONSOLE_SCREEN_BUFFER_INFOEX ex;
@@ -343,22 +329,10 @@ int apply_palette(RcHandle *h, const uint32_t *src, uint16_t mask)
   }
   return 1;
 }
-
 #define RC_IN_MOUSE        0x0010
 #define RC_IN_QUICK_EDIT   0x0040
 #define RC_IN_EXTENDED     0x0080
 #define RC_OUT_VTP         0x0004
-
-/* A failed disarm must not leave the console carrying the bits this model forced on.  Best-effort:
-   re-read the live input mode and clear the three bits the arm formula touches -- ENABLE_MOUSE_INPUT
-   and ENABLE_EXTENDED_FLAGS which it forces on, and ENABLE_QUICK_EDIT_MODE which it clears -- then
-   restore only the quick-edit/extended flags this handle's saved baseline carried.  Those two are
-   legitimate host baseline bits (a console may start with ENABLE_EXTENDED_FLAGS, e.g. 0x1a7), so
-   they come back from inBase instead of being presumed absent; every other live bit is left alone.
-   With no saved baseline (inSaved == 0) only the forced bits are cleared.  Only a SetConsoleMode
-   that really succeeded clears inArmed, so a later owner reads a clean live mode instead of
-   inheriting the armed state.  The caller still reports the original failure: this is recovery,
-   not success. */
 static void mouse_disable_fallback(RcHandle *h)
 {
   if (h->in == INVALID_HANDLE_VALUE) return;
@@ -369,17 +343,10 @@ static void mouse_disable_fallback(RcHandle *h)
     clean |= h->inBase & (DWORD)(RC_IN_EXTENDED | RC_IN_QUICK_EDIT);
   if (SetConsoleMode(h->in, clean)) h->inArmed = 0;
 }
-
 int sync_mouse(RcHandle *h, int on)
 {
   if (on == h->inArmed)
   {
-    /* JLine writes CONIN$ through its own handle: updateConsoleMode() rebuilds the mode without
-       ENABLE_MOUSE_INPUT whenever its tracking is off, while this model can still be armed
-       (mouseModes != 0, inArmed == 1).  Re-read the live mode and reassert the arm formula when
-       the mouse/extended bits were cleared, so the next chunk heals the clobber.  Trigger only
-       on those bits (not on unrelated flag changes JLine may make), and skip the syscalls
-       entirely when mouse tracking is off. */
     if (!on || h->in == INVALID_HANDLE_VALUE) return 1;
     DWORD cur = 0;
     if (!GetConsoleMode(h->in, &cur))
@@ -391,9 +358,6 @@ int sync_mouse(RcHandle *h, int on)
     const DWORD need = RC_IN_MOUSE | RC_IN_EXTENDED;
     if ((cur & need) != need)
     {
-      /* Read-modify-write the LIVE mode, never the frozen first-arm baseline: JLine may have put
-         CONIN$ into raw mode (ECHO/LINE/PROCESSED cleared) while this model stayed armed, and
-         OR-ing the mouse bits into the stale inBase would write the old cooked flags back. */
       const DWORD want = (cur | need) & ~(DWORD)RC_IN_QUICK_EDIT;
       if (!SetConsoleMode(h->in, want))
       {
@@ -402,11 +366,6 @@ int sync_mouse(RcHandle *h, int on)
         h->nApiErrors++;
         return 0;
       }
-      /* Refresh the baseline for a later disarm/restore from the live mode just read, minus the
-         bits we are forcing on: inBase mirrors the live mode, so a restore only puts back what
-         the console actually carried.  Quick-edit is preserved in inBase only if the live mode
-         actually carries it -- JLine's updateConsoleMode() builds the mode from zero and never
-         sets ENABLE_QUICK_EDIT_MODE, unlike the first-arm path's GetConsoleMode baseline. */
       h->inBase = cur & ~need;
     }
     return 1;
@@ -451,7 +410,6 @@ int sync_mouse(RcHandle *h, int on)
   h->inArmed = on;
   return 1;
 }
-
 int claim_output(RcHandle *h, int on)
 {
   if (h->con == INVALID_HANDLE_VALUE) return 0;
@@ -477,9 +435,7 @@ int claim_output(RcHandle *h, int on)
   h->outClaimed = on;
   return 1;
 }
-
 void sync_region_host(RcHandle *h);
-
 int paint_flush(RcHandle *h)
 {
   h->paintUndone = 0;
@@ -487,19 +443,13 @@ int paint_flush(RcHandle *h)
   RcView v;
   RcPlan p;
   CONSOLE_SCREEN_BUFFER_INFO csbi;
-
 #define DECLINE(code) do { h->nDeclines++; \
                            if (g->sync) { g->sync = 0; g->nSyncDeclined++; h->syncHolding = 0; } \
                            if (h->landedChunk) { h->lastReason = p.reason; return FLUSH_RESYNC; } \
                            return (code); } while (0)
-
   if (h->con == INVALID_HANDLE_VALUE || !view_of(h->con, &v, &csbi))
   {
     snprintf(h->lastError, sizeof h->lastError, "flush: no console (%lu)", (unsigned long)GetLastError());
-    /* This path runs before rc_plan_paint, so there is no p.reason to record and the previous
-       lastReason is left alone.  Account for the declined flush like DECLINE does: clear sync
-       and holding, count the decline, and if a mid-chunk hook already landed part of this chunk
-       return RESYNC so render() keeps that paint instead of replaying the whole chunk raw. */
     h->nDeclines++;
     if (g->sync) { g->sync = 0; g->nSyncDeclined++; }
     h->syncHolding = 0;
@@ -532,7 +482,6 @@ int paint_flush(RcHandle *h)
   h->trCells = p.cells;
   h->trDeclined = (p.reason == RC_PLAN_NOGEOM) ? 1 : 0;
   h->trMoveFail = 0;
-
   if (!h->painting)
   {
     flush_reports(h, &v, &p);
@@ -540,9 +489,7 @@ int paint_flush(RcHandle *h)
     h->syncHolding = 0;
     return FLUSH_NOTHING;
   }
-
   if (p.reason == RC_PLAN_NOGEOM) DECLINE(FLUSH_NOGEOM);
-
   const int room = rc_scroll_room(g);
   const int gutterFull = (room > 0 && g->pendingScrolls >= room);
   if (g->sync && p.reason != RC_PLAN_EMPTY && !gutterFull)
@@ -565,9 +512,7 @@ int paint_flush(RcHandle *h)
     if (gutterFull && g->sync && p.reason != RC_PLAN_EMPTY) g->nSyncOverflow++;
     h->syncHolding = 0;
   }
-
   int landed = h->landedChunk;
-
   int movedAsPlanned = 1;
   if (p.slideTo >= 0 && !h->ptyMode)
   {
@@ -628,7 +573,6 @@ int paint_flush(RcHandle *h)
   h->prevBase = g->baseRow;
   h->prevRows = g->rows;
   h->prevWinB = p.winTop + g->winRows - 1;
-
   if (p.nRuns > 0)
   {
     const int need = p.paintCols * g->rows;
@@ -672,7 +616,6 @@ int paint_flush(RcHandle *h)
       }
     }
   }
-
   if (p.attrChanged && !SetConsoleTextAttribute(h->con, (WORD)p.attr))
   {
     snprintf(h->lastError, sizeof h->lastError, "attr=%lu", (unsigned long)GetLastError());
@@ -716,12 +659,6 @@ int paint_flush(RcHandle *h)
     LONG e = park_cursor(h->con, p.curTX, p.curTY);
     if (e) { snprintf(h->lastError, sizeof h->lastError, "cursor=%ld", e); h->nApiErrors++; }
   }
-
-  /* SetConsoleCursorPosition re-seats the window on conhost's own virtual viewport whenever the target
-     row falls inside it (measured 2026-12-18: after the user wheeled the window 12 rows down from a
-     prompt on row 80, parking the cursor back on row 80 moved the window 44..92 back to 32..80). The
-     plan already knows the window it meant to occupy; put it back when the cursor call moved it, the
-     same restore apply_palette does, so the adopted scrolled view and the model stay in step. */
   if (!h->ptyMode && g->baseSet)
   {
     CONSOLE_SCREEN_BUFFER_INFO wi;
@@ -741,7 +678,6 @@ int paint_flush(RcHandle *h)
       }
     }
   }
-
   if (rc_title_pending(g))
   {
     wchar_t t[RC_TITLE_MAX + 1];
@@ -754,7 +690,6 @@ int paint_flush(RcHandle *h)
       else { snprintf(h->lastError, sizeof h->lastError, "title=%lu", (unsigned long)GetLastError()); h->nApiErrors++; }
     }
   }
-
   if (rc_clip_pending(g))
   {
     uint8_t raw[RC_CLIP_MAX];
@@ -782,22 +717,18 @@ int paint_flush(RcHandle *h)
       }
     }
   }
-
   flush_reports(h, &v, &p);
-
   rc_paint_done(g);
   if (h->paintUndone) rc_drop_base(g);
 #undef DECLINE
   if (!landed && p.reason == RC_PLAN_EMPTY) return FLUSH_NOTHING;
   return FLUSH_PAINTED;
 }
-
 void flush_now(void *ctx)
 {
   RcHandle *h = (RcHandle *)ctx;
   if (paint_flush(h) < 0) h->g->onFlush = NULL;
 }
-
 int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
 {
   *status = OPEN_OK;
@@ -840,7 +771,6 @@ int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
   h->lastError[0] = 0;
   return 1;
 }
-
 int readopt(RcHandle *h, int *status)
 {
   RcView v;
@@ -852,7 +782,6 @@ int readopt(RcHandle *h, int *status)
   const int shaped = (wasRows != 0 && h->g->winRows != wasRows);
   return align_grid(h, shaped) ? 1 : (*status = OPEN_NO_CONSOLE, 0);
 }
-
 int give_up(RcHandle *h, const char *why)
 {
   if (!h->stopped[0]) snprintf(h->stopped, sizeof h->stopped, "%s", why);
@@ -862,14 +791,12 @@ int give_up(RcHandle *h, const char *why)
   h->declines = 0;
   return RENDER_GIVEUP;
 }
-
 int refuse(RcHandle *h, int status)
 {
   char msg[256];
   snprintf(msg, sizeof msg, "native renderer refused the console: %s", open_name(status));
   return give_up(h, msg);
 }
-
 int paint_and_check(RcHandle *h)
 {
   const int r = paint_flush(h);
@@ -877,7 +804,6 @@ int paint_and_check(RcHandle *h)
     align_grid(h, 0);
   return r;
 }
-
 void sync_region_host(RcHandle *h)
 {
   if (!h->ptyMode || !h->g) return;
@@ -902,7 +828,6 @@ void sync_region_host(RcHandle *h)
   }
   if (wasClaimed) claim_output(h, 1);
 }
-
 int align_grid(RcHandle *h, int reshaped)
 {
   if (!h) return 0;
@@ -912,7 +837,6 @@ int align_grid(RcHandle *h, int reshaped)
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   if (h->con == INVALID_HANDLE_VALUE || !view_of(h->con, &v, &csbi)) return 0;
   if (v.bufW - v.winL != g->cols || v.winB - v.winT + 1 != g->winRows) return 0;
-
   const int base = rc_anchor_adopt(h->prevSet, h->prevBase, h->prevRows, h->prevWinB, reshaped,
                                    v.winT, v.winB, v.bufH, g->rows, g->winRows);
   const int readTop = base + hist;
@@ -934,8 +858,6 @@ int align_grid(RcHandle *h, int reshaped)
   DWORD readErr;
   if (h->faultRead)
   {
-    /* Gate-only one-shot injection: simulate the host refusing the adopt read exactly like a
-       read-restricted console, without touching the model or the console. */
     h->faultRead = 0;
     SetLastError(ERROR_ACCESS_DENIED);
     ok = FALSE;
@@ -952,12 +874,6 @@ int align_grid(RcHandle *h, int reshaped)
     snprintf(h->lastError, sizeof h->lastError, "align read=%lu", (unsigned long)readErr);
     return 0;
   }
-  /* A refused read is a property of the host, not of this console: process-level output restrictions
-     can deny every ReadConsoleOutput* while every write the painter makes stays allowed (measured
-     2026-12-17: an endpoint agent blocks reads for anything started under one protected folder). Failing
-     the adopt would drop such a session to plain text for good, so adopt the model as it stands instead:
-     no cell is overwritten, the anchor and cursor still come from the live buffer, and I4 remains the
-     rule for every console that answers the read. */
   if (ok)
   {
     for (int r = 0; r < g->winRows; r++)
@@ -972,10 +888,6 @@ int align_grid(RcHandle *h, int reshaped)
   g->carried.defAttr = h->defAttr;
   g->cx = (v.curX >= v.winL && v.curX < v.bufW) ? v.curX - v.winL : 0;
   g->cy = (v.curY >= readTop && v.curY <= readTop + g->winRows - 1) ? v.curY - base : hist;
-  /* A denied read adopted no cells: keep the model's cells, dirty rows, row state, suspicion
-     and pending scroll debt intact so a later readable adopt/flush can repaint them.  Only an
-     actual read may treat the viewport as clean.  The live geometry/cursor/anchor/attr above
-     are still adopted either way. */
   if (ok) g->pendingScrolls = 0;
   rc_set_base(g, base);
   h->prevSet = g->baseSet;

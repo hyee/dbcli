@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 set -u
 SRC_DIR=$(cd "$(dirname "$0")" && pwd)
 SCRATCH=${SCRATCH:-/mnt/d/dbcli/cache/native-probe}

@@ -2,25 +2,20 @@
 #include <cstring>
 #include <ctime>
 #include <vector>
-
 #include "Render.h"
-
 static double now_ns()
 {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec * 1e9 + (double)ts.tv_nsec;
 }
-
 static RcGrid g;
-
 static void build(int cols, int winRows)
 {
   int hist = winRows;
   if (winRows + hist > RC_MAX_ROWS) hist = RC_MAX_ROWS - winRows;
   rc_reset_hist(&g, cols, winRows, hist, 0x07);
 }
-
 static double feed_scroll(int cols, int w, int lines, unsigned long *scrolls)
 {
   std::vector<uint16_t> buf;
@@ -34,7 +29,6 @@ static double feed_scroll(int cols, int w, int lines, unsigned long *scrolls)
   *scrolls = g.nScrolls - before;
   return t1 - t0;
 }
-
 static double feed_noscroll(int cols, int w, int lines, unsigned long *scrolls)
 {
   std::vector<uint16_t> buf;
@@ -49,7 +43,6 @@ static double feed_noscroll(int cols, int w, int lines, unsigned long *scrolls)
   *scrolls = g.nScrolls - before;
   return t1 - t0;
 }
-
 static double raw_memcpy(unsigned long scrolls, int cols)
 {
   const size_t rowBytes = (size_t)cols * sizeof(RcCell);
@@ -60,7 +53,6 @@ static double raw_memcpy(unsigned long scrolls, int cols)
   double t1 = now_ns();
   return t1 - t0;
 }
-
 static int idx[RC_MAX_ROWS];
 static double raw_rotate(unsigned long scrolls)
 {
@@ -73,7 +65,6 @@ static double raw_rotate(unsigned long scrolls)
   double t1 = now_ns();
   return t1 - t0;
 }
-
 int main()
 {
   struct Shape { int cols; int winRows; int w; } shapes[] = {
@@ -88,7 +79,6 @@ int main()
     { 2000, 128,  120 },
     { 2000, 128, 2000 },
   };
-
   printf("%6s %6s %6s %6s %6s | %9s %9s %9s %9s %9s | %8s\n",
          "cols", "rows", "win", "w", "scr", "ns/lf", "ns/nosc", "ns/scr*", "ns/copy", "ns/rot", "MB/scr");
   for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0]; s++)
@@ -96,10 +86,8 @@ int main()
     const int cols = shapes[s].cols, win = shapes[s].winRows, w = shapes[s].w;
     build(cols, win);
     const int lines = 4000;
-
     unsigned long junk;
     (void)feed_scroll(cols, w, g.rows + 2, &junk);
-
     unsigned long sc = 0, sc2 = 0;
     double ts = feed_scroll(cols, w, lines, &sc);
     build(cols, win);
@@ -108,7 +96,6 @@ int main()
     build(cols, win);
     double tm = raw_memcpy(sc ? sc : 1, cols);
     double tr = raw_rotate(sc ? sc : 1);
-
     const double perLf = ts / lines, perNosc = tn / lines;
     const double perScr = sc ? (ts - tn) / sc : 0.0;
     const double perCopy = sc ? tm / sc : 0.0, perRot = sc ? tr / sc : 0.0;

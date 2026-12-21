@@ -1,12 +1,9 @@
 #ifndef ANSIRENDER_RENDEREXEC_H
 #define ANSIRENDER_RENDEREXEC_H
-
 #include <windows.h>
 #include <jni.h>
-
 #include "Paint.h"
 #include "Render.h"
-
 #define RENDER_BUILD "render-2026-12-21-97"
 enum
 {
@@ -14,17 +11,14 @@ enum
   RENDER_RAW = 0,
   RENDER_PAINTED = 1
 };
-
 enum
 {
   RC_REBUILD = -1,
   RC_ALIGN   = 0,
   RC_ADOPTED = 1
 };
-
 #define OPEN_ASK_SHAPE 0
 #define OPEN_ASK_ATTR  (-1)
-
 enum
 {
   FLUSH_PAINTED = 0,
@@ -34,9 +28,7 @@ enum
   FLUSH_NOGEOM = -1,
   FLUSH_API = -3
 };
-
 #define RENDER_MAX_DECLINES 16
-
 enum
 {
   OPEN_OK = 0, OPEN_NO_CONSOLE = 1, OPEN_BIG = 2,
@@ -53,9 +45,7 @@ enum
 #else
 #define CH_UNICODE(ci) ((ci).Char.Unicode)
 #endif
-
 typedef BOOL(WINAPI *RcSetCursorShape)(HANDLE hConsoleOutput, DWORD ulCursorShape);
-
 typedef struct RcHandle
 {
   RcGrid *g;
@@ -96,7 +86,6 @@ typedef struct RcHandle
   int lastReason;
   char lastError[128];
 } RcHandle;
-
 extern RcHandle g_h[4];
 extern int g_openStatus;
 extern unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCalls,
@@ -105,7 +94,6 @@ extern unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCal
     g_totSyncOverflow, g_totSyncDeclined, g_totClipSet, g_totClipBad, g_totClipSel,
     g_totClipRead;
 extern unsigned long g_clipCalls, g_clipFails;
-
 int console_window_is_pty(void);
 int clip_apply(const wchar_t *wide, int chars, DWORD *why);
 int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi);
@@ -116,7 +104,6 @@ int give_up(RcHandle *h, const char *why);
 int refuse(RcHandle *h, int status);
 int paint_and_check(RcHandle *h);
 void sync_region_host(RcHandle *h);
-
 void build_row(const RcGrid *g, int row, int lo, int hi, CHAR_INFO *dst);
 LONG write_rect(HANDLE con, const RcView *v, const RcPlan *p, int top, int nrows,
                 int lo, int hi, const CHAR_INFO *cells);
@@ -132,11 +119,9 @@ int sync_mouse(RcHandle *h, int on);
 int claim_output(RcHandle *h, int on);
 int paint_flush(RcHandle *h);
 void flush_now(void *ctx);
-
 void fold_counters(RcHandle *h);
 void drop_model(RcHandle *h);
 void release_all(RcHandle *h);
 const char *open_name(int status);
 const char *decline_name(int r);
-
 #endif

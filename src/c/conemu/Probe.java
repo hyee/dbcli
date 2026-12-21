@@ -1,32 +1,25 @@
 public class Probe {
-
     static { System.loadLibrary("probe"); }
-
     static native String build();
     static native long[] prepareConsole();
     static native boolean setCursor(int x, int y);
     static native boolean setGeometry(int bufW, int bufH, int winW, int winH);
     static native long[] writeText(char[] text, int len, int attr);
     static native long[] readCells(int x, int y, int w, int h, int convention);
-
     private static int failures = 0;
     private static int goodConvention = 0;
-
     private static void gate(String what, boolean ok, String detail) {
         System.out.println((ok ? "  ok   " : "  FAIL ") + what + (detail == null ? "" : "  " + detail));
         if (!ok) {
             failures++;
         }
     }
-
     private static void observe(String what) {
         System.out.println("  OBSERVE " + what);
     }
-
     private static String hex(long v) {
         return "0x" + Long.toHexString(v).toUpperCase();
     }
-
     private static String errName(long e) {
         switch ((int) e) {
             case 0:    return "ERROR_SUCCESS";
@@ -38,7 +31,6 @@ public class Probe {
             default:   return "code " + e;
         }
     }
-
     private static String cellText(long[] r, int n) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n && i < r.length - 3; i++) {
@@ -51,7 +43,6 @@ public class Probe {
         }
         return sb.toString();
     }
-
     private static boolean cellsAre(long[] r, int count, char[] want, int attr) {
         if (r == null || r.length < 3 + count) {
             return false;
@@ -64,7 +55,6 @@ public class Probe {
         }
         return true;
     }
-
     private static long[] tryConventions(String label, int x, int y, int w, int h,
                                          char[] want, int attr) {
         long[] readable = null;
@@ -93,14 +83,12 @@ public class Probe {
         }
         return exact != null ? exact : readable;
     }
-
     public static void main(String[] args) {
         System.out.println("vm=" + System.getProperty("java.vm.name")
                 + " arch=" + System.getProperty("os.arch")
                 + " dataModel=" + System.getProperty("sun.arch.data.model")
                 + " version=" + System.getProperty("java.version"));
         System.out.println("native build: " + build());
-
         long[] c = prepareConsole();
         if (c == null) {
             System.out.println("  FAIL prepareConsole returned null");
@@ -113,9 +101,7 @@ public class Probe {
                 "buffer=" + c[5] + "x" + c[6] + " window=" + c[7] + ".." + c[8] + "," + c[9] + ".." + c[10]
                         + " attr=" + hex(c[11]) + " cursor=(" + c[12] + "," + c[13] + ")");
         System.out.println("  SetConsoleScreenBufferSize(120x2000)=" + c[14]);
-
         gate("SetConsoleCursorPosition accepted", setCursor(0, 20), "at (0,20)");
-
         char[] ascii = "Ab9".toCharArray();
         long[] wr = writeText(ascii, ascii.length, 0x1E);
         gate("WriteConsoleW of a UTF-16 char[] succeeds",
@@ -129,7 +115,6 @@ public class Probe {
         }
         gate("at least one ReadConsoleOutputW convention works", goodConvention != 0,
                 "convention=" + goodConvention);
-
         if (goodConvention != 0) {
             int w = (int) Math.min(120, Math.max(1, bufW));
             long[] big = readCells(0, 20, w, 5, goodConvention);
@@ -144,7 +129,6 @@ public class Probe {
             gate("block read of " + w + "x5 cells", big != null && big[0] == 1,
                     big == null ? "null" : ("err=" + errName(big[1]) + " nonEmpty=" + nonEmpty));
         }
-
         setCursor(0, 22);
         char[] cjk = new char[] {0x4E2D, 'A', 0x4E2D};
         writeText(cjk, cjk.length, 0x0B);
@@ -158,7 +142,6 @@ public class Probe {
                     + " ; then U+" + Integer.toHexString(c2).toUpperCase()
                     + ", U+" + Integer.toHexString(c3).toUpperCase());
         }
-
         setCursor(0, 24);
         char[] nul = new char[] {'x', 0, 'y'};
         long[] rn = writeText(nul, nul.length, 0x07);
@@ -168,7 +151,6 @@ public class Probe {
         if (rn != null && rn[0] == 1) {
             tryConventions("nul", 0, 24, nul.length, 1, new char[0], 0);
         }
-
         setCursor(0, 26);
         char[] nl = "ab\ncd".toCharArray();
         long[] rn2 = writeText(nl, nl.length, 0x07);
@@ -187,7 +169,6 @@ public class Probe {
                 observe(sb.append("\" (rows 26,27)").toString());
             }
         }
-
         if (setGeometry(200, 400, 100, 30)) {
             setCursor(0, 10);
             StringBuilder lb = new StringBuilder();
@@ -222,7 +203,6 @@ public class Probe {
                     observe("row read failed: err=" + (rr == null ? "null" : errName(rr[1])));
                 }
             }
-
             setCursor(0, 20);
             char[] multi = (lb.toString() + "\r\nshort").toCharArray();
             long[] rm = writeText(multi, multi.length, 0x07);
@@ -246,7 +226,6 @@ public class Probe {
         } else {
             observe("cannot shape a wide buffer with a narrow window: nothing to measure");
         }
-
         if (setGeometry(200, 400, 100, 30) && goodConvention != 0) {
             final char wide = (char) 0x3042;
             final char bs = 8;
@@ -286,7 +265,6 @@ public class Probe {
                         + " cursor=" + (r == null ? "-" : "(" + r[5] + "," + r[6] + ")")
                         + " cells=" + (cells == null || cells[0] != 1 ? "read failed" : cellText(cells, 8)));
             }
-
             setCursor(0, 12);
             char[] pair = { wide };
             writeText(pair, pair.length, 0x07);
@@ -297,7 +275,6 @@ public class Probe {
             observe("row 12 [wide, cursor forced to col 1, X]"
                     + (rw == null ? " write null" : " written=" + rw[1] + " cursorAfter=(" + rw[5] + "," + rw[6] + ")")
                     + "  cells=" + ((cells != null && cells[0] == 1) ? cellText(cells, 8) : "read failed"));
-
             setCursor(0, 14);
             char[] astral = new char[] { (char) 0xD83D, (char) 0xDE00 };
             long[] ra = writeText(astral, astral.length, 0x07);
@@ -308,11 +285,9 @@ public class Probe {
                     + "  (a surviving pair reads D83D then DE00; the lossy read repeats the first unit)");
             observe("(a trailing cell is 0x0200, a leading one 0x0100; a lone glyph is neither)");
         }
-
         System.out.println(failures == 0 ? "RESULT: ok" : "RESULT: failed (" + failures + ")");
         System.exit(failures == 0 ? 0 : 1);
     }
-
     private static String name(char c) {
         if (c == 8) {
             return "BS";

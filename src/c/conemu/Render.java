@@ -1,7 +1,5 @@
 import com.hyee.ansirender.NativeRenderer;
-
 public class Render {
-
     static { System.loadLibrary("render"); }
     static native int prepareConsole();
     static native int setGeometry(int bufW, int bufH, int winW, int winH, int attr);
@@ -25,32 +23,23 @@ public class Render {
     static native int faultRead(long h, int on);
     static native String validateGrid(long h);
     static native long argTrunc(long h);
-
     private static long open(int cols, int rows, int defAttr) {
         return NativeRenderer.open(0, cols, rows, defAttr);
     }
-
     private static int feed(long h, char[] t, int off, int len) { return NativeRenderer.feed(h, t, off, len); }
     private static int flush(long h) { return NativeRenderer.flush(h); }
     private static int align(long h) { return NativeRenderer.align(h); }
     private static int snap(long h) { return NativeRenderer.snap(h); }
     private static long[] stats(long h) { return NativeRenderer.stats(h); }
     private static void close(long h) { NativeRenderer.close(h); }
-
     static final int BUF_W = 200, BUF_H = 400, WIN_W = 100, WIN_H = 30, DEF = 0x07;
     static final int WIDE_BUF_W = 2000, WIDE_BUF_H = 300, WIDE_WIN_W = 120;
-
     private static long handle;
     private static boolean shapePresentArmRan;
     private static int checks, failures;
-    // Rule 20 says a SKIP is not a pass and must be visible in the totals. `failures` alone cannot carry
-    // that: an unwitnessed clipboard family exits with failures=0 and a smaller `checks`, so the number
-    // itself has to say what it left out -- otherwise 6341 reads as a quieter 6373.
     private static int skips;
     private static final java.util.List<String> skipReasons = new java.util.ArrayList<String>();
     private static int winT;
-
-    // BEGIN SLOT TABLE (generated from Render.h by gen_statslots.py -- build.sh verifies)
     private static final int S_UN = 17;
     private static final int S_TITLES = 30;
     private static final int S_TITLES_TRUNC = 31;
@@ -81,9 +70,7 @@ public class Render {
     private static final int S_BP = 56;
     private static final int S_SHAPE = 57;
     private static final int S_LEN = 58;
-    // END SLOT TABLE (generated)
-    private static final int S_COLON = S_UN + 10;   /* readability alias: the 11th census family */
-
+    private static final int S_COLON = S_UN + 10;
     public static void main(String[] args) {
         System.out.println("render build: " + NativeRenderer.build());
         if (prepareConsole() == 0) { System.out.println("FAIL cannot prepare a console"); System.exit(1); }
@@ -99,7 +86,6 @@ public class Render {
         flushQuietly();
         paint("clean start", "\u001b[0m\u001b[2J\u001b[H");
         tail("the window is blank at the default attribute", winT, 0, DEF);
-
         casePlainText();
         caseColour();
         caseSgrEcho();
@@ -165,7 +151,6 @@ public class Render {
         casePalette();
         caseOsc9();
         caseClipboard();
-
         long[] s = stats(handle);
         gate("no console call failed", s[3] == 0, "apiErrors=" + s[3] + " lastError check below");
         gate("the grid oracle ran against every chunk of this run", gridRuns > 300 && gridBad == 0,
@@ -239,11 +224,6 @@ public class Render {
         } else {
             gate("the VTP leg recorded a base to return to", false, "vtpBase=" + vtpBase);
         }
-        // The totals have to explain their own size. `failures=0` says nothing about a run that quietly
-        // lost a family of arms because the machine refused to lend it a register; rule 20 asks for skips
-        // "visible in the totals", and a bare `checks=6341` next to this stamp's earlier `checks=6373`
-        // reads as the same suite being calmer than it was. So the count is printed with what it left out,
-        // and the verdict line says which of the two it is.
         System.out.println("checks=" + checks + " failures=" + failures + " unwitnessed-legs=" + skips);
         for (final String why : skipReasons) {
             System.out.println("  NOT WITNESSED: " + why);
@@ -256,15 +236,10 @@ public class Render {
         }
         System.out.println("RENDERGATE: ok");
     }
-
-    /** A leg that could not run counts as unwitnessed, not as a pass and not as a failure. The reason is
-     *  stored so the totals line can name it: an unexplained drop in `checks` is how a gate hole gets
-     *  mistaken for a quieter machine. */
     private static void noteSkip(final String why) {
         skips++;
         skipReasons.add(why);
     }
-
     private static void paint(String what, String s) {
         char[] c = s.toCharArray();
         if (feed(handle, c, 0, c.length) == 0) { gate(what + ": feed", false, "feed returned 0"); return; }
@@ -274,7 +249,6 @@ public class Render {
         gate(what + ": accepted", r == 0 || r == 1 || r == 3, "flush=" + r);
         gridClean(what);
     }
-
     private static int gridRuns, gridBad;
     private static void gridClean(String after) {
         final String bad = validateGrid(handle);
@@ -288,9 +262,7 @@ public class Render {
         gridBad++;
         System.out.println("  FAIL grid invariants after " + after + ": " + bad);
     }
-
     private static void flushQuietly() { flush(handle); drainSgr(); }
-
     private static void reportSlotAgrees(String field, int want) {
         final int got;
         try {
@@ -304,18 +276,14 @@ public class Render {
         gate("the shipped report's " + field + " is this gate's slot", got == want,
                 "NativeRenderer." + field + "=" + got + " Render=" + want);
     }
-
     private static void drainSgr() { NativeRenderer.sgr(handle); }
-
     private static long[] row(int bufRow) {
         return readCells(0, bufRow, BUF_W, 1);
     }
-
     private static int cellAttr(int bufRow, int col) {
         long[] r = row(bufRow);
         return (r == null || col >= r.length) ? -1 : (int) ((r[col] >>> 16) & 0xFFFF);
     }
-
     private static void cell(String what, int bufRow, int col, char ch, int attr) {
         checks++;
         long[] r = row(bufRow);
@@ -332,11 +300,9 @@ public class Render {
                 + Integer.toHexString(gch) + " 0x" + Integer.toHexString(gattr)
                 + ", want U+" + Integer.toHexString(ch) + " 0x" + Integer.toHexString(attr));
     }
-
     private static void tail(String what, int bufRow, int from, int attr) {
         for (int c = from; c < BUF_W; c++) cell(what, bufRow, c, ' ', attr);
     }
-
     private static void span(String what, int bufRow, int from, int to, char ch, int attr) {
         checks++;
         long[] r = readCells(from, bufRow, to - from + 1, 1);
@@ -355,12 +321,10 @@ public class Render {
             return;
         }
     }
-
     private static void text(String what, int bufRow, int col, String s, int attr) {
         for (int i = 0; i < s.length(); i++)
             cell(what, bufRow, col + i, s.charAt(i), attr);
     }
-
     private static void same(String what, int bufRow, long[] was) {
         if (was == null) {
             System.out.println("  skip " + what + ": row " + bufRow + " is above the buffer");
@@ -385,22 +349,18 @@ public class Render {
             return;
         }
     }
-
     private static void gate(String what, boolean ok, String detail) {
         checks++;
         System.out.println((ok ? "  ok   " : "  FAIL ") + what + (detail == null ? "" : "  " + detail));
         if (!ok) failures++;
     }
-
     private static void gotoRow(int modelRow) {
         paint("goto " + modelRow, "\u001b[" + (modelRow + 1) + ";1H");
     }
-
     private static String input(int max) {
         char[] c = readInput(max);
         return c == null ? "<unreadable>" : new String(c);
     }
-
     private static String vis(String s) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
@@ -411,12 +371,10 @@ public class Render {
         }
         return b.toString();
     }
-
     private static void eqInput(String what, String want) {
         final String got = input(256);
         gate(what, got.equals(want), "got=" + vis(got) + " want=" + vis(want));
     }
-
     private static void sleep(long ms) {
         try {
             Thread.sleep(ms);
@@ -424,9 +382,7 @@ public class Render {
             Thread.currentThread().interrupt();
         }
     }
-
     private static final int SYNC_CLOCK_MS = 100;
-
     private static long chunkCostMs() {
         long best = Long.MAX_VALUE;
         for (int i = 0; i < 3; i++) {
@@ -437,7 +393,6 @@ public class Render {
         }
         return Math.max(1, best / 1_000_000);
     }
-
     private static void casePlainText() {
         gotoRow(0);
         paint("plain text", "hello world");
@@ -447,7 +402,6 @@ public class Render {
         gate("plain leaves the cursor at (11, winT)", v[5] == 11 && v[6] == winT,
                 "(" + v[5] + "," + v[6] + ") winT=" + winT);
     }
-
     private static void caseColour() {
         gotoRow(1);
         paint("colour", "\u001b[31mRED\u001b[0m plain");
@@ -455,7 +409,6 @@ public class Render {
         text("reset", winT + 1, 3, " plain", DEF);
         tail("colour tail", winT + 1, 9, DEF);
     }
-
     private static void caseSgrEcho() {
         gotoRow(3);
         char[] c = "\u001b[31mred\u001b[1m bold\u001b[0m\u001b[K tail".toCharArray();
@@ -472,7 +425,6 @@ public class Render {
         text("echo after reset", winT + 3, 8, " tail", DEF);
         tail("echo tail", winT + 3, 13, DEF);
     }
-
     private static String visible(String s) {
         StringBuilder b = new StringBuilder("\"");
         for (int i = 0; i < s.length(); i++) {
@@ -481,7 +433,6 @@ public class Render {
         }
         return b.append('"').toString();
     }
-
     private static void caseOscTitle() {
         long[] a = stats(handle);
         paint("a title is not a rectangle", "\u001b]0;render gate\u0007");
@@ -493,10 +444,8 @@ public class Render {
                 "applied=" + (b[S_TITLES_APPLIED] - a[S_TITLES_APPLIED]));
         gate("a title is not a dropped sequence", b[S_UN + 7] - a[S_UN + 7] == 0,
                 "other OSC=" + (b[S_UN + 7] - a[S_UN + 7]));
-
         paint("title by ST", "\u001b]2;via ST\u001b\\");
         gate("ST terminates it too", "via ST".equals(title()), visible(title()));
-
         StringBuilder long9 = new StringBuilder();
         for (int i = 0; i < 300; i++) long9.append((char) ('a' + i % 26));
         final String clipped = long9.substring(0, 254);
@@ -511,7 +460,6 @@ public class Render {
                 "applied=" + (b[S_TITLES_APPLIED] - a[S_TITLES_APPLIED]));
         gate("with the model's own cap, not a dropped tail", clipped.equals(title()),
                 "len=" + title().length() + " " + visible(title()));
-
         a = stats(handle);
         paint("OSC 9 counted, not executed", "\u001b]9;7;calc.exe\u0007");
         b = stats(handle);
@@ -519,7 +467,6 @@ public class Render {
                 "osc9=" + (b[S_UN + 6] - a[S_UN + 6]));
         gate("it parsed no title", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
         gate("the title is unchanged", clipped.equals(title()), visible(title()));
-
         a = stats(handle);
         gotoRow(6);
         paint("an abandoned title", "\u001b]0;stale\u001b[31mR\u001b[0m\u001b[K");
@@ -529,7 +476,6 @@ public class Render {
         gate("but its title was never applied", clipped.equals(title()), visible(title()));
         text("the colour after it applied", winT + 6, 0, "R", 0x04);
         tail("and the row was erased again", winT + 6, 1, DEF);
-
         a = stats(handle);
         paint("DCS counted", "\u001bXq\u001b\\");
         b = stats(handle);
@@ -537,14 +483,12 @@ public class Render {
                 "dcs=" + (b[S_UN + 8] - a[S_UN + 8]));
         gate("and it set no title", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
         gate("no console call failed on any of it", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
-
         a = stats(handle);
         paint("DECRQSS answers rather than voting DCS", "\u001bP1;2$q+\u001b\\");
         b = stats(handle);
         gate("DCS $ q is not a silent DCS discard", b[S_UN + 8] - a[S_UN + 8] == 0,
                 "dcs=" + (b[S_UN + 8] - a[S_UN + 8]));
         gate("and it set no title either", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
-
         gotoRow(8);
         a = stats(handle);
         paint("two markers around a sixel body",
@@ -558,12 +502,10 @@ public class Render {
         gate("no title survived it", b[S_TITLES] - a[S_TITLES] == 0, "titles=" + (b[S_TITLES] - a[S_TITLES]));
         gate("and no console call failed", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
     }
-
     private static String title() {
         char[] t = consoleTitle();
         return t == null ? "<unreadable>" : new String(t);
     }
-
     private static void caseSemanticPrompt() {
         gotoRow(8);
         paint("clear the row to be marked", "\u001b[0m\u001b[2K");
@@ -581,7 +523,6 @@ public class Render {
         gate("and no window title was claimed", b[S_TITLES] - a[S_TITLES] == 0,
                 "titles=" + (b[S_TITLES] - a[S_TITLES]));
         tail("the marked row is still blank", winT + 8, 0, DEF);
-
         gotoRow(9);
         paint("clear the second row", "\u001b[0m\u001b[2K");
         a = stats(handle);
@@ -591,7 +532,6 @@ public class Render {
         tail("to the end of it", winT + 9, 12, DEF);
         gate("the mark counted once, not twice", b[S_PROMPTS] - a[S_PROMPTS] == 1,
                 "marks=" + (b[S_PROMPTS] - a[S_PROMPTS]) + ": 133;B starts input, it does not mark a row");
-
         a = stats(handle);
         paint("an unknown 133 letter", "\u001b]133;Q\u0007");
         b = stats(handle);
@@ -599,7 +539,6 @@ public class Render {
                 "other OSC=" + (b[S_UN + 7] - a[S_UN + 7]));
         gate("and it marked nothing", b[S_PROMPTS] - a[S_PROMPTS] == 0,
                 "marks=" + (b[S_PROMPTS] - a[S_PROMPTS]));
-
         a = b;
         paint("exit code 7", "\u001b]133;D;7\u0007");
         b = stats(handle);
@@ -612,29 +551,24 @@ public class Render {
         gate("again with no glyph for it", b[5] == a[5], "cells=" + (b[5] - a[5]));
         tail("the marked line is unchanged", winT + 9, 16, DEF);
     }
-
     private static void caseOsc9() {
         paint("OSC 9;4", "\u001b]9;4;1;50\u0007");
         long[] tb = NativeRenderer.taskbar(handle);
         gate("9;4 reaches the caller as state and progress",
                 tb != null && tb.length == 3 && tb[0] == 1 && tb[1] == 50 && tb[2] == 1,
                 tb == null ? "null" : java.util.Arrays.toString(tb));
-
         paint("a clamped 9;4", "\u001b]9;4;2;150\u0007");
         tb = NativeRenderer.taskbar(handle);
         gate("progress is clamped before anyone sees it", tb != null && tb[1] == 100 && tb[0] == 2,
                 tb == null ? "null" : java.util.Arrays.toString(tb));
-
         paint("OSC 9;9", "\u001b]9;9;\"D:/x\"\u0007");
         gate("9;9 strips the quotes ConEmu's spelling adds", "D:/x".equals(NativeRenderer.workingDirectory(handle)),
                 "got=" + NativeRenderer.workingDirectory(handle));
-
         paint("the dangerous one", "\u001b]9;7;calc.exe\u0007");
         tb = NativeRenderer.taskbar(handle);
         final String cwd = NativeRenderer.workingDirectory(handle);
         gate("9;7 changes neither stored fact", tb != null && tb[0] == 2 && tb[1] == 100 && "D:/x".equals(cwd),
                 "taskbar=" + java.util.Arrays.toString(tb) + " cwd=" + cwd);
-
         gate("and a rebuild carries both", readopt(handle) == 1, "readopt refused");
         tb = NativeRenderer.taskbar(handle);
         gate("the taskbar pair survived the rebuild", tb != null && tb[0] == 2 && tb[1] == 100,
@@ -642,7 +576,6 @@ public class Render {
         gate("and so did the directory", "D:/x".equals(NativeRenderer.workingDirectory(handle)),
                 "got=" + NativeRenderer.workingDirectory(handle));
     }
-
     private static void caseClipboard() {
         final String marker = "native-renderer-" + System.nanoTime();
         gate("the test's own base64 matches RFC 4648",
@@ -666,7 +599,6 @@ public class Render {
             return;
         }
         gate("the witness can read what it just wrote", true, "read back " + show(before));
-
         gotoRow(3);
         long[] a = stats(handle);
         paint("clipboard, policy off", "\u001b]52;c;" + b64sent(marker) + "\u0007X");
@@ -680,7 +612,6 @@ public class Render {
                 "other osc moved by " + (b[S_UN + 7] - a[S_UN + 7]) + ": code 52 has its own family now");
         clipUnchanged("the clipboard still holds what it held", before);
         cell("the text after the OSC painted anyway", winT + 3, 0, 'X', DEF);
-
         NativeRenderer.setClipboardPolicy(true);
         gate("the dll says so", NativeRenderer.clipboardPolicy(), "the call did not reach the library");
         a = stats(handle);
@@ -690,20 +621,17 @@ public class Render {
                 "writes=" + b[S_CLIP_WRITES] + " failed=" + b[S_CLIP_FAILS]);
         gate("and nothing was refused", b[S_UN + 11] == a[S_UN + 11], "refused=" + b[S_UN + 11]);
         clipIs("the text is the text that was sent", marker);
-
         final String cjk = "中文-a";
         a = stats(handle);
         paint("clipboard, not ascii", "\u001b]52;c;" + b64sent(cjk) + "\u0007");
         clipIs("the wide characters survive the round trip", cjk);
         gate("and it cost one more write", stats(handle)[S_CLIP_WRITES] == a[S_CLIP_WRITES] + 1,
                 "writes=" + stats(handle)[S_CLIP_WRITES]);
-
         a = stats(handle);
         paint("clipboard, clear", "\u001b]52;;\u0007");
         gate("clearing is a write too", stats(handle)[S_CLIP_WRITES] == a[S_CLIP_WRITES] + 1,
                 "writes=" + stats(handle)[S_CLIP_WRITES]);
         clipIs("and the clipboard is empty", "");
-
         clipSeed(marker);
         a = stats(handle);
         paint("clipboard, a target windows has no place for", "\u001b]52;p;" + b64sent("nope") + "\u0007");
@@ -712,14 +640,12 @@ public class Render {
                 b[S_CLIP_SELECTION] == a[S_CLIP_SELECTION] + 1, "selection refusals=" + b[S_CLIP_SELECTION]);
         gate("no write happened", b[S_CLIP_WRITES] == a[S_CLIP_WRITES], "writes=" + b[S_CLIP_WRITES]);
         clipUnchanged("so the clipboard still holds the marker", marker);
-
         a = stats(handle);
         paint("clipboard, a bad encoding", "\u001b]52;c;YW*j\u0007");
         b = stats(handle);
         gate("a payload outside the alphabet is refused whole",
                 b[S_CLIP_DECODE] == a[S_CLIP_DECODE] + 1, "decode refusals=" + b[S_CLIP_DECODE]);
         clipUnchanged("nothing was overwritten with the good prefix", marker);
-
         a = stats(handle);
         paint("clipboard, a read", "\u001b]52;c;?\u0007");
         b = stats(handle);
@@ -729,7 +655,6 @@ public class Render {
         gate("and nothing was answered into the input stream", drained == null || drained.length == 0,
                 drained == null ? "null" : "read back " + new String(drained));
         clipUnchanged("the clipboard was not read either", marker);
-
         NativeRenderer.setClipboardPolicy(false);
         gate("the switch is off again", !NativeRenderer.clipboardPolicy(), "policy still on");
         if (user == null || user.length() == 0) {
@@ -754,26 +679,21 @@ public class Render {
         gate("and the policy slot says off at the end of the run", stats(handle)[S_CLIP_POLICY] == 0,
                 "policy=" + stats(handle)[S_CLIP_POLICY]);
     }
-
     private static final String CLIP_IN =
             "[Console]::InputEncoding=[Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd();"
             + " if ($t.Length -eq 0) { Clear-Clipboard } else { Set-Clipboard -Value $t }";
     private static final String CLIP_OUT =
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw";
-
     private static String clipText() {
         final String out = clipChild(CLIP_OUT, null);
         return out == null ? null : trimEol(out);
     }
-
     private static boolean clipSeed(final String text) {
         return clipChild(CLIP_IN, text == null ? "" : text) != null;
     }
-
     private static boolean clipClear() {
         return clipChild(CLIP_IN, "") != null;
     }
-
     private static void clipIs(final String what, final String want) {
         if (clipDown) {
             clipSkip(what, "the register was lost to another process earlier in this case");
@@ -798,7 +718,6 @@ public class Render {
         clipSkip(what, "an outside process holds " + show(again) + ", so no claim about what was written can"
                 + " be read back; the write counters above are still the evidence that a write happened");
     }
-
     private static void clipUnchanged(final String what, final String want) {
         if (clipDown) {
             clipSkip(what, "the register was lost to another process earlier in this case");
@@ -822,15 +741,12 @@ public class Render {
         clipDown = true;
         clipSkip(what, "an outside process holds " + show(first) + " and would not give the register back");
     }
-
     private static boolean clipDown;
-
     private static void clipSkip(final String what, final String why) {
         checks++;
         noteSkip("clipboard (OSC 52): " + what + " -- " + why);
         System.out.println("  skip " + what + ": " + why);
     }
-
     private static void clipRestore(final String before) {
         if (before == null || before.length() == 0) {
             clipClear();
@@ -843,7 +759,6 @@ public class Render {
                     + ": an outside process is writing the register faster than this gate can restore it");
         }
     }
-
     private static String clipChild(final String code, final String stdin) {
         try {
             final Process p = new ProcessBuilder("pwsh", "-NoProfile", "-Command", code)
@@ -869,7 +784,6 @@ public class Render {
             return null;
         }
     }
-
     private static String trimEol(final String s) {
         int e = s.length();
         while (e > 0 && (s.charAt(e - 1) == '\n' || s.charAt(e - 1) == '\r')) {
@@ -877,7 +791,6 @@ public class Render {
         }
         return s.substring(0, e);
     }
-
     private static String show(final String s) {
         if (s == null) {
             return "(no text)";
@@ -897,11 +810,9 @@ public class Render {
         }
         return b.append('"').append(s.length() > 40 ? "..." : "").toString();
     }
-
     private static boolean eqStr(final String a, final String b) {
         return a == null ? b == null : a.equals(b);
     }
-
     private static String b64(final String text) {
         final byte[] raw;
         try {
@@ -927,26 +838,21 @@ public class Render {
         }
         return b.toString();
     }
-
     private static final java.util.List<String> CLIP_OFFERED = new java.util.ArrayList<String>();
-
     private static String b64sent(final String text) {
         if (!CLIP_OFFERED.contains(text)) CLIP_OFFERED.add(text);
         return b64(text);
     }
-
     private static void casePalette() {
         paletteBefore = palette();
         gate("the console's palette is readable", paletteBefore != null, "consolePalette returned no table");
         if (paletteBefore == null) return;
-
         paint("OSC 4", "\u001b]4;1;rgb:ff/00/00\u0007A");
         long[] p = palette();
         gate("it moved the entry the application named", p != null && p[1] == 0x000000FF,
                 p == null ? "unreadable" : "got=0x" + Long.toHexString(p[1]));
         gate("and left the user's other fifteen alone", p != null && paletteDiff(p, paletteBefore, 1) == null,
                 p == null ? "unreadable" : String.valueOf(paletteDiff(p, paletteBefore, 1)));
-
         final long[] v0 = consoleView();
         paint("a second OSC 4", "\u001b]4;2;rgb:00/ff/00\u0007B");
         final long[] v1 = consoleView();
@@ -961,12 +867,10 @@ public class Render {
                 p == null ? "unreadable" : "got=0x" + Long.toHexString(p[2]));
         gate("without reverting the first", p != null && p[1] == 0x000000FF,
                 p == null ? "unreadable" : "got=0x" + Long.toHexString(p[1]));
-
         readInput(0);
         paint("a colour query", "\u001b]4;1;?\u0007");
         eqInput("a query answers in xterm's 16-bit form",
                 "\u001b]4;1;rgb:ffff/0000/0000\u001b\\");
-
         paint("an OSC 4 spelled as a name", "\u001b]4;5;orange\u0007");
         p = palette();
         gate("the name reached the console as its colour", p != null && p[5] == 0x0000A5FF,
@@ -981,10 +885,8 @@ public class Render {
         gate("writes nothing, rather than writing a guess", p != null && p[7] == paletteBefore[7],
                 p == null ? "unreadable" : "got=0x" + Long.toHexString(p[7])
                         + " want the " + Long.toHexString(paletteBefore[7]) + " this console had");
-
         paint("OSC 10 then reset then erase", "\u001b]10;rgb:80/00/00\u0007\u001b[m\u001b[2J");
         cell("the default the query named is the default the screen shows", winT + 2, 0, ' ', 0x04);
-
         paint("restore", "\u001b]104\u0007\u001b]110\u0007\u001b]111\u0007");
         p = palette();
         gate("104 put the standard table back on the console",
@@ -993,14 +895,11 @@ public class Render {
         paint("a reset and an erase after the restore", "\u001b[m\u001b[2J");
         cell("and the default attribute came back too", winT + 2, 0, ' ', 0x07);
     }
-
     private static long[] paletteBefore;
-
     private static long[] palette() {
         long[] p = new long[16];
         return consolePalette(p) == 16 ? p : null;
     }
-
     private static String paletteDiff(long[] a, long[] b, int skip) {
         for (int i = 0; i < 16; i++) {
             if (i == skip) continue;
@@ -1009,7 +908,6 @@ public class Render {
         }
         return null;
     }
-
     private static void caseReports() {
         readInput(0);
         long[] a = stats(handle);
@@ -1022,26 +920,21 @@ public class Render {
                 "report=" + (b[S_UN + 9] - a[S_UN + 9]));
         gate("nothing was painted for it", b[5] - a[5] == 0, "cells=" + (b[5] - a[5]));
         eqInput("ready", "\u001b[0n");
-
         paint("a placed cursor and a position request", "\u001b[4;7H\u001b[6n");
         eqInput("the row and column it stood on", "\u001b[4;7R");
-
         paint("a question, then a move", "\u001b[6n\u001b[9;2H");
         eqInput("answered from the snapshot, not from the cursor now", "\u001b[4;7R");
-
         a = stats(handle);
         paint("two questions in one chunk", "\u001b[5n\u001b[6n");
         b = stats(handle);
         gate("both answered", b[S_REPLIED] - a[S_REPLIED] == 2, "written=" + (b[S_REPLIED] - a[S_REPLIED]));
         eqInput("oldest first", "\u001b[0n\u001b[9;2R");
-
         a = stats(handle);
         paint("identity, primary and secondary", "\u001b[c\u001b[>c");
         b = stats(handle);
         gate("two more replies", b[S_REPLIED] - a[S_REPLIED] == 2, "written=" + (b[S_REPLIED] - a[S_REPLIED]));
         eqInput("DA1 is the machine underneath's own string",
                 "\u001b[?61;4;6;7;14;21;22;23;24;28;32;42c\u001b[>0;10;1c");
-
         a = stats(handle);
         paint("an unanswered report", "\u001b[t");
         b = stats(handle);
@@ -1049,7 +942,6 @@ public class Render {
         gate("and nothing written to the input stream", b[S_REPLIED] - a[S_REPLIED] == 0,
                 "written=" + (b[S_REPLIED] - a[S_REPLIED]));
         eqInput("the queue is empty", "");
-
         final int[] SIZES = { 8, 16, 24, 32, 48, 64 };
         for (int si = 0; si < SIZES.length; si++) {
             final int ask = SIZES[si];
@@ -1077,7 +969,6 @@ public class Render {
                     "got " + gotBytes.length() + " chars want " + want.length() + " in batches[" + batches
                             + "]: a count the bytes cannot match is a reply the program is still waiting for");
         }
-
         readInput(0);
         a = stats(handle);
         final int ASK = 72;
@@ -1111,7 +1002,6 @@ public class Render {
         final String spilled = input(8);
         gate("and nothing spilled past them", spilled.isEmpty(), "spilled=" + vis(spilled)
                 + ": a queue that answered " + wrote + " must have written " + wrote + ", not more");
-
         readInput(0);
         a = stats(handle);
         paint("a saved position the probe must not reach", "\u001b[3;5H\u001b[s\u001b[8;12H");
@@ -1134,7 +1024,6 @@ public class Render {
         gate("while the plain `CSI u` still restores", afterProbe[5] == 4 && afterProbe[6] == winT + 2,
                 "(" + afterProbe[5] + "," + afterProbe[6] + ") winT=" + winT);
     }
-
     private static void caseEraseToBufferWidth() {
         gotoRow(2);
         paint("erase", "\u001b[42mBG\u001b[K rest");
@@ -1144,7 +1033,6 @@ public class Render {
         tail("erase tail", winT + 2, 7, 0x27);
         paint("erase reset", "\u001b[0m");
     }
-
     private static void caseWideGlyph() {
         gotoRow(4);
         paint("wide", "\u4e2d\u6587");
@@ -1156,7 +1044,6 @@ public class Render {
         long[] s = stats(handle);
         gate("two glyphs, four cells", s[5] >= 4, "cells=" + s[5]);
     }
-
     private static void noOrphan(String what, int bufRow) {
         checks++;
         final long[] r = row(bufRow);
@@ -1183,7 +1070,6 @@ public class Render {
         }
         System.out.println("  ok   " + what);
     }
-
     private static void caseEditRows() {
         if (!standardGeometry("the IL/DL leg")) return;
         final long[] a = stats(handle);
@@ -1205,7 +1091,6 @@ public class Render {
                 "(" + v[5] + "," + v[6] + ") want (0," + (winT + 5) + ")");
         text("the deleted row is gone and the next took its place", winT + 5, 0, "ROW-A", DEF);
         text("with the one under it pulled up", winT + 6, 0, "ROW-B", DEF);
-
         paint("a region of window rows 4..8", "\u001b[4;8r\u001b[6;1HIN-A\u001b[7;1HIN-B\u001b[9;1HOUTSIDE");
         paint("IL inside it, from a column", "\u001b[6;5H\u001b[L");
         v = consoleView();
@@ -1219,14 +1104,12 @@ public class Render {
         gate("a refused IL keeps the column it was refused at", v[5] == 4 && v[6] == winT + 8,
                 "(" + v[5] + "," + v[6] + ") want (4," + (winT + 8) + "): nothing moved, so nothing is owed");
         text("and the row it stood on is untouched", winT + 8, 0, "OUTSIDE", DEF);
-
         final long[] b = stats(handle);
         gate("none of that was counted as unsupported", b[S_UN] - a[S_UN] == 0,
                 "unrecognised=" + (b[S_UN] - a[S_UN]));
         gate("and nothing was declined", b[2] - a[2] == 0, "declines=" + (b[2] - a[2]));
         paint("leave the band and the rows", "\u001b[r\u001b[4;1H\u001b[J");
     }
-
     private static void caseEchClamp() {
         if (!standardGeometry("the ECH leg")) return;
         final long[] a = stats(handle);
@@ -1247,7 +1130,6 @@ public class Render {
         gate("ECH is modelled, not counted", b[S_UN] - a[S_UN] == 0, "unrecognised=" + (b[S_UN] - a[S_UN]));
         paint("clear the band", "\u001b[6;1H\u001b[J");
     }
-
     private static void caseHealPairs() {
         if (!standardGeometry("the pair-integrity leg")) return;
         final long[] a = stats(handle);
@@ -1282,7 +1164,6 @@ public class Render {
                 "unrecognised=" + (b[S_UN] - a[S_UN]));
         paint("clear the band", "\u001b[6;1H\u001b[2K");
     }
-
     private static void caseSoftReset() {
         if (!standardGeometry("the DECSTR leg")) return;
         final long[] a = stats(handle);
@@ -1312,7 +1193,6 @@ public class Render {
         final long[] mid = stats(handle);
         gate("DECSTR moved no census family", mid[S_UN] - a[S_UN] == 0,
                 "unrecognised=" + (mid[S_UN] - a[S_UN]));
-
         paint("into the alternate screen", "\u001b[?1049h\u001b[6;1HALT");
         text("the alternate screen holds this row", winT + 5, 0, "ALT", DEF);
         cell("and nothing of the main screen", winT + 6, 0, ' ', DEF);
@@ -1331,47 +1211,39 @@ public class Render {
                 "unrecognised=" + (b[S_UN] - a[S_UN]) + ": `CSI !p` is a modelled sequence now");
         paint("clear the band", "\u001b[r\u001b[4;1H\u001b[J");
     }
-
     private static void caseMargins() {
         if (!standardGeometry("the margin leg")) return;
-
         paint("DECLRMM on, then margins at columns 5..20", "\u001b[?69h\u001b[5;20s");
         long[] v = consoleView();
         gate("a valid pair homes the page corner while origin is off", v[5] == 0 && v[6] == winT,
                 "(" + v[5] + "," + v[6] + ") want (0," + winT + "): DECSLRM homes, but origin off means"
                         + " column 0, not the left margin (ghostty setCursorPos :2542-2567; MSFT CursorPosition"
                         + " clampInMargins=false)");
-
         paint("move into the band the way an application would", "\u001b[1;5H");
         paint("twenty-four letters, which the band cannot hold", "ABCDEFGHIJKLMNOPQRSTUVWX");
         text("the first sixteen fill the band", winT, 4, "ABCDEFGHIJKLMNOP", DEF);
         text("and the rest continue at the margin, not at column 0", winT + 1, 4, "QRSTUVWX", DEF);
         tail("the row below is clear past the word", winT + 1, 12, DEF);
-
         paint("a CUP that names column 1 without origin", "\u001b[1;1H#");
         text("the glyph landed on the page edge, not the margin", winT, 0, "#", DEF);
         v = consoleView();
         gate("and the cursor sits one past the page edge", v[5] == 1,
                 "x=" + v[5] + " want 1 (origin off means CUP addresses the whole page)");
-
         paint("a region and origin mode together", "\u001b[2;5r\u001b[?6h");
         v = consoleView();
         gate("setting DECOM homes the cursor to the region's top-left", v[5] == 4 && v[6] == winT + 1,
                 "(" + v[5] + "," + v[6] + ") want (4," + (winT + 1) + ")");
         paint("addressing now counts from that corner", "\u001b[2;3HZ");
         text("row 2, column 3 of the region", winT + 2, 6, "Z", DEF);
-
         paint("save, drop the mode, walk away, restore",
               "\u001b[3;8H\u001b7\u001b[?6l\u001b[1;1H\u001b8");
         v = consoleView();
         gate("SCOSR brings the coordinate space back with the position", v[5] == 11 && v[6] == winT + 3,
                 "(" + v[5] + "," + v[6] + ") want (11," + (winT + 3) + "): ESC 7/8 carry origin (MSFT :481/:497)");
-
         paint("RIS clears the whole family", "\u001bc");
         v = consoleView();
         paint("column 1 is reachable again", "\u001b[1;1H@");
         text("the page edge is the page again", winT, 0, "@", DEF);
-
         paint("claim the band, a region, and origin",
               "\u001b[2;5r\u001b[?69h\u001b[5;20s\u001b[?6h\u001b[1;1HX");
         v = consoleView();
@@ -1391,7 +1263,6 @@ public class Render {
         text("and the viewport's own top row stayed clear of it", winT, 4, " ", DEF);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseBracketedPaste() {
         if (!standardGeometry("the bracketed-paste leg")) return;
         long[] a = stats(handle);
@@ -1435,7 +1306,6 @@ public class Render {
         gate("the bit is off after RIS", f[S_BP] == 0, "slot=" + f[S_BP]);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseSgrStack() {
         if (!standardGeometry("the SGR-stack leg")) return;
         gotoRow(2);
@@ -1452,7 +1322,6 @@ public class Render {
         text("the saved colour returned across the seam", winT + 2, 3, "!", 0x04);
         standardGeometry("leaving the pen as the next case expects it");
     }
-
     private static void caseXtModes() {
         if (!standardGeometry("the XTSAVE leg")) return;
         readInput(0);
@@ -1472,7 +1341,6 @@ public class Render {
                 "read back " + vis(r));
         standardGeometry("leaving the modes as the next case expects them");
     }
-
     private static void caseRectFamily() {
         if (!standardGeometry("the rect leg")) return;
         gotoRow(1);
@@ -1480,38 +1348,31 @@ public class Render {
         text("fra: the rect is # and red", winT + 1, 4, "#####", 0x04);
         text("fra: above the rect is untouched", winT, 4, "     ", DEF);
         standardGeometry("cleaning the pen");
-
         gotoRow(2);
         paint("protect a glyph, then selective-erase the screen",
               "\u001b[1\"qP\u001b[2\"qQ\u001b[?2J");
         text("sed: the protected glyph stood", winT + 2, 0, "P", DEF);
         text("sed: the unprotected one went", winT + 2, 1, " ", DEF);
-
         gotoRow(3);
         paint("insert two columns mid-row", "abcdef\u001b[1;3H\u001b[2}");
         text("decic: two blanks opened at the cursor", winT + 3, 0, "ab  cdef", DEF);
-
         paint("and the plain erase still clears protection", "\u001b[4;1;4;4$z");
         text("era: the non-selective rect has no respect for the bit", winT + 3, 0, "  ", DEF);
         standardGeometry("leaving the screen as the next case expects it");
     }
-
     private static void caseCursorKeys() {
         if (!standardGeometry("the DECCKM leg")) return;
         final long[] a = stats(handle);
-
         readInput(0);
         paint("ask before anyone armed it", "\u001b[?1$p");
         String r = input(64);
         gate("?1 answers reset (2) on a fresh model", r.contains("\u001b[?1;2$y"), "read back " + vis(r));
-
         paint("DECCKM on", "\u001b[?1h");
         readInput(0);
         paint("and ask", "\u001b[?1$p");
         r = input(64);
         gate("?1h is answered as set (1), DEC's vocabulary", r.contains("\u001b[?1;1$y"),
                 "read back " + vis(r) + " -- a 2 here is #93's inversion or a bit the store lost");
-
         final int back = readopt(handle);
         readInput(0);
         paint("and ask after the rebuild", "\u001b[?1$p");
@@ -1520,13 +1381,11 @@ public class Render {
                 "readopt=" + back + " read back " + vis(r)
                         + ": a terminal that says 'set' before a drag and 'reset' after one is answering two"
                         + " different questions with one number (I26, and the same lie #83 fixed for 2004)");
-
         paint("DECCKM off", "\u001b[?1l");
         readInput(0);
         paint("and ask once more", "\u001b[?1$p");
         r = input(64);
         gate("and ?1l walks it back to reset", r.contains("\u001b[?1;2$y"), "read back " + vis(r));
-
         readInput(0);
         final long[] c = stats(handle);
         paint("DECANM asked", "\u001b[?2$p");
@@ -1542,7 +1401,6 @@ public class Render {
         final long[] d = stats(handle);
         gate("the set is still counted as refused, the asks are not", d[S_UN + 4] - c[S_UN + 4] == 1,
                 "mode=" + (d[S_UN + 4] - c[S_UN + 4]) + ": ?2h votes, ?2$p now answers and must not");
-
         final long[] b = stats(handle);
         gate("and the only align in this leg is the rebuild we asked for", b[4] - a[4] == 1,
                 "aligns=" + (b[4] - a[4]) + ": a mode the screen cannot show must not buy window work, and the"
@@ -1550,16 +1408,13 @@ public class Render {
         gate("and no console call failed", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseDeccolm() {
         if (!standardGeometry("the DECCOLM leg")) return;
         final long[] a = stats(handle);
-
         readInput(0);
         paint("ask about 132 columns", "\u001b[?3$p");
         String r = input(64);
         gate("?3 answers 4 = permanently reset", r.contains("\u001b[?3;4$y"), "read back " + vis(r));
-
         paint("ask for 132 columns", "\u001b[?3h");
         readInput(0);
         paint("and ask again", "\u001b[?3$p");
@@ -1570,7 +1425,6 @@ public class Render {
         paint("and ask a third time", "\u001b[?3$p");
         r = input(64);
         gate("?3l leaves it at 4 as well", r.contains("\u001b[?3;4$y"), "read back " + vis(r));
-
         final long[] b = stats(handle);
         gate("the two set sequences are counted as refused", b[S_UN + 4] - a[S_UN + 4] == 2,
                 "mode=" + (b[S_UN + 4] - a[S_UN + 4]) + ": ?3h and ?3l vote, ?3$p now answers and must not");
@@ -1578,12 +1432,10 @@ public class Render {
         gate("and no console call failed", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseMouseModes() {
         if (!standardGeometry("the mouse-mode leg")) return;
         long[] a = stats(handle);
         final int MOUSE = S_UN + 3;
-
         readInput(0);
         paint("the nine mouse queries", "\u001b[?9$p\u001b[?1000$p\u001b[?1002$p\u001b[?1003$p\u001b[?1004$p"
                 + "\u001b[?1005$p\u001b[?1006$p\u001b[?1015$p\u001b[?1016$p");
@@ -1595,7 +1447,6 @@ public class Render {
                         && all.contains("\u001b[?1006;2$y") && all.contains("\u001b[?1015;2$y")
                         && all.contains("\u001b[?1016;2$y"),
                 "read back " + vis(all));
-
         paint("three modes on", "\u001b[?1000h\u001b[?1002h\u001b[?1006h");
         readInput(0);
         paint("and ask again", "\u001b[?1000$p\u001b[?1002$p\u001b[?1006$p\u001b[?1003$p");
@@ -1604,7 +1455,6 @@ public class Render {
                 set.contains("\u001b[?1000;1$y") && set.contains("\u001b[?1002;1$y")
                         && set.contains("\u001b[?1006;1$y") && set.contains("\u001b[?1003;2$y"),
                 "read back " + vis(set) + " -- a single 'current protocol' field could not produce this four-way split");
-
         long[] b = stats(handle);
         gate("nine queries and three sets cost no refusal", b[MOUSE] - a[MOUSE] == 0,
                 "mouse=" + (b[MOUSE] - a[MOUSE]) + ": #81 turned this family from a refusal into a store");
@@ -1614,7 +1464,6 @@ public class Render {
         gate("and nothing was injected into the input stream beyond the replies",
                 b[S_UN + 9] - a[S_UN + 9] == 0, "report=" + (b[S_UN + 9] - a[S_UN + 9])
                         + ": the only bytes that left are the nine answers we just read back");
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H - 4, DEF) == 0) {
             gate("the carry leg gets a shorter window", false, "setGeometry");
         } else {
@@ -1630,7 +1479,6 @@ public class Render {
             setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF);
             readopt(handle);
         }
-
         long[] c = stats(handle);
         paint("?1001, which nobody implements", "\u001b[?1001h");
         long[] d = stats(handle);
@@ -1647,14 +1495,12 @@ public class Render {
                         + "(adaptDispatch.cpp:1939), ghostty .not_recognized (modes.zig:80-102)");
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseOsc9Family() {
         if (!standardGeometry("the OSC 9 family leg")) return;
         final char[] title0 = consoleTitle();
         final long[] a = stats(handle);
         readInput(0);
         paint("a marker to compare against", "Z");
-
         final long t0 = System.nanoTime();
         paint("the refused family in one chunk",
                 "\u001b]9;1;5000\u0007\u001b]9;2;boom\u0007\u001b]9;3;Tab\u0007\u001b]9;5\u0007"
@@ -1662,7 +1508,6 @@ public class Render {
                         + "\u001b]9;10\u0007\u001b]9;10;2\u0007\u001b]9;11;just a note\u0007");
         final long ms = (System.nanoTime() - t0) / 1000000L;
         final long[] b = stats(handle);
-
         gate("9;1;5000 did not sleep the stream", ms < 2000,
                 "elapsed=" + ms + "ms for a chunk asking to sleep 5000ms (and 9;5 asks to wait for a key)");
         gate("all ten refused ids voted, no more and no less", b[S_UN + 6] - a[S_UN + 6] == 10,
@@ -1675,7 +1520,6 @@ public class Render {
                 "before=[" + new String(title0) + "] after=[" + new String(title1) + "]");
         text("the marker is where it was and nothing else arrived", winT, 0, "Z", DEF);
         gate("no console call failed on any of it", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
-
         final long[] c = stats(handle);
         paint("the two acting ids", "\u001b]9;4;1;50\u0007\u001b]9;12\u0007");
         final long[] d = stats(handle);
@@ -1686,18 +1530,15 @@ public class Render {
                 "cells=" + (d[5] - c[5]) + " marks=" + (d[S_PROMPTS] - c[S_PROMPTS])
                         + ": a mark is a claim about the stream, not a drawing");
     }
-
     private static void caseMouseArm() {
         if (!standardGeometry("the mouse-arm leg")) return;
         final int MOUSE = 0x0010, QUICK_EDIT = 0x0040, EXTENDED = 0x0080;
-
         long[] m0 = inputMode(handle);
         gate("nothing is armed before the stream asks", m0[3] == 0 && m0[2] == 0,
                 "armed=" + m0[3] + " saved=" + m0[2] + ": a handle that borrowed the mode at open() would be"
                         + " reporting a base it read before anybody asked for anything");
         final long base = m0[0];
         gate("and the console has a mode to borrow", base != 0, "GetConsoleMode read " + base);
-
         paint("one mouse mode", "\u001b[?1000h");
         m0 = inputMode(handle);
         gate("the console is armed", (m0[0] & MOUSE) != 0 && m0[3] == 1,
@@ -1709,43 +1550,36 @@ public class Render {
         gate("the base is the mode as we found it, not as we left it", m0[1] == base && m0[2] == 1,
                 "base=0x" + Long.toHexString(m0[1]) + " now=0x" + Long.toHexString(m0[0])
                         + ": restoring has to be able to name what it is restoring TO");
-
         paint("a second mouse mode on top", "\u001b[?1002h\u001b[?1006h");
         long[] m1 = inputMode(handle);
         gate("a second ask does not ratchet the mode", m1[0] == m0[0],
                 "0x" + Long.toHexString(m0[0]) + " -> 0x" + Long.toHexString(m1[0])
                         + ": the mode is computed from the base every time, so N arms cannot drift it");
         gate("while the model does keep all three", m1[4] == (2 | 4 | 64), "mouseModes=0x" + Long.toHexString(m1[4]));
-
         paint("and the soft reset", "\u001b[!p");
         long[] m2 = inputMode(handle);
         gate("DECSTR leaves the console armed, because it leaves the bits set", m2[3] == 1 && m2[4] != 0,
                 "armed=" + m2[3] + " modes=0x" + Long.toHexString(m2[4]) + ": the reset and the arming answer"
                         + " to the same owner -- if the bits survived, the console must still be delivering");
-
         paint("clear the last one", "\u001b[?1000l\u001b[?1002l\u001b[?1006l");
         long[] m3 = inputMode(handle);
         gate("the mode goes back to the base verbatim", m3[0] == base && m3[3] == 0,
                 "back=0x" + Long.toHexString(m3[0]) + " base=0x" + Long.toHexString(base) + " armed=" + m3[3]
                         + ": quick-edit included -- leaving the user's console without text selection after the"
                         + " program that asked for the mouse has gone is the vandalism this borrow/return is for");
-
         paint("arm again, then hard-reset", "\u001b[?1004h\u001bc");
         long[] m4 = inputMode(handle);
         gate("RIS takes the console back too", m4[4] == 0 && m4[3] == 0 && m4[0] == base,
                 "modes=0x" + Long.toHexString(m4[4]) + " armed=" + m4[3] + " mode=0x"
                         + Long.toHexString(m4[0]) + ": a power-up reset that left the mouse armed would be a"
                         + " reset with a side effect nobody asked for");
-
         gate("and the session ends owing the console nothing", m4[0] == base,
                 "the first reading and the last are the same word");
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseInputReports() {
         if (!standardGeometry("the input-report leg")) return;
         final int Q_UI = 5, Q_UF = 6, Q_QUIET = 7, Q_INJ = 8, Q_INJF = 9;
-
         long[] m0 = inputMode(handle);
         gate("no mouse mode at the start", m0[4] == 0, "mouseModes=0x" + Long.toHexString(m0[4]));
         final char[] qPress = mouseReport(handle, 9, 4, -1, -1, 1, 0, 0, 1);
@@ -1760,7 +1594,6 @@ public class Render {
                 "quiet=" + inputMode(handle)[Q_QUIET] + " mouse=" + inputMode(handle)[Q_UI]
                         + ": #108 was closed once on 'nobody can encode this', and the two zeros look alike");
         gate("with nothing in the input stream to match them", readInput(32).length == 0, "");
-
         paint("the mouse family", "\u001b[?1000h\u001b[?1006h");
         final String sgrPress = "\u001b[<0;10;5M", sgrRelease = "\u001b[<0;10;5m";
         final char[] press = mouseReport(handle, 9, 4, -1, -1, 1, 0, 0, 1);
@@ -1775,13 +1608,11 @@ public class Render {
         gate("the encoder counted one report and the console took it",
                 m1[Q_UI] == 1 && m1[Q_INJ] == 1 && m1[Q_INJF] == 0,
                 "mouse=" + m1[Q_UI] + " injected=" + m1[Q_INJ] + " refused=" + m1[Q_INJF]);
-
         final char[] release = mouseReport(handle, 9, 4, -1, -1, 0, 0, 0, 0);
         gate("the release says so in lower case", release != null && sgrRelease.equals(new String(release)),
                 release == null ? "null" : "[" + show(release) + "]");
         gate("and an inject flag of 0 left the stream alone", readInput(32).length == 0,
                 "the same encoder answers both questions, so the leg has to be able to ask them separately");
-
         mouseReport(handle, 9, 4, -1, -1, 1, 0, 0, 0);
         long[] pre = inputMode(handle);
         gate("the tally before the rebuild is the whole session so far",
@@ -1794,14 +1625,12 @@ public class Render {
                 afterRebuild == null ? "null" : "[" + show(afterRebuild) + "]"
                         + " modes=0x" + Long.toHexString(inputMode(handle)[4])
                         + ": #83's shape of loss -- the bits carried, the behaviour did not");
-
         paint("a hard reset, then the plain ask", "\u001bc\u001b[?1000h");
         final char[] x10 = mouseReport(handle, 9, 4, -1, -1, 1, 0, 0, 0);
         gate("and the report takes the X10 shape",
                 x10 != null && x10.length == 6 && x10[0] == 27 && x10[1] == '[' && x10[2] == 'M'
                         && x10[3] == 32 && x10[4] == 42 && x10[5] == 37,
                 x10 == null ? "null" : "[" + show(x10) + "]");
-
         paint("focus reporting", "\u001b[?1004h");
         final char[] fin = focusReport(handle, 1, 1);
         gate("?1004h reports gaining focus as ESC [ I",
@@ -1828,19 +1657,15 @@ public class Render {
                         + "release above is the witness that both survived.");
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static String show(char[] c) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < c.length; i++) { if (i > 0) b.append(' '); b.append((int) c[i]); }
         return b.toString();
     }
-
     private static long vtpBase = -1;
-
     private static void caseVtp() {
         if (!standardGeometry("the VTP leg")) return;
         final int VTP = 0x0004;
-
         long[] v = outputMode(handle);
         gate("the renderer holds this console's own escape parser off", v[2] == 1 && v[3] == 1,
                 "saved=" + v[2] + " claimed=" + v[3] + ": the claim is taken at open(), not at the first"
@@ -1861,7 +1686,6 @@ public class Render {
             noteSkip("host parser borrow (windows-vtp/claim_output): this console had no host parser to borrow"
                     + " -- the assertions above hold of a renderer that changed nothing, so the WT leg is the witness here");
         }
-
         final int back = readopt(handle);
         flushQuietly();
         long[] r = outputMode(handle);
@@ -1872,17 +1696,14 @@ public class Render {
                         + " would be wrong here -- it is 'give it back when nothing is painting'");
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseCharset() {
         if (!standardGeometry("the charset leg")) return;
         gotoRow(1);
         paint("plain G0, anchored", "\u001b(Bq");
         cell("plain G0 draws the letter", winT + 1, 0, 'q', DEF);
-
         gotoRow(2);
         paint("smacs: G0 becomes the drawing set", "\u001b(0q");
         cell("the drawing set draws a line", winT + 2, 0, '─', DEF);
-
         gotoRow(3);
         paint("G0 plain again, G1 designated, anchored", "\u001b(B\u001b)0q");
         cell("designating G1 alone draws a letter", winT + 3, 0, 'q', DEF);
@@ -1890,7 +1711,6 @@ public class Render {
         cell("and after SO the same byte is a line", winT + 3, 1, '─', DEF);
         paint("SI puts G0 back", "\u000fq");
         cell("SI returns to a letter", winT + 3, 2, 'q', DEF);
-
         gotoRow(4);
         paint("G0 plain, G1 drawing, GL onto G1", "\u001b(B\u001b)0\u000e");
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H - 4, DEF) == 0) {
@@ -1919,7 +1739,6 @@ public class Render {
         cell("DECSTR un-designated and un-shifted: a letter again", winT + 7, 0, 'q', DEF);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseCursorShape() {
         if (!standardGeometry("the cursor-shape leg")) return;
         long[] a = stats(handle);
@@ -1931,7 +1750,6 @@ public class Render {
         }
         gate("a fresh handle has said no shape", a[S_SHAPE] == -1, "slot=" + a[S_SHAPE] + " want -1");
         final long errorsBefore = a[3];
-
         if (a[S_SHAPE] == -1 && errorsBefore == 0) {
             paint("DECSCUSR 5 asks for a vertical bar", "\u001b[5 q");
             long[] b = stats(handle);
@@ -1968,13 +1786,11 @@ public class Render {
         }
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseArgClamp() {
         if (!standardGeometry("the parameter-bound leg")) return;
         final long[] a = stats(handle);
         gate("nothing was truncated when this model opened", argTrunc(handle) == 0,
                 "count=" + argTrunc(handle));
-
         final StringBuilder wide = new StringBuilder("\u001b[");
         for (int i = 1; i <= 20; i++) wide.append(i).append(i == 20 ? "H" : ";");
         paint("a CUP that names twenty parameters", wide.toString());
@@ -1994,7 +1810,6 @@ public class Render {
         v = consoleView();
         gate("and that CUP still moved the cursor", v[5] == 2 && v[6] == winT + 1,
                 "(" + v[5] + "," + v[6] + ") want (2," + (winT + 1) + ")");
-
         paint("five labelled rows", "\u001b[1;1HDL-1\u001b[2;1HDL-2\u001b[3;1HDL-3\u001b[4;1HDL-4\u001b[5;1HDL-5");
         paint("delete more rows than there are below the cursor", "\u001b[3;1H\u001b[9999M");
         v = consoleView();
@@ -2011,7 +1826,6 @@ public class Render {
         gate("and nothing was declined", b[2] - a[2] == 0, "declines=" + (b[2] - a[2]));
         paint("leave the rows clean", "\u001b[1;1H\u001b[J");
     }
-
     private static void caseTabStops() {
         if (!standardGeometry("the tab-stop leg")) return;
         paint("a claimed stop at column 3", "\u001b[1;4H\u001bH");
@@ -2028,7 +1842,6 @@ public class Render {
         paint("and a back-tab comes back to the claim", "\u001b[Z");
         v = consoleView();
         gate("CBT backs up to the stop the application set", v[5] == 3, "col=" + v[5] + " want 3");
-
         paint("clear every stop", "\u001b[3g");
         paint("then tab from column 0", "\u001b[1;1H\t");
         final long first = consoleView()[5];
@@ -2036,7 +1849,6 @@ public class Render {
         final long second = consoleView()[5];
         gate("with nothing to run to, a tab ends at the wall", first == second && first != 3,
                 "col=" + first + " then " + second + ": it must not sit still *at* the claim, and must not move");
-
         paint("claim it again", "\u001b[5g\u001b[1;4H\u001bH");
         paint("tab there", "\u001b[1;1H\t");
         gate("setup: the stop is in use", consoleView()[5] == 3, "col=" + consoleView()[5]);
@@ -2050,7 +1862,6 @@ public class Render {
         gate("from column 9 a tab reaches 16, which nobody set", v[5] == 16, "col=" + v[5] + " want 16");
         paint("leave the window where the next case expects it", "\u001b[1;1H");
     }
-
     private static void caseColon() {
         if (!standardGeometry("the colon-form leg")) return;
         final long[] a = stats(handle);
@@ -2075,11 +1886,9 @@ public class Render {
                 "colon votes=" + (b[S_COLON] - a[S_COLON]) + " (only the curly style)");
         paint("clear the band", "\u001b[20;1H\u001b[J\u001b[1;1H");
     }
-
     private static void caseWindowOps() {
         if (!standardGeometry("the window-op leg")) return;
         final long[] a = stats(handle);
-
         readInput(0);
         paint("18t asks for the text area", "\u001b[18t");
         final String rep = input(64);
@@ -2087,7 +1896,6 @@ public class Render {
         gate("the answer is the viewport in characters, prefixed 8 as MSFT's function-10 does",
                 rep.contains(want), "got=" + vis(rep) + " want " + vis(want)
                         + ": rows are the window's own and columns are the model row's width (I7)");
-
         readInput(0);
         paint("19t asks for a second geometry", "\u001b[19t");
         paint("14t and 16t ask for pixels", "\u001b[14t\u001b[16t");
@@ -2097,7 +1905,6 @@ public class Render {
         final long[] b = stats(handle);
         gate("with every one of them counted", b[S_UN + 9] - a[S_UN + 9] == 3,
                 "report=" + (b[S_UN + 9] - a[S_UN + 9]) + ": the census is how a rollout learns anyone asked");
-
         paint("a title", "\u001b]0;native-A\u0007");
         gate("the console took it", "native-A".equals(title()), "read back " + title());
         paint("push it, then take a second title", "\u001b[22;0t\u001b]0;native-B\u0007");
@@ -2114,7 +1921,6 @@ public class Render {
         gate("leaves the title alone", "native-A".equals(title()),
                 "read back " + title() + ": the console's own earlier title is not this library's to invent");
     }
-
     private static void caseInbandResize() {
         if (!standardGeometry("the in-band size leg")) return;
         final long[] a = stats(handle);
@@ -2124,7 +1930,6 @@ public class Render {
             return;
         }
         readInput(0);
-
         final long[] armed = stats(handle);
         paint("the application asks for in-band size reports", "\u001b[?2048h");
         long[] b = stats(handle);
@@ -2135,7 +1940,6 @@ public class Render {
         eqInput("nothing for the shape the session is already in", "");
         paint("and asks whether it is on", "\u001b[?2048$p");
         eqInput("1 = set, which is what the stored bit now earns", "\u001b[?2048;1$y");
-
         final int newRows = WIN_H - 5;
         gate("the console takes the shorter window", setGeometry(BUF_W, BUF_H, WIN_W, newRows, DEF) != 0,
                 "setGeometry " + newRows);
@@ -2153,7 +1957,6 @@ public class Render {
         eqInput("says nothing again: one geometry, one report", "");
         paint("and asks, after the rebuild", "\u001b[?2048$p");
         eqInput("the mode is still the application's", "\u001b[?2048;1$y");
-
         paint("the application takes it back", "\u001b[?2048l");
         paint("and asks, to prove the store worked", "\u001b[?2048$p");
         eqInput("2 = reset, and nothing else", "\u001b[?2048;2$y");
@@ -2167,7 +1970,6 @@ public class Render {
                 "full=" + (d[S_REPLY_FULL] - c[S_REPLY_FULL]));
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseInsert() {
         if (!standardGeometry("the insert-mode leg")) return;
         final long[] a = stats(handle);
@@ -2179,7 +1981,6 @@ public class Render {
         paint("IRM off: the next cell is overwritten, not pushed", "\u001b[4lY");
         cell("Y took the column under the cursor", winT + 9, 5, 'Y', DEF);
         cell("and what stood there moved nobody", winT + 9, 6, 'F', DEF);
-
         paint("restate it, arm the mode, home the cursor", "\u001b[10;1HABCDEFGH\u001b[4h\u001b[10;5H");
         gate("the rebuild is accepted", readopt(handle) == 1, "readopt refused");
         paint("one glyph, with nobody having re-armed the mode", "X");
@@ -2196,10 +1997,8 @@ public class Render {
                 "unrecognised=" + (b[S_UN] - a[S_UN]));
         paint("leave the band clear for the next leg", "\u001b[10;1H\u001b[J\u001b[1;1H");
     }
-
     private static final int AB_A = 10, AB_B = 14;
     private static final int AB_ROWS = 3;
-
     private static void caseLegsAgree() {
         String dll = System.getProperty("hk");
         if (dll == null || dll.isEmpty()) dll = System.getenv("DBCLI_HK");
@@ -2215,7 +2014,6 @@ public class Render {
             return;
         }
         System.out.println("  both-leg A/B against " + dll);
-
         legs("wide glyph then BS", "\u3042\b_", Boolean.TRUE, dll);
         legs("wide glyph then two BS", "\u3042\b\b_", Boolean.TRUE, dll);
         legs("narrow after wide, then BS", "\u3042a\b_", Boolean.FALSE, dll);
@@ -2224,24 +2022,20 @@ public class Render {
         legs("BS at the start of a row", "\bX", Boolean.TRUE, dll);
         legs("tab after a wide glyph", "\u3042\tX", Boolean.TRUE, dll);
         legs("astral pair", "\uD83D\uDE00X", Boolean.FALSE, dll);
-
         String full = line(BUF_W);
         legs("full row then CR then Y", full + "\rY", Boolean.TRUE, dll);
         legs("full row then BS then Y", full + "\bY", Boolean.TRUE, dll);
         legs("full row then EL", full + "\u001b[K", Boolean.TRUE, dll);
         legs("full row then CUU then Y", full + "\u001b[A" + "Y", Boolean.TRUE, dll);
-
         legsSame("DECSTBM then a scroll",
                 "\u001b[2;4r" + "AAAA\u001b[B" + "BBBB\u001b[B" + "CCCC\n", Boolean.TRUE, dll, 1);
         legs("DECAWM off at the margin", "\u001b[?7l" + line(BUF_W) + "Q\u001b[?7h", Boolean.FALSE, dll);
     }
-
     private static String line(int n) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n; i++) sb.append((char) ('A' + i % 26));
         return sb.toString();
     }
-
     private static void legs(String what, String bytes, Boolean expect, String dll) {
         for (int k = 0; k < AB_ROWS; k++) {
             gotoRow(AB_A + k);
@@ -2250,13 +2044,11 @@ public class Render {
             paint("clean hk row", "\u001b[0m\u001b[K");
         }
         char[] c = bytes.toCharArray();
-
         gotoRow(AB_A);
         paint(what + " (native)", bytes);
         long[] afterNative = consoleView();
         long[][] rowsA = new long[AB_ROWS][];
         for (int k = 0; k < AB_ROWS; k++) rowsA[k] = row(winT + AB_A + k);
-
         gotoRow(AB_B);
         int n = writeHk(c, c.length, dll);
         if (n < 0) {
@@ -2266,7 +2058,6 @@ public class Render {
         long[] afterHk = consoleView();
         long[][] rowsB = new long[AB_ROWS][];
         for (int k = 0; k < AB_ROWS; k++) rowsB[k] = row(winT + AB_B + k);
-
         String diff = null;
         for (int k = 0; k < AB_ROWS && diff == null; k++) {
             long[] x = rowsA[k], y = rowsB[k];
@@ -2291,18 +2082,15 @@ public class Render {
         gate(what + (expect.booleanValue() ? ": legs agree" : ": legs differ as documented"),
              expect.booleanValue() == (diff == null), detail);
     }
-
     private static void legsSame(String what, String bytes, Boolean expect, String dll, int base) {
         char[] c = bytes.toCharArray();
         char[] reset = "\u001b[r".toCharArray();
-
         cleanBand(base);
         gotoRow(base);
         paint(what + " (native)", bytes);
         long[][] rowsA = new long[AB_ROWS][];
         for (int k = 0; k < AB_ROWS; k++) rowsA[k] = row(winT + base + k);
         paint(what + " (region reset)", "\u001b[r");
-
         cleanBand(base);
         gotoRow(base);
         int n = writeHk(c, c.length, dll);
@@ -2314,7 +2102,6 @@ public class Render {
         for (int k = 0; k < AB_ROWS; k++) rowsB[k] = row(winT + base + k);
         writeHk(reset, reset.length, dll);
         cleanBand(base);
-
         String diff = null;
         for (int k = 0; k < AB_ROWS && diff == null; k++) {
             long[] x = rowsA[k], y = rowsB[k];
@@ -2333,14 +2120,12 @@ public class Render {
              expect.booleanValue() == (diff == null),
              "bytes=" + c.length + " hkConsumed=" + n + " | " + (diff == null ? "cells agree" : diff));
     }
-
     private static void cleanBand(int base) {
         for (int k = 0; k < AB_ROWS; k++) {
             gotoRow(base + k);
             paint("clean row " + k, "\u001b[0m\u001b[K");
         }
     }
-
     private static String head(long[] r) {
         StringBuilder sb = new StringBuilder();
         for (int c = 0; c < r.length && c < 26; c++) {
@@ -2349,7 +2134,6 @@ public class Render {
         }
         return sb.toString();
     }
-
     private static int diffRows(long[][] was, int from, int to, StringBuilder why) {
         int changed = 0, shown = 0;
         for (int r = from; r < to; r++) {
@@ -2367,7 +2151,6 @@ public class Render {
         }
         return changed;
     }
-
     private static int findRow(String s, int from, int to) {
         for (int r = from; r < to; r++) {
             long[] now = row(r);
@@ -2380,7 +2163,6 @@ public class Render {
         }
         return -1;
     }
-
     private static String dump(long[] r) {
         StringBuilder sb = new StringBuilder();
         for (int c = 0; c < r.length && c < 8; c++) {
@@ -2392,11 +2174,9 @@ public class Render {
         }
         return sb.toString();
     }
-
     private static String hex(int v) {
         return String.format("%04X", Integer.valueOf(v));
     }
-
     private static String hkError(int n) {
         switch (n) {
             case -1: return "no path or no text";
@@ -2408,7 +2188,6 @@ public class Render {
             default: return "code " + n;
         }
     }
-
     private static void caseWrap() {
         gotoRow(6);
         StringBuilder sb = new StringBuilder();
@@ -2426,7 +2205,6 @@ public class Render {
                 "(" + v[5] + "," + v[6] + ") winT=" + winT);
         gate("so the window did not slide after it", v[1] == 0, "winL=" + v[1]);
         gate("while the model still knows the line is at 105", s[10] == 105, "cx=" + s[10]);
-
         paint("fill the buffer row", sb.substring(105));
         r = row(winT + 6);
         ok = r != null;
@@ -2440,7 +2218,6 @@ public class Render {
         cell("so the next character starts the next row", winT + 7, 0, 'Z', DEF);
         span("and that row is blank to the buffer edge", winT + 7, 1, BUF_W - 1, ' ', DEF);
     }
-
     private static void caseDecawm() {
         gotoRow(6);
         paint("decawm clean head", "\u001b[K");
@@ -2463,7 +2240,6 @@ public class Render {
         long[] s = stats(handle);
         gate("while the model still knows the line is at the buffer's last column",
                 s[10] == BUF_W - 1, "cx=" + s[10]);
-
         paint("decawm on", "\u001b[?7hA");
         cell("the overwrite lands in the margin", winT + 6, BUF_W - 1, 'A', DEF);
         v = consoleView();
@@ -2472,13 +2248,11 @@ public class Render {
         paint("decawm after wrap", "B");
         cell("the next character starts the row", winT + 7, 0, 'B', DEF);
         span("and that row is blank to the buffer edge", winT + 7, 1, BUF_W - 1, ' ', DEF);
-
         gotoRow(6);
         paint("decawm restore row", "\u001b[K");
         gotoRow(7);
         paint("decawm restore tail", "\u001b[K");
     }
-
     private static void caseBareLf() {
         gotoRow(10);
         paint("bare lf", "ab\ncd\nef");
@@ -2487,7 +2261,6 @@ public class Render {
         text("bare lf row 2", winT + 12, 0, "ef", DEF);
         tail("bare lf last row", winT + 12, 2, DEF);
     }
-
     private static void caseNarrowRepaint() {
         gotoRow(8);
         StringBuilder sb = new StringBuilder("\u001b[43m");
@@ -2502,14 +2275,12 @@ public class Render {
         text("short frame leaves the old text", winT + 8, 2,
                 "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY", 0x67);
         tail("short frame tail is not yellow", winT + 8, 60, DEF);
-
         paint("one column in the middle", "\u001b[31GZ");
         cell("mid-column rewrite", winT + 8, 30, 'Z', DEF);
         cell("the yellow left of it stayed", winT + 8, 29, 'Y', 0x67);
         cell("and the yellow right of it", winT + 8, 31, 'Y', 0x67);
         text("so the row is intact either side", winT + 8, 32, "YYYYYYYYYYYY", 0x67);
     }
-
     private static void caseScroll() {
         int before = winT;
         gotoRow(WIN_H - 1);
@@ -2523,7 +2294,6 @@ public class Render {
         gate("the scrolls were consumed", s[9] == 0, "pendingScrolls=" + s[9]);
         gate("the model counted them", s[6] >= 2, "scrolls=" + s[6]);
     }
-
     private static void caseManyScreens() {
         int before = winT;
         gotoRow(0);
@@ -2551,23 +2321,19 @@ public class Render {
         text("the last line is one above the bottom", winT + WIN_H - 2, 0, "L95 ", DEF);
         tail("and the bottom row is blank", winT + WIN_H - 1, 0, DEF);
     }
-
     private static void caseAltScreen() {
         long[] s0 = stats(handle);
         final int declines0 = (int) s0[2], altbuf0 = (int) s0[S_UN + 2];
         final int altSwitch0 = (int) s0[S_ALT], refused0 = (int) s0[S_ALT_FAIL];
         final int hist0 = (int) s0[15];
-
         final int top0 = winT;
         long[] above = top0 > 0 ? row(top0 - 1) : null;
         long[] first = row(top0);
         long[] middle = row(top0 + WIN_H / 2);
         long[] last = row(top0 + WIN_H - 1);
-
         gotoRow(WIN_H / 2);
         long[] before = consoleView();
         final int curX = (int) before[5], curY = (int) before[6];
-
         final int n = WIN_H + 5;
         StringBuilder alt = new StringBuilder("\u001b[?1049h\u001b[H");
         for (int i = 1; i <= n; i++) {
@@ -2584,7 +2350,6 @@ public class Render {
         long[] inside = stats(handle);
         gate("a scroll inside the alt queued nothing", inside[9] == 0, "pendingScrolls=" + inside[9]);
         same("the alt's blanking stopped at the window", top0 - 1, above);
-
         paint("leaving the alt", "\u001b[?1049l");
         gate("and still nothing queued on the way out", stats(handle)[9] == 0, "pendingScrolls");
         same("the window's top row came back", top0, first);
@@ -2596,7 +2361,6 @@ public class Render {
                 after[5] == curX && after[6] == curY,
                 "(" + after[5] + "," + after[6] + ") want (" + curX + "," + curY + ")");
         gate("the window is where it was", after[0] == top0, "winT=" + after[0]);
-
         long[] s1 = stats(handle);
         gate("one switch each way, taken by us", s1[S_ALT] - altSwitch0 == 2,
                 "alt switches=" + (s1[S_ALT] - altSwitch0));
@@ -2607,7 +2371,6 @@ public class Render {
         gate("the whole episode stayed on the native path", s1[2] == declines0,
                 "declines=" + (s1[2] - declines0) + ": a decline would send the bytes to conhost's own alt buffer");
     }
-
     private static void caseRealign() {
         if (setGeometry(BUF_W, BUF_H, 80, 24, DEF) == 0) { gate("resize", false, "setGeometry"); return; }
         char[] c = "stale geometry".toCharArray();
@@ -2618,7 +2381,6 @@ public class Render {
         long[] s = stats(handle);
         gate("no console call failed on the way", s[3] == 0, "apiErrors=" + s[3]);
         close(handle);
-
         handle = open(BUF_W, 24, DEF);
         gate("realigned to 24 rows of a 200-column buffer", handle != 0 && align(handle) == 1, null);
         flushQuietly();
@@ -2630,7 +2392,6 @@ public class Render {
         text("after realign", winT, 0, "ok", 0x02);
         text("after realign keeps the row", winT, 2, "llo world", DEF);
         span("after realign tail", winT, 11, BUF_W - 1, ' ', DEF);
-
         if (setGeometry(BUF_W, BUF_H, 60, 24, DEF) == 0) { gate("narrow resize", false, "setGeometry"); return; }
         winT = (int) consoleView()[0];
         gotoRow(1);
@@ -2640,7 +2401,6 @@ public class Render {
         s = stats(handle);
         gate("and none of it was declined", s[2] == 0, "declines=" + s[2]);
     }
-
     private static void caseSuspectAlign() {
         gotoRow(6);
         paint("clean the row", "\u001b[0m\u001b[K");
@@ -2651,20 +2411,17 @@ public class Render {
         gate("and the console was re-adopted once", b[4] - a[4] == 1, "aligns=" + (b[4] - a[4]));
         paint("paint after an adopt", "\u001b[7;1Hok");
         text("paints after an adopt", winT + 6, 0, "ok", DEF);
-
         a = stats(handle);
         paint("two more", "\u001b[1\\\u001b[2\\");
         b = stats(handle);
         gate("two unmodelled finals, one adopt", b[4] - a[4] == 1, "aligns=" + (b[4] - a[4]));
         gate("and both were counted", b[S_UN] - a[S_UN] == 2, "unrecognised=" + (b[S_UN] - a[S_UN]));
-
         a = stats(handle);
         paint("a modelled scroll region", "\u001b[2;4r\u001b[r");
         b = stats(handle);
         gate("a scroll region buys no adopt", b[4] - a[4] == 0, "aligns=" + (b[4] - a[4])
                 + ": the rows it would scroll are rows this grid holds");
         gate("and spends no counter", b[S_UN + 1] - a[S_UN + 1] == 0, "decstbm=" + (b[S_UN + 1] - a[S_UN + 1]));
-
         a = stats(handle);
         paint("a colon colour the build carries", "\u001b[38:2::1:2:3m");
         b = stats(handle);
@@ -2680,7 +2437,6 @@ public class Render {
         b = stats(handle);
         gate("the arm that has no surface still has its own counter", b[S_COLON] - a[S_COLON] == 1,
                 "colon=" + (b[S_COLON] - a[S_COLON]) + ": this is what the slot is for now");
-
         a = stats(handle);
         paint("mouse tracking", "\u001b[?1000h\u001b[?1006h");
         b = stats(handle);
@@ -2696,7 +2452,6 @@ public class Render {
                         + " and `1001` is the member this build does not hold");
         gate("and a refusal is inert, not suspected", b[4] - a[4] == 0, "aligns=" + (b[4] - a[4])
                 + ": reading a byte and deciding to do nothing is not a reason to repaint the window");
-
         gotoRow(6);
         paint("clear for the census leg", "\u001b[0m\u001b[K");
         a = stats(handle);
@@ -2715,11 +2470,9 @@ public class Render {
         gate("and none of it buys a repaint", c[4] - a[4] == 0, "aligns=" + (c[4] - a[4])
                 + ": a charset with no model moves no cursor, so it must not cost a window repaint");
         text("while the byte after them reached the screen", winT + 6, 0, "q", DEF);
-
         gotoRow(6);
         paint("leave the row as we found it", "\u001b[0m\u001b[K");
     }
-
     private static void caseNoScrollback() {
         long outer = handle;
         handle = 0;
@@ -2739,17 +2492,14 @@ public class Render {
         long[] s = stats(handle);
         gate("while the model still has a gutter", s[15] == WIN_H,
                 "gutter=" + s[15] + ": a gutter over a bufferless console is what must be dropped");
-
         paint("erase the adopted window", "\u001b[2J\u001b[H");
         tail("ED blanked the buffer's top row", 0, 0, DEF);
-
         gotoRow(0);
         paint("marker at the top", "TOP");
         gotoRow(5);
         paint("marker five down", "MK");
         text("both markers are where they were written", 0, 0, "TOP", DEF);
         text("both markers are where they were written", 5, 0, "MK", DEF);
-
         gotoRow(WIN_H - 1);
         paint("two scrolls", "L1\r\nL2\r\nL3");
         v = consoleView();
@@ -2765,7 +2515,6 @@ public class Render {
         s = stats(handle);
         gate("no console call failed on the way", s[3] == 0, "apiErrors=" + s[3]);
         gate("the scrolls were consumed", s[9] == 0, "pendingScrolls=" + s[9]);
-
         gotoRow(0);
         StringBuilder sb = new StringBuilder();
         for (int i = 1; i <= 95; i++) sb.append(String.format("N%-3d", i)).append("\r\n");
@@ -2788,11 +2537,9 @@ public class Render {
         }
         text("the newest line is one above the bottom", WIN_H - 2, 0, "N95 ", DEF);
         tail("the bottom row is blank", WIN_H - 1, 0, DEF);
-
         close(handle);
         handle = outer;
     }
-
     private static void caseWinchPrompt() {
         if (!standardGeometry("the WINCH redisplay leg")) return;
         final int rows = WIN_H - 4;
@@ -2819,7 +2566,6 @@ public class Render {
         gate("at most the one decline the repair has to remember", s[2] - before[2] <= 1,
                 "declines=" + (s[2] - before[2]));
         gate("and no console call failed", s[3] == before[3], "apiErrors=" + (s[3] - before[3]));
-
         final long[] shape = consoleView();
         final int top = (int) shape[0];
         final int winRows = (int) shape[8] - (int) shape[0] + 1;
@@ -2842,11 +2588,9 @@ public class Render {
         text("the erase took the stale listing off that row", top + promptRow - 1, 4, " ", DEF);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static int renderChunk(long h, char[] c) {
         return renderWith(h, c, 0, c.length);
     }
-
     private static int renderWith(long h, char[] c, int off, int len) {
         try {
             final java.lang.reflect.Method m = NativeRenderer.class.getDeclaredMethod(
@@ -2859,11 +2603,9 @@ public class Render {
             return -99;
         }
     }
-
     private static void caseAdoptReadOnly() {
         if (!standardGeometry("the adopt-reads-only leg")) return;
         final int window = BUF_W * WIN_H;
-
         StringBuilder sb = new StringBuilder();
         for (int r = 1; r <= WIN_H; r++) sb.append("\u001b[").append(r).append(";1HROW ").append(r).append("\u001b[K");
         paint("a window full of text", sb.toString());
@@ -2872,7 +2614,6 @@ public class Render {
                 p[18] >= window / 2, "cells=" + p[18] + " of a " + window + "-cell window");
         text("the setup is on screen", winT + 6, 0, "ROW 7", DEF);
         final long paints0 = stats(handle)[1];
-
         gate("align() adopts the window again", align(handle) == 1, null);
         flushQuietly();
         p = plan(handle);
@@ -2884,7 +2625,6 @@ public class Render {
         text("the adopt left the picture alone", winT + 6, 0, "ROW 7", DEF);
         long[] s = stats(handle);
         gate("no console call failed on the way", s[3] == 0, "apiErrors=" + s[3]);
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H - 6, DEF) == 0) {
             gate("a shorter window", false, "setGeometry");
             return;
@@ -2897,7 +2637,6 @@ public class Render {
                         + " on every frame that followed a shape change");
         gate("and the shorter window still shows the rows it adopted", stats(handle)[1] == paints0,
                 "paints=" + (stats(handle)[1] - paints0) + " expected 0");
-
         paint("one glyph after a rebuild", "\u001b[3;1Hx");
         p = plan(handle);
         gate("a real change still gets its rectangle", p[18] >= 1 && p[18] < window / 10,
@@ -2905,13 +2644,8 @@ public class Render {
         text("and it is the glyph that was asked for", (int) consoleView()[0] + 2, 0, "x", DEF);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseAdoptDenied() {
         if (!standardGeometry("the denied-adopt leg")) return;
-        // G1/J5: a refused adopt read is a property of the host, not a failed flush.  The
-        // gate-only one-shot fault makes align() take the ERROR_ACCESS_DENIED branch; the model's
-        // unpainted edit must survive it and reach the console on the next flush.  The fault is
-        // consumed by that one align, so a second adopt reads normally.
         gate("a handle that is not a slot cannot arm the read fault", faultRead(0L, 1) == -1, null);
         final char[] dirty = "\u001b[8;1HJ5-DIRTY".toCharArray();
         gate("the dirty chunk is fed without a paint", feed(handle, dirty, 0, dirty.length) == 1, null);
@@ -2921,7 +2655,6 @@ public class Render {
         long[] b = stats(handle);
         gate("the refused read is not an API error", b[3] == a[3], "apiErrors=" + (b[3] - a[3]));
         gate("the refused read counted as one align", b[4] - a[4] == 1, "aligns=" + (b[4] - a[4]));
-
         final int fr = flush(handle);
         drainSgr();
         winT = (int) consoleView()[0];
@@ -2929,7 +2662,6 @@ public class Render {
         gate("the refused adopt left cells for the flush to paint", plan(handle)[18] > 0,
                 "cells=" + plan(handle)[18]);
         text("the dirty row survived the refused adopt", winT + 7, 0, "J5-DIRTY", DEF);
-
         final char[] later = "\u001b[10;1HJ5-LATER".toCharArray();
         gate("a second dirty chunk is fed", feed(handle, later, 0, later.length) == 1, null);
         gate("a second align reads the console without re-arming", align(handle) == 1, null);
@@ -2941,12 +2673,8 @@ public class Render {
         gate("no console call failed on the way", stats(handle)[3] == 0, "apiErrors=" + stats(handle)[3]);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseNogeomRetry() {
         if (!standardGeometry("the NOGEOM-retry leg")) return;
-        // J4: a NOGEOM retry drops a model the chunk was already fed into.  The carried state and
-        // census counters must roll back with it, or the chunk's title push and unmodelled final
-        // are applied twice when the rebuilt model is fed the same chunk again.
         paint("a known title for the retry leg", "\u001b]0;J4-BASE\u0007");
         gate("the title is the one the retry leg expects", "J4-BASE".equals(title()), visible(title()));
         gate("a production render adopts the standard model",
@@ -2963,7 +2691,6 @@ public class Render {
         gate("its unmodelled final was counted once", b[S_UN] - a[S_UN] == 1,
                 "unrecognised=" + (b[S_UN] - a[S_UN]));
         gate("the title push left the visible title alone", "J4-BASE".equals(title()), visible(title()));
-
         final int pop1 = renderChunk(handle, "\u001b[23;0t".toCharArray());
         drainSgr();
         long[] c = stats(handle);
@@ -2978,12 +2705,8 @@ public class Render {
         gate("and no console call failed on the retry", d[3] == a[3], "apiErrors=" + (d[3] - a[3]));
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseChunkRefusal() {
         if (!standardGeometry("the refused-chunk leg")) return;
-        // J6: an unreadable chunk range is a property of that call, not of the console.  It is
-        // declined once and the caller writes it raw; the model stays and the next valid chunk is
-        // still painted instead of the renderer giving up for good.
         final long h = open(BUF_W, WIN_H, DEF);
         gate("a model for the refused-chunk leg", h != 0, null);
         if (h == 0) { standardGeometry("leaving the viewport as the next case expects it"); return; }
@@ -3004,16 +2727,12 @@ public class Render {
         close(h);
         standardGeometry("leaving the viewport as the next case expects it");
     }
-
     private static void caseReadCellsBounds() {
-        // J7: the gate-only readCells export used to multiply w*h in 32 bits, so 46341*46341
-        // wrapped negative, passed the cell cap and overflowed its fixed stack buffer.
         gate("readCells rejects a w*h that overflows 32 bits", readCells(0, 0, 46341, 46341) == null,
                 null);
         gate("readCells rejects a row past READ_MAX_CELLS", readCells(0, 0, 4097, 1) == null, null);
         gate("readCells rejects a column past READ_MAX_CELLS", readCells(0, 0, 1, 4097) == null, null);
     }
-
     private static void caseHookDecline() {
         long outer = handle;
         handle = 0;
@@ -3029,7 +2748,6 @@ public class Render {
         gotoRow(0);
         paint("marker before the resize", "KEEP");
         final int markRow = winT;
-
         if (setGeometry(BUF_W, BUF_H, 80, 24, DEF) == 0) {
             gate("hook-case resize", false, "setGeometry");
             close(handle);
@@ -3053,7 +2771,6 @@ public class Render {
         gate("the scrolls are still owed, which is what would re-trip it", b[9] > 0,
                 "pendingScrolls=" + b[9]);
         text("nothing landed: the marker is where it was", markRow, 0, "KEEP", DEF);
-
         close(handle);
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
             gate("hook-case resize back", false, "setGeometry");
@@ -3077,11 +2794,9 @@ public class Render {
         text("H1 rode into scrollback, as on the un-hooked path", winT - 66, 0, "H1  ", DEF);
         text("H95 is one above the bottom", winT + WIN_H - 2, 0, "H95 ", DEF);
         tail("and the bottom row is blank", winT + WIN_H - 1, 0, DEF);
-
         close(handle);
         handle = outer;
     }
-
     private static void caseWideBuffer() {
         long outer = handle;
         handle = 0;
@@ -3098,7 +2813,6 @@ public class Render {
         winT = (int) v[0];
         gate("the window is a twentieth of the buffer", v[2] == WIDE_BUF_W && v[1] == 0 && v[3] == WIDE_BUF_H,
                 "bufW=" + v[2] + " winL=" + v[1] + " bufH=" + v[3]);
-
         paint("erase the adopted window", "\u001b[2J\u001b[H");
         gotoRow(2);
         StringBuilder sb = new StringBuilder();
@@ -3119,7 +2833,6 @@ public class Render {
         gate("while the model is at column 300", s[10] == 300, "cx=" + s[10]);
         gate("nothing was declined at 2000 columns", s[2] == 0, "declines=" + s[2]);
         gate("no console call failed either", s[3] == 0, "apiErrors=" + s[3]);
-
         paint("a column inside the window", "\u001b[3;1H\u001b[151GQ");
         span("column 150 is the rewrite", winT + 2, 150, 150, 'Q', DEF);
         span("and not column 149", winT + 2, 149, 149, (char) ('a' + 149 % 26), DEF);
@@ -3132,14 +2845,12 @@ public class Render {
         span("its right neighbour is still a blank", winT + 2, 1501, 1501, ' ', DEF);
         s = stats(handle);
         gate("and nothing was declined for the width of a rectangle", s[2] == 0, "declines=" + s[2]);
-
         paint("an erase across a buffer row", "\u001b[2J\u001b[H\u001b[42mX\u001b[K");
         text("green at the left", winT, 0, "X", 0x27);
         span("EL carried the colour across the whole buffer row", winT, 1, WIDE_BUF_W - 1, ' ', 0x27);
         close(handle);
         handle = outer;
     }
-
     private static void caseScrollKeepsHistory() {
         final String line = "SQL > select * from v$session";
         long outer = handle;
@@ -3155,7 +2866,6 @@ public class Render {
         flushQuietly();
         paint("clean start", "\u001b[0m\u001b[2J\u001b[H");
         winT = (int) consoleView()[0];
-
         final int CHUNK = 20, NLINES = 100;
         for (int i = 0; i < NLINES; i += CHUNK) {
             final int last = Math.min(i + CHUNK, NLINES) - 1;
@@ -3184,7 +2894,6 @@ public class Render {
                         + " | cy=" + ts[11] + " pend=" + ts[9] + " scrolls=" + ts[6] + " flush=" + ts[0]);
             }
         }
-
         long[] v = consoleView();
         winT = (int) v[0];
         long[] s = stats(handle);
@@ -3212,7 +2921,6 @@ public class Render {
         final int hist0 = findRow("HIST 0 - the user's history", 0, base);
         gate("the oldest line is above the model's claim", hist0 >= 0 && hist0 < base,
                 "hist0=" + hist0 + " anchor=" + base);
-
         long[][] was = new long[base][];
         boolean readable = true;
         for (int r = 0; r < base; r++) {
@@ -3225,7 +2933,6 @@ public class Render {
             handle = outer;
             return;
         }
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
             gate("the scroll", false, "setGeometry");
             close(handle);
@@ -3239,7 +2946,6 @@ public class Render {
         paint("one prompt line while the user reads history", line + "\r\n");
         v = consoleView();
         s = stats(handle);
-
         StringBuilder why = new StringBuilder();
         int changed = diffRows(was, 0, base, why);
         gate("the history the user is reading is untouched, all " + base + " rows", changed == 0,
@@ -3249,7 +2955,6 @@ public class Render {
                         + " while rows below the claim are still free");
         gate("so the flush was not declined instead", s[2] == 0, "declines=" + s[2]);
         gate("and no console call failed", s[3] == 0, "apiErrors=" + s[3]);
-
         int found = findRow(line, base, BUF_H);
         gate("the prompt landed in the model's own rows, not the scrollback", found >= base,
                 "found=" + found + " anchor=" + base);
@@ -3263,14 +2968,12 @@ public class Render {
                     "HIST 0 - the user's history", DEF);
             text("line by line, still the rows they were", hist0 + 3, 0, "HIST 3 - the user's history", DEF);
         }
-
         v = consoleView();
         gate("the window stayed where the user scrolled it", v[0] == 0, "winT=" + v[0]);
         gate("and the console cursor did not follow the output",
                 v[5] == 0 && v[6] == 0, "(" + v[5] + "," + v[6] + "): cursorOffView means no call at all");
         System.out.println("  cost of one line into a scrolled-back console: cells=" + (s[5] - cells)
                 + " flushes=" + s[0] + " scrolls=" + s[6]);
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, 24, DEF) == 0) {
             gate("resize while scrolled up", false, "setGeometry");
             close(handle);
@@ -3287,7 +2990,6 @@ public class Render {
         gate("a resize declines the chunk instead of guessing rows", rc == -1, "flush=" + rc);
         gate("and a decline wrote no scrollback row at all", diffRows(was, 0, base, why) == 0, "why=" + why);
         why.setLength(0);
-
         long[][] mine = new long[BUF_H - base][];
         for (int r = base; r < BUF_H; r++) {
             mine[r - base] = row(r);
@@ -3316,7 +3018,6 @@ public class Render {
         }
         gate("the window stayed at the buffer's top through the rebuild", v[0] == 0, "winT=" + v[0]);
         gate("no console call failed through the decline and the adopt", s[3] == 0, "apiErrors=" + s[3]);
-
         char[] d = "SQL > resized\r\n".toCharArray();
         feed(handle, d, 0, d.length);
         rc = flush(handle);
@@ -3336,11 +3037,9 @@ public class Render {
         gate("throughout, the console never refused a call", s[3] == 0, "apiErrors=" + s[3]);
         System.out.println("  resize at winT=0: anchor carried to row " + (found < 0 ? "?" : String.valueOf(found))
                 + " of " + BUF_H + ", " + base + " scrollback rows intact");
-
         close(handle);
         handle = outer;
     }
-
     private static int histNumber(long[] rw) {
         if (rw == null) return -1;
         String t = head(rw);
@@ -3353,7 +3052,6 @@ public class Render {
             return -1;
         }
     }
-
     private static int[] histRun(int from, int to) {
         int first = -1, last = -1, seen = 0, bad = 0, gapAt = -1, gapRow = -1;
         for (int r = from; r < to; r++) {
@@ -3369,7 +3067,6 @@ public class Render {
         }
         return new int[] { first, last, seen, bad, gapAt, gapRow };
     }
-
     private static int firstBlankRow() {
         for (int r = 0; r < BUF_H; r++) {
             long[] rw = row(r);
@@ -3380,13 +3077,11 @@ public class Render {
         }
         return -1;
     }
-
     private static String rowHead(int r) {
         if (r < 0) return "-";
         long[] rw = row(r);
         return rw == null ? "?" : head(rw);
     }
-
     private static void caseFullBufferEvicts() {
         final String line = "SQL > select count(*) from v$session";
         final int CHUNK = 20, NLINES = BUF_H + 20;
@@ -3402,7 +3097,6 @@ public class Render {
         if (handle == 0) { handle = outer; return; }
         flushQuietly();
         paint("clean start", "\u001b[0m\u001b[2J\u001b[H");
-
         for (int i = 0; i < NLINES; i += CHUNK) {
             final int last = Math.min(i + CHUNK, NLINES) - 1;
             StringBuilder sb = new StringBuilder();
@@ -3417,7 +3111,6 @@ public class Render {
                                 + " slide=" + pl[6] + " bufScroll=" + pl[8]);
             }
         }
-
         long[] v = consoleView();
         winT = (int) v[0];
         long[] s = stats(handle);
@@ -3431,7 +3124,6 @@ public class Render {
                         + " flush from here plans row0 == base and pays its debt with an eviction.");
         gate("nothing was declined or failed on the way down", s[2] == 0 && s[3] == 0,
                 "declines=" + s[2] + " apiErrors=" + s[3]);
-
         int[] run = histRun(0, BUF_H);
         final int blank = 1;
         gate("the buffer is packed: every row but the cursor's own is a line of the session",
@@ -3446,7 +3138,6 @@ public class Render {
         gate("and the lines that left are the oldest " + first + ", not the newest",
                 run[0] == first && run[1] == NLINES - 1,
                 "first=HIST " + run[0] + " (want " + first + ") last=HIST " + run[1] + " (want " + (NLINES - 1) + ")");
-
         long[][] was = new long[BUF_H][];
         boolean readable = true;
         for (int r = 0; r < BUF_H; r++) {
@@ -3459,7 +3150,6 @@ public class Render {
             handle = outer;
             return;
         }
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
             gate("the scroll", false, "setGeometry");
             close(handle);
@@ -3476,7 +3166,6 @@ public class Render {
         final int by = (int) pl[8];
         gate("the line is a buffer scroll the window could not pay", by > 0 && pl[6] == 0,
                 "bufScroll=" + by + " slide=" + pl[6] + " winT@plan=" + pl[4] + " base=" + pl[5]);
-
         int kept = 0, wrong = 0;
         StringBuilder why = new StringBuilder();
         for (int r = 0; r < base; r++) {
@@ -3505,7 +3194,6 @@ public class Render {
         gate("the newest line the session has is still there", run[1] == NLINES - 1,
                 "last=HIST " + run[1] + ": losing this one is the #34 defect, which kept the oldest and"
                         + " destroyed the newer");
-
         int found = findRow(line, base, BUF_H);
         gate("the prompt landed in the model's own rows", found >= base, "found=" + found + " anchor=" + base);
         if (found >= base) text("and it reads as it was printed", found, 0, line, DEF);
@@ -3516,11 +3204,9 @@ public class Render {
         gate("and no console call failed", s[3] == 0, "apiErrors=" + s[3]);
         System.out.println("  cost of one line into a full buffer: cells=" + (s[5] - cells)
                 + " flushes=" + s[0] + " scrolls=" + s[6] + " evicted=" + by);
-
         close(handle);
         handle = outer;
     }
-
     private static void caseSnapOnInput() {
         final int NOGEOM = 0, NOCHANGE = 1, PARK = 2;
         final String PROMPT = "SQL > ready";
@@ -3537,7 +3223,6 @@ public class Render {
         flushQuietly();
         paint("clean start", "\u001b[0m\u001b[2J\u001b[H");
         winT = (int) consoleView()[0];
-
         final int CHUNK = 20, NLINES = 100;
         for (int i = 0; i < NLINES; i += CHUNK) {
             final int last = Math.min(i + CHUNK, NLINES) - 1;
@@ -3546,7 +3231,6 @@ public class Render {
             paint("SNAP " + i + ".." + last, sb.toString());
         }
         paint("the prompt", PROMPT);
-
         long[] v = consoleView();
         winT = (int) v[0];
         long[] s = stats(handle);
@@ -3567,7 +3251,6 @@ public class Render {
         v = consoleView();
         gate("and moved nothing", v[0] == winT, "winT=" + v[0] + " was " + winT);
         gate("counting no snap either", (int) stats(handle)[S_SNAP] == snaps0, "snaps=" + stats(handle)[S_SNAP]);
-
         long[][] was = new long[base][];
         boolean readable = true;
         for (int r = 0; r < base; r++) {
@@ -3607,13 +3290,11 @@ public class Render {
         gate("exactly one snap was counted", (int) s[S_SNAP] == snaps0 + 1, "snaps=" + s[S_SNAP]);
         gate("nothing was declined on the way", s[2] == 0, "declines=" + s[2]);
         gate("and no console call failed", s[3] == 0, "apiErrors=" + s[3]);
-
         gate("a second keystroke answers NOCHANGE", snap(handle) == NOCHANGE, null);
         v = consoleView();
         gate("with the window still where the first put it", v[0] == oldWinT, "winT=" + v[0]);
         gate("and still one snap in total", (int) stats(handle)[S_SNAP] == snaps0 + 1,
                 "snaps=" + stats(handle)[S_SNAP]);
-
         paint("a program hides the cursor", "\u001b[?25l");
         v = consoleView();
         gate("the console's cursor is invisible now", v[7] == 0, "cursorOn=" + v[7]);
@@ -3633,7 +3314,6 @@ public class Render {
         gate("the scrollback is still byte-identical through all of it",
                 diffRows(was, 0, base, why) == 0, why.length() > 0 ? why.toString() : null);
         why.setLength(0);
-
         paint("the program gives the cursor back", "\u001b[?25h");
         v = consoleView();
         gate("the console's cursor is visible again", v[7] == 1, "cursorOn=" + v[7]);
@@ -3649,17 +3329,14 @@ public class Render {
         gate("and the console never refused a call", s[3] == 0, "apiErrors=" + s[3]);
         System.out.println("  snap-on-input: window 0 -> " + v[0] + " twice, prompt row " + want
                 + " of " + BUF_H + ", " + base + " scrollback rows intact");
-
         if (setGeometry(BUF_W, BUF_H, WIN_W, 24, DEF) == 0) {
             gate("the geometry for the shape-refusal leg", false, "setGeometry");
         } else {
             gate("a window that is not the model's shape answers NOGEOM", snap(handle) == NOGEOM, null);
         }
-
         close(handle);
         handle = outer;
     }
-
     private static void caseOpenRefusal() {
         final int NO_CONSOLE = 1, BIG = 2, WIDE = 3, NO_GUTTER = 4, OOM = 5;
         final int MAX_COLS = 4096, MAX_ROWS = 256;
@@ -3670,7 +3347,6 @@ public class Render {
             handle = outer;
             return;
         }
-
         gate("a buffer row past the model's maximum is refused",
                 open(MAX_COLS + 1, WIN_H, DEF) == 0 && NativeRenderer.openStatus() == WIDE,
                 "status=" + NativeRenderer.openStatus());
@@ -3692,14 +3368,12 @@ public class Render {
                 NativeRenderer.open(-1L, WIDE_BUF_W, WIN_H, DEF) == 0
                         && NativeRenderer.openStatus() == NO_CONSOLE,
                 "status=" + NativeRenderer.openStatus());
-
         long edge = open(WIDE_BUF_W, MAX_ROWS - 1, DEF);
         gate("one row less is accepted: the limit is the gutter, not the screen", edge != 0,
                 "status=" + NativeRenderer.openStatus());
         if (edge != 0) {
             close(edge);
         }
-
         boolean allRefused = true;
         for (int i = 0; i < 20; i++) {
             if (open(MAX_COLS + 1, WIN_H, DEF) != 0) allRefused = false;
@@ -3712,7 +3386,6 @@ public class Render {
         if (probe != 0) {
             close(probe);
         }
-
         long[] held = new long[3];
         int heldN = 0;
         for (int i = 0; i < 3; i++) {
@@ -3734,12 +3407,8 @@ public class Render {
         for (int i = 1; i < heldN; i++) close(held[i]);
         handle = outer;
     }
-
     private static void caseFaultEdges() {
         if (!standardGeometry("the injected-failure leg")) return;
-
-        // A failed mouse-disable must not leave the slot claiming it is still armed: the next
-        // owner of that slot has to arm the console input for real.
         long h = open(BUF_W, WIN_H, DEF);
         gate("fault: a model for the input-restore leg", h != 0, "open=" + h);
         if (h != 0) {
@@ -3755,10 +3424,6 @@ public class Render {
             gate("fault: the freed slot is reusable", h != 0, "open=" + h);
             if (h != 0) {
                 gate("fault: align for the reused slot", align(h) == 1, null);
-                // The injected disable failure must still take ENABLE_MOUSE_INPUT down (the
-                // best-effort live clear): read the real input mode before this owner feeds
-                // anything or arms its model. EXTENDED_FLAGS/QUICK_EDIT are legitimate baseline
-                // bits, so only the mouse bit is the leak witness here.
                 long[] live = inputMode(h);
                 gate("fault: the failed disable cleared the live mouse bit", (live[0] & 0x0010L) == 0L,
                         "mode=0x" + Long.toHexString(live[0]));
@@ -3775,9 +3440,6 @@ public class Render {
                 close(h);
             }
         }
-
-        // A scratch-growth failure after a slide already landed must skip the paint, not write
-        // the new plan through the old allocation. Then the next flush retries and recovers.
         final int smallW = 140, smallH = 200, smallWinW = 80, smallWinH = 16;
         final int bigW = 220, bigH = 400, bigWinW = 100, bigWinH = 30;
         if (setGeometry(smallW, smallH, smallWinW, smallWinH, DEF) == 0) {
@@ -3831,7 +3493,6 @@ public class Render {
             paint("the clean standard screen after the injected failures", "\u001b[0m\u001b[2J\u001b[H");
         }
     }
-
     private static void casePartialPaintFailure() {
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
             gate("standard geometry for the fault leg", false, "setGeometry");
@@ -3845,7 +3506,6 @@ public class Render {
         flush(h);
         NativeRenderer.sgr(h);
         final int top = (int) consoleView()[0];
-
         final char[] chunk = "\u001b[3;1HFIRST\u001b[12;1HSECOND".toCharArray();
         long[] a = stats(h);
         gate("the fault arms on the plan's second run", faultRect(h, 1) == 1, "armed=" + faultRect(h, 1));
@@ -3861,7 +3521,6 @@ public class Render {
                 + ": one run would make this a whole failure, not a partial one");
         text("the run that landed is on the console", top + 2, 0, "FIRST", DEF);
         cell("and the run after it is not", top + 11, 0, ' ', DEF);
-
         a = b;
         final char[] one = "\u001b[20;1HZ".toCharArray();
         feed(h, one, 0, one.length);
@@ -3876,7 +3535,6 @@ public class Render {
                 "armed=" + faultRect(h, -1));
         close(h);
     }
-
     private static void caseRelativeCursor() {
         if (!standardGeometry("the relative-motion leg")) return;
         final long[] a = stats(handle);
@@ -3908,7 +3566,6 @@ public class Render {
         gate("and nothing was declined on their account", b[2] - a[2] == 0, "declines +" + (b[2] - a[2]));
         paint("region back to the whole viewport", "\u001b[r");
     }
-
     private static void caseSyncOutput() {
         if (!standardGeometry("the synchronized-region leg")) return;
         long[] a = stats(handle);
@@ -3920,14 +3577,12 @@ public class Render {
         gate("but a chunk with nothing to paint is not held", b[S_SYNC_HELD] - a[S_SYNC_HELD] == 0,
                 "held=" + (b[S_SYNC_HELD] - a[S_SYNC_HELD]));
         gate("and the console saw no rectangle either", b[1] - a[1] == 0, "rects=" + (b[1] - a[1]));
-
         paint("a second BSU inside it", "\u001b[?2026h");
         b = stats(handle);
         gate("does not stack a region", b[S_SYNC_ON] == 1 && b[S_SYNC_ENGAGES] - a[S_SYNC_ENGAGES] == 1,
                 "engages=" + (b[S_SYNC_ENGAGES] - a[S_SYNC_ENGAGES]));
         gate("but is counted as the nesting it was", b[S_SYNC_NESTED] - a[S_SYNC_NESTED] == 1,
                 "nested=" + (b[S_SYNC_NESTED] - a[S_SYNC_NESTED]));
-
         paint("end the state legs' region", "\u001b[?2026l");
         final long cost = chunkCostMs();
         final int nhold = 2 * cost < SYNC_CLOCK_MS ? 2 : 1;
@@ -3944,7 +3599,6 @@ public class Render {
         gate("and none of it reached the console", b[1] - a[1] == 0, "rects=" + (b[1] - a[1]));
         cell("the screen still does not have the first row", winT + 20, 0, ' ', DEF);
         if (nhold == 2) cell("nor the second", winT + 22, 0, ' ', DEF);
-
         paint("ESU", "\u001b[?2026l");
         b = stats(handle);
         text("the row arrives on the flush that closed the region", winT + 20, 0, "HELD-A", DEF);
@@ -3953,7 +3607,6 @@ public class Render {
         gate("and the region is closed", b[S_SYNC_ON] == 0, "sync=" + b[S_SYNC_ON]);
         gate("no timeout was needed for any of it", b[S_SYNC_TIMEOUT] - a[S_SYNC_TIMEOUT] == 0,
                 "timeouts=" + (b[S_SYNC_TIMEOUT] - a[S_SYNC_TIMEOUT]));
-
         a = stats(handle);
         paint("a region nobody closes", "\u001b[?2026h\u001b[25;1HLEAKED");
         b = stats(handle);
@@ -3969,7 +3622,6 @@ public class Render {
                 "timeouts=" + (b[S_SYNC_TIMEOUT] - a[S_SYNC_TIMEOUT]));
         gate("and it cleared the mode, so the next frame is not held too", b[S_SYNC_ON] == 0,
                 "sync=" + b[S_SYNC_ON]);
-
         a = stats(handle);
         readInput(0);
         paint("a CPR inside a region", "\u001b[0m\u001b[?2026h\u001b[28;1H\u001b[6n\u001b[28;14HPAID");
@@ -3982,12 +3634,8 @@ public class Render {
         paint("close it", "\u001b[?2026l");
         text("the region's text lands when it closes", winT + 27, 13, "PAID", DEF);
     }
-
     private static void caseHeldSuspect() {
         if (!standardGeometry("the held-suspect leg")) return;
-        // A BSU frame carrying an unmodelled CSI is still an unpainted frame: the suspect re-adopt
-        // must wait until the frame has actually landed, or adopting the console erases the held
-        // rows from the model and ESU has nothing left to paint.
         long[] a = stats(handle);
         paint("a held frame with text and an unmodelled final",
                 "\u001b[0m\u001b[?2026h\u001b[21;1HHELD-J1\u001b[1\\");
@@ -4000,7 +3648,6 @@ public class Render {
                 "aligns=" + (b[4] - a[4]) + ": adopting the console here sees the withheld row");
         cell("the held row is still off screen", winT + 20, 0, ' ', DEF);
         gate("and the region is still open", b[S_SYNC_ON] == 1, "sync=" + b[S_SYNC_ON]);
-
         paint("close it with ESU", "\u001b[?2026l");
         long[] c = stats(handle);
         text("the held row lands when the region closes", winT + 20, 0, "HELD-J1", DEF);
@@ -4009,12 +3656,8 @@ public class Render {
         gate("and the region is closed", c[S_SYNC_ON] == 0, "sync=" + c[S_SYNC_ON]);
         paint("clean the held row", "\u001b[0m\u001b[21;1H\u001b[K");
     }
-
     private static void casePartialSuspect() {
         if (!standardGeometry("the partial-suspect leg")) return;
-        // A frame whose second write_rect failed has paintUndone set. Even with an unmodelled CSI
-        // in the same chunk, the console must not be adopted over the refused row: the model keeps
-        // its dirty rows so a later flush can repair the damage the failure stranded.
         final long[] a = stats(handle);
         gate("the refusal arms on the second run", faultRect(handle, 1) == 1,
                 "armed=" + faultRect(handle, 1));
@@ -4033,7 +3676,6 @@ public class Render {
                 "aligns=" + (b[4] - a[4]) + ": adopting the console here sees the refused row blank");
         text("the first run reached the console", winT + 2, 0, "FIRST", DEF);
         cell("the refused run did not", winT + 11, 0, ' ', DEF);
-
         paint("the next chunk repairs the refused row", "\u001b[20;1HZ");
         long[] c = stats(handle);
         text("the refused row came back unprompted", winT + 11, 0, "SECOND", DEF);
@@ -4044,7 +3686,6 @@ public class Render {
                 "apiErrors=" + (c[3] - b[3]));
         paint("clean the repaired rows", "\u001b[0m\u001b[3;1H\u001b[J");
     }
-
     private static void caseSyncOverflow() {
         if (!standardGeometry("the gutter-pressure leg")) return;
         paint("a clean viewport, no region", "\u001b[0m\u001b[?2026l\u001b[2J\u001b[H");
@@ -4088,7 +3729,6 @@ public class Render {
         b = stats(handle);
         gate("the ESU found nothing left to defer", b[S_SYNC_ON] == 0, "sync=" + b[S_SYNC_ON]);
         gate("and no console call failed on the way", b[3] - a[3] == 0, "apiErrors=" + (b[3] - a[3]));
-
         pl = plan(handle);
         final int at = findRow(rowTag(nlines - 1), winT, winT + (int) pl[12]);
         gate("the region's last line is on the screen", at >= 0,
@@ -4098,11 +3738,9 @@ public class Render {
                 text("row " + k + " above it is the line before", at - k, 0, rowTag(nlines - 1 - k), DEF);
         }
     }
-
     private static String rowTag(int i) {
         return "OVERFLOW-" + (i < 10 ? "000" : i < 100 ? "00" : i < 1000 ? "0" : "") + i;
     }
-
     private static boolean standardGeometry(String what) {
         if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
             gate(what + ": standard geometry", false, "setGeometry");

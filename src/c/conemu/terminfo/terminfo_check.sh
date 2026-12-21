@@ -1,13 +1,8 @@
 #!/bin/bash
 set -u
-
-# Flags: --refresh rewrites the infocmp snapshot; --allow-no-jar and --allow-no-mirror are explicit
-# opt-outs for the shipped jar copy and jline's source mirror, honoured by both the conemu and render arms.
 REFRESH=no
 for a in "$@"; do [ "$a" = "--refresh" ] && REFRESH=yes; done
-
 marker() { [ -f "$1/src/c/conemu/terminfo/windows-conemu.ti" ]; }
-
 ROOT=""
 TRIED=""
 if [ -n "${DBCLI_ROOT:-}" ]; then
@@ -54,36 +49,25 @@ export JLINE_CAPS
 export JAR
 [ -f "$T/windows-conemu.ti" ] || { echo "no $T/windows-conemu.ti (set DBCLI_ROOT)"; exit 1; }
 for f in windows-conemu.caps; do [ -f "$T/$f" ] || { echo "no $T/$f"; exit 1; }; done
-
 WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 rc=0
-
 tic -x -o "$WORK/tc" "$T/windows-conemu.ti" >"$WORK/tic.log" 2>&1
 if [ -s "$WORK/tic.log" ]; then
   echo "FAIL tic -x said something about the entry:"; cat "$WORK/tic.log"; rc=1
 else
   echo "ok   tic -x compiles windows-conemu.ti with no complaint"
 fi
-
 TERMINFO="$WORK/tc" infocmp -x -1 -I windows-conemu >"$WORK/dump.txt" 2>"$WORK/dump.err"
 if [ ! -s "$WORK/dump.txt" ]; then
   echo "FAIL infocmp could not read back what tic wrote:"; cat "$WORK/dump.err"
   echo "TERMINFO CHECK: FAILED"; exit 1
 fi
-
 python3 - "$T" "$ROOT" "$WORK/dump.txt" "$@" <<'PY' || rc=1
 import io, os, sys
-
 T, ROOT, dump = sys.argv[1], sys.argv[2], sys.argv[3]
-extra = sys.argv[4:]   # the flags this script was given; arm 3 honours --allow-no-jar
-
+extra = sys.argv[4:]
 def caps_from_source(path):
-    """The capability fields of a terminfo source file: everything after the names line, comma-separated.
-
-    The names line is the first line that is neither a comment nor blank -- which is why this does not simply
-    skip line 0. The .ti leads with a comment block and the .caps leads with prose; in both, line 0 is not the
-    names line's index and the names line itself is not a capability."""
     out = []
     seen_names = False
     for line in io.open(path, encoding="utf-8", errors="replace").read().splitlines():
@@ -98,20 +82,12 @@ def caps_from_source(path):
             if tok:
                 out.append(tok)
     return sorted(set(out))
-
-
 def names(caps):
     return sorted(set(c.split("=")[0].split("#")[0] for c in caps))
-
-
 ti = caps_from_source(os.path.join(T, "windows-conemu.ti"))
 mirror = caps_from_source(os.path.join(T, "windows-conemu.caps"))
 dump_caps = caps_from_source(dump)
-
 bad = 0
-
-# Source to source: the tokens must match exactly, spelling and all. Two documents, one contract, and the
-# .ti is the one a terminfo tool can read.
 if ti == mirror:
     print("ok   the .ti and the mirrored .caps hold the same %d capabilities, spelled alike" % len(ti))
 else:
@@ -119,13 +95,6 @@ else:
     print("FAIL the .ti and the mirrored .caps disagree")
     print("     only in the .ti  : %s" % [x for x in ti if x not in mirror][:8])
     print("     only in the .caps: %s" % [x for x in mirror if x not in ti][:8])
-
-# Source to compiled dump: NAMES only, and that is a fact about infocmp rather than a shortcut. It writes
-# every value back in its own spelling: hex for the integer caps, C-escapes rewritten as
-# two-character sequences, and control bytes spelled by name. A token compare would fail on
-# any entry ever compiled, so this leg compares NAMES, which is where a capability tic dropped,
-# merged or renamed. The byte-level meaning of each value is asserted elsewhere, through jline's own decoder:
-# see TERMINFO.md, "who checks the bytes".
 if names(ti) == names(dump_caps):
     print("ok   tic -> infocmp round-trips the same %d capability names" % len(dump_caps))
 else:
@@ -133,12 +102,6 @@ else:
     print("FAIL the compiled entry is not the set the source claims")
     print("     only in source: %s" % sorted(set(names(ti)) - set(names(dump_caps)))[:8])
     print("     only in dump  : %s" % sorted(set(names(dump_caps)) - set(names(ti)))[:8])
-
-# Snapshot to live dump: TOKENS, not just names. This is the one comparison in this script where values may
-# be compared verbatim, because both sides come out of the same generator -- `infocmp` -- so there is no
-# spelling drift to forgive. The checked-in snapshot is otherwise write-only (only --refresh ever touches it),
-# which is how it kept advertising `cud1=\n` for hours after the entry went back to `\E[B`: a file that
-# describes the contract, is read by nobody, and is never re-derived, is a file that can lie forever.
 SNAP = os.path.join(T, "infocmp-windows-conemu.txt")
 if os.path.exists(SNAP):
     snap_caps = caps_from_source(SNAP)
@@ -157,17 +120,11 @@ if os.path.exists(SNAP):
 else:
     bad = 1
     print("FAIL no %s -- the snapshot leg has nothing to compare; run --refresh once to create it." % SNAP)
-
-# three copies of the entry that run time can actually see
 import hashlib
 import os
 import zipfile
-
-
 def md5(b):
     return hashlib.md5(b).hexdigest()
-
-
 CAPS_NAME = "org/jline/utils/windows-conemu.caps"
 copies = [("mirror", open(os.path.join(T, "windows-conemu.caps"), "rb").read())]
 jsrc = os.environ.get("JLINE_CAPS", "")
@@ -183,10 +140,6 @@ if jar and os.path.exists(jar):
     copies.append(("jar", z.read(CAPS_NAME) if CAPS_NAME in z.namelist() else None))
     print("     the shipped entry compared: %s" % jar)
 else:
-    # A comparison that ran nothing has to be a failure, not a note: this script printed
-    # `TERMINFO CHECK: ok` for its whole life while both copies above were skipped, because JAR was set in
-    # the shell and never exported into the python that reads it. The rule is the one DESIGN section 6
-    # states for the both-leg A/B -- a comparing gate must assert that it compared.
     print("FAIL the shipped copy was not compared, so arm 3 would be three files checked against one of")
     print("     them: pass JAR=<path to JLine3.jar>, or --allow-no-jar on a tree without one")
     if "--allow-no-jar" not in extra:
@@ -205,7 +158,6 @@ for tag, blob in copies[1:]:
         bad = 1
 sys.exit(bad)
 PY
-
 if [ "$REFRESH" = "yes" ] && [ -s "$WORK/dump.txt" ]; then
   {
     echo "# Generated by terminfo_check.sh --refresh. Do not hand-edit: it is what \`infocmp -x -1 -I\` says"
@@ -216,10 +168,6 @@ if [ "$REFRESH" = "yes" ] && [ -s "$WORK/dump.txt" ]; then
   } >"$T/infocmp-windows-conemu.txt"
   echo "ok   refreshed infocmp-windows-conemu.txt"
 fi
-# --- windows-render: render.dll's own entry, forked from windows-conemu 2026-10-07. Same gate shape,
-# one compile arm and a three-copy byte compare; independent because the whole point of the fork is
-# that the two entries can now diverge -- a gate that only ever compared conemu would wave a diverged
-# render entry through.
 RENDER_MISSING=""
 [ -f "$T/windows-render.ti" ] || { echo "FAIL no $T/windows-render.ti -- the render entry's source is missing"; RENDER_MISSING=1; }
 [ -f "$T/windows-render.caps" ] || { echo "FAIL no $T/windows-render.caps -- the render entry's mirror is missing"; RENDER_MISSING=1; }
@@ -240,7 +188,7 @@ else
   python3 - "$T" "$RENDER_MIRROR_JLINE" "$@" <<'PY' || rc=1
 import os, sys, hashlib, zipfile
 T, jline_copy = sys.argv[1], sys.argv[2]
-extra = sys.argv[3:]   # the flags this script was given; this arm honours --allow-no-jar/--allow-no-mirror
+extra = sys.argv[3:]
 bad = 0
 mirror = open(os.path.join(T, "windows-render.caps"), "rb").read()
 copies = [("mirror", mirror)]
@@ -274,7 +222,5 @@ for tag, blob in copies[1:]:
 sys.exit(bad)
 PY
 fi
-
-
 echo "TERMINFO CHECK: $([ $rc -eq 0 ] && echo ok || echo FAILED)"
 exit $rc

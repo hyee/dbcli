@@ -192,10 +192,6 @@ When a tracking mode is set, the console's own mouse input is armed and each con
 this library's encoder, which injects the report bytes the mode selected: legacy X10, UTF-8 coordinates,
 SGR, urxvt or SGR-with-pixels, with the release, motion and modifier rules each format has. Focus changes
 are reported as `CSI I` / `CSI O` under `?1004`. A program that asks for a format receives that format.
-Each format number keeps its own mode bit, so every encoding query answers for itself; among the formats
-still enabled the most recently enabled one is current, and clearing the current format falls back to the
-newest remaining enabled format rather than straight to X10 (X10 only when none is left). RIS clears both
-the format bits and that enable order; DECSTR leaves both alone.
 
 ---
 

@@ -1,9 +1,7 @@
-
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
-
 #ifdef __linux__
 #include <stdbool.h>
 typedef uint16_t WORD;
@@ -16,9 +14,7 @@ typedef int      BOOL;
 #else
 #include <windows.h>
 #endif
-
 #include "vendor/ConEmuColors3.h"
-
 static COLORREF rgb_map(int n)
 {
   if (n < 16)
@@ -36,7 +32,6 @@ static COLORREF rgb_map(int n)
   int grey = 8 + (i - 216) * 10;
   return (COLORREF)((grey << 16) | (grey << 8) | grey);
 }
-
 static void emit_fold(int n, COLORREF c, int direct)
 {
   WORD fg = 0, a7 = 7, as = 7;
@@ -57,7 +52,6 @@ static void emit_fold(int n, COLORREF c, int direct)
   printf("FOLD %d %u %u %u %u %c\n", n, (unsigned)c, (unsigned)(fg & 0xF), (unsigned)a7,
          (unsigned)as, direct ? 'D' : 'F');
 }
-
 static void emit_truecolour_probes()
 {
   const COLORREF tc[] = {0x00808080, 0x00c0c0c0, 0x000000a0, 0x00ffd700, 0x001e90ff, 0x00000000,
@@ -74,7 +68,6 @@ static void emit_truecolour_probes()
     printf("TC %u %u %u\n", (unsigned)tc[i], (unsigned)both, (unsigned)on7);
   }
 }
-
 static int load_table(const char* path, COLORREF* into)
 {
   FILE* f = fopen(path, "r");
@@ -99,14 +92,12 @@ static int load_table(const char* path, COLORREF* into)
     printf("# table incomplete: %d of 256 entries (refusing to compare)\n", got);
   return (got == 256) ? 0 : -1;
 }
-
 int main(int argc, char** argv)
 {
   const int use_table = (argc > 2 && strcmp(argv[1], "--table") == 0);
   COLORREF table[256];
   if (use_table && load_table(argv[2], table) != 0)
     return 1;
-
   printf("# mode=%s\n", use_table ? "conemu-table" : "replica");
   printf("# FOLD index entry fg attrOnDefault7 attrOnSameFg directFlag\n");
   unsigned long checksum = 0;

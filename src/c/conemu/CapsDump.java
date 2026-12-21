@@ -10,21 +10,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-
 import org.jline.utils.Curses;
 import org.jline.utils.InfoCmp;
 import org.jline.utils.InfoCmp.Capability;
-
 public class CapsDump
 {
   static final String E = "\u001b";
-
   static int fails;
-
   static final List<String> LABELS = new ArrayList<>();
-
   static final Set<String> DECLARED = new TreeSet<>();
-
   static final String INPUT_LEG =
       "input leg: those bytes come from a console record matched against a KeyMap prefix, never from a caps "
       + "lookup (DESIGN section 4 rules the whole family not this library's surface)";
@@ -33,15 +27,12 @@ public class CapsDump
   static final String SIBLING =
       "single-arm string this leg only ever reaches inside a sibling expectation (sgr, or the cursor family), "
       + "so its bytes are pinned indirectly and not by name";
-
   static final Map<String, String> NO_EXPECTATION = new LinkedHashMap<>();
-
   static void silent( String reason, String... names )
   {
     for ( String n : names )
       NO_EXPECTATION.put( n, reason );
   }
-
   static
   {
     silent( NO_STRING, "colors", "cols", "it", "lines", "msgr" );
@@ -50,7 +41,6 @@ public class CapsDump
     silent( SIBLING, "bold", "rev", "smso", "smul", "cvvis", "home",
             "cub", "cub1", "cuf", "cuf1", "cuu", "cuu1", "il1", "dl1" );
   }
-
   static String show( String s )
   {
     if ( s == null )
@@ -76,7 +66,6 @@ public class CapsDump
     }
     return b.toString();
   }
-
   static void expect( String what, Object got, Object want )
   {
     LABELS.add( what );
@@ -85,12 +74,10 @@ public class CapsDump
       fails++;
     System.out.printf( "%-4s %-44s got=%-40s want=%s%n", ok ? "ok" : "FAIL", what, show( "" + got ), show( "" + want ) );
   }
-
   static String raw( Map<Capability, String> strs, Capability c )
   {
     return strs.get( c );
   }
-
   public static void main( String[] args ) throws Exception
   {
     String text = new String( Files.readAllBytes( Paths.get( args[0] ) ), StandardCharsets.UTF_8 );
@@ -98,13 +85,11 @@ public class CapsDump
     Map<Capability, Integer> ints = new EnumMap<>( Capability.class );
     Map<Capability, String> strs = new EnumMap<>( Capability.class );
     InfoCmp.parseInfoCmp( text, bools, ints, strs );
-
     System.out.println( "--- parsed (file spelling, nothing decoded) ---" );
     System.out.println( "bools : " + new TreeSet<>( bools ) );
     System.out.println( "ints  : " + ints );
     for ( Capability c : new TreeSet<>( strs.keySet() ) )
       System.out.println( "  " + c + " = " + show( strs.get( c ) ) );
-
     System.out.println( "--- keys the parser could not resolve (must be empty) ---" );
     Map<String, Capability> byName = InfoCmp.getCapabilitiesByName();
     int from = text.indexOf( '\n' ) + 1;
@@ -124,7 +109,6 @@ public class CapsDump
         if ( !byName.containsKey( k ) )
           System.out.println( "  UNRESOLVED: " + k );
       }
-
     System.out.println( "--- assertions on the file spelling ---" );
     expect( "csr (Status gate: must exist)", raw( strs, Capability.change_scroll_region ), "\\E[%i%p1%d;%p2%dr" );
     expect( "sc (Status gate)", raw( strs, Capability.save_cursor ), "\\E7" );
@@ -211,7 +195,6 @@ public class CapsDump
     expect( "il", raw( strs, Capability.parm_insert_line ), "\\E[%p1%dL" );
     expect( "dl", raw( strs, Capability.parm_delete_line ), "\\E[%p1%dM" );
     expect( "cud1 is a CSI, not a newline (owner ruling 2026-10-05: back from the xterm alignment)", raw( strs, Capability.cursor_down ), "\\E[B" );
-
     System.out.println( "--- what reaches the terminal ---" );
     expect( "csr(0,23) whole page", Curses.tputs( raw( strs, Capability.change_scroll_region ), 0, 23 ), E + "[1;24r" );
     expect( "csr(0,22) one status line", Curses.tputs( raw( strs, Capability.change_scroll_region ), 0, 22 ), E + "[1;23r" );
@@ -266,7 +249,6 @@ public class CapsDump
                                                                     0, 1, 1, 0, 0, 1, 0, 0, 0 ) ) );
     System.out.println( "sgr(nothing)      -> " + show( Curses.tputs( raw( strs, Capability.set_attributes ),
                                                                     0, 0, 0, 0, 0, 0, 0, 0, 0 ) ) );
-
     System.out.println( "--- what the reader on this classpath binds ---" );
     try {
       org.jline.terminal.Terminal t = new org.jline.terminal.impl.LineDisciplineTerminal(
@@ -297,7 +279,6 @@ public class CapsDump
     } catch ( Exception e ) {
       expect( "the reader leg ran without an exception", e.getClass().getName(), "none" );
     }
-
     System.out.println( "--- coverage census ---" );
     Set<String> asserted = new TreeSet<>();
     for ( String name : DECLARED )
@@ -340,7 +321,6 @@ public class CapsDump
                        LABELS.size(), DECLARED.size(), asserted.size(), quiet.size(), unexplained );
     if ( unexplained != 0 )
       fails++;
-
     System.out.println( fails == 0 ? "CAPS CHECK: ok" : ( "CAPS CHECK: " + fails + " FAILED" ) );
     if ( fails != 0 )
       System.exit( 1 );

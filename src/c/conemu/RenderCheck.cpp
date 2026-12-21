@@ -1,17 +1,13 @@
 #include "Render.h"
-
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
 #include "HostTypes.h"
 #include "../luauf8/ansi_width_tables.h"
 #include "Paint.h"
 #include "vendor/ConEmuRgbMap.h"
 #include "vendor/X11ColorNames.h"
-
 static int g_checks, g_fails;
-
 static char g_slot[4][192];
 static int g_slot_i;
 static const char *S(const char *fmt, ...)
@@ -23,7 +19,6 @@ static const char *S(const char *fmt, ...)
   va_end(ap);
   return buf;
 }
-
 static void eq_u(const char *what, unsigned got, unsigned want, const char *ctx)
 {
   g_checks++;
@@ -31,7 +26,6 @@ static void eq_u(const char *what, unsigned got, unsigned want, const char *ctx)
   g_fails++;
   printf("FAIL  %s: got 0x%X want 0x%X  {%s}\n", what, got, want, ctx);
 }
-
 static void eq_str(const char *what, const char *got, const char *want, const char *ctx)
 {
   g_checks++;
@@ -40,7 +34,6 @@ static void eq_str(const char *what, const char *got, const char *want, const ch
   printf("FAIL  %s: got \"%s\" want \"%s\"  {%s}\n",
          what, got ? got : "(null)", want ? want : "(null)", ctx);
 }
-
 static void eq_text(const RcGrid *g, int row, int upto, const char *want, const char *ctx)
 {
   g_checks++;
@@ -66,7 +59,6 @@ static void eq_text(const RcGrid *g, int row, int upto, const char *want, const 
     return;
   }
 }
-
 static void eq_span(const RcGrid *g, int row, int lo, int hi, const char *ctx)
 {
   g_checks++;
@@ -81,12 +73,10 @@ static void eq_span(const RcGrid *g, int row, int lo, int hi, const char *ctx)
   printf("FAIL  span row %d: got %d..%d want %d..%d  {%s}\n",
          row, RC_LO(g, row), RC_HI(g, row), lo, hi, ctx);
 }
-
 static void eq_full(const RcGrid *g, int row, const char *ctx)
 {
   eq_span(g, row, 0, g->cols - 1, ctx);
 }
-
 static void no_orphan(const RcGrid *g, int row, const char *ctx)
 {
   g_checks++;
@@ -108,10 +98,8 @@ static void no_orphan(const RcGrid *g, int row, const char *ctx)
     return;
   }
 }
-
 static char g_corpus[1024][128];
 static int g_ncorpus;
-
 static void corpus_add(const char *s)
 {
   for (int i = 0; i < g_ncorpus; i++)
@@ -132,7 +120,6 @@ static void corpus_add(const char *s)
   }
   g_ncorpus++;
 }
-
 static void putraw(RcGrid *g, const char *s)
 {
   uint16_t buf[128];
@@ -140,7 +127,6 @@ static void putraw(RcGrid *g, const char *s)
   for (; *s && n < 128; s++) buf[n++] = (uint16_t)(unsigned char)*s;
   rc_feed(g, buf, n);
 }
-
 static void grid_ok(const RcGrid *g, const char *ctx)
 {
   char msg[256];
@@ -149,7 +135,6 @@ static void grid_ok(const RcGrid *g, const char *ctx)
   g_fails++;
   printf("  FAIL grid invariants after %s: %s\n", ctx, msg);
 }
-
 static int take_xy(RcGrid *g, int *row, int *col)
 {
   struct RcReportItem it;
@@ -158,16 +143,13 @@ static int take_xy(RcGrid *g, int *row, int *col)
   if (col) *col = it.x;
   return kind;
 }
-
 static void put(RcGrid *g, const char *s)
 {
   corpus_add(s);
   putraw(g, s);
   grid_ok(g, s);
 }
-
 static void putu(RcGrid *g, const uint16_t *u, int n) { rc_feed(g, u, n); grid_ok(g, "a uint16 feed"); }
-
 static void put1(RcGrid *g, const char *s)
 {
   while (*s)
@@ -177,7 +159,6 @@ static void put1(RcGrid *g, const char *s)
   }
   grid_ok(g, s ? "unit-at-a-time feed" : "unit-at-a-time feed");
 }
-
 static void check_colors(const char *path)
 {
   FILE *f = fopen(path, "r");
@@ -187,7 +168,6 @@ static void check_colors(const char *path)
     printf("FAIL  cannot open %s -- build.sh writes it (host ColorCheck run) before this test\n", path);
     return;
   }
-
   static RcGrid g;
   rc_reset(&g, 80, 6, 0x07);
   char line[256];
@@ -203,22 +183,18 @@ static void check_colors(const char *path)
       nfold++;
       const char *ctx = S("n=%u", n);
       eq_u("RgbMap identity", RgbMap[n], entry, ctx);
-
       char seq[64];
       snprintf(seq, sizeof seq, "\033[0m\033[38;5;%um", n);
       putraw(&g, seq);
       eq_u("fg nibble of 38;5;n", g.attr & 0xF, fg, ctx);
-
       snprintf(seq, sizeof seq, "\033[0m\033[48;5;%um", n);
       putraw(&g, seq);
       eq_u("attrOnDefault7", g.attr, a7, ctx);
-
       snprintf(seq, sizeof seq, "\033[0m\033[38;5;%um\033[48;5;%um", n, n);
       putraw(&g, seq);
       eq_u("attrOnSameFg", g.attr, as, ctx);
       continue;
     }
-
     unsigned rgb, both, on7;
     if (sscanf(line, "%7s %u %u %u", kind, &rgb, &both, &on7) == 4 && !strcmp(kind, "TC"))
     {
@@ -229,7 +205,6 @@ static void check_colors(const char *path)
       snprintf(seq, sizeof seq, "\033[0m\033[38;2;%u;%u;%um\033[48;2;%u;%u;%um", r, gg, bb, r, gg, bb);
       putraw(&g, seq);
       eq_u("truecolour fg==bg", g.attr, both, ctx);
-
       snprintf(seq, sizeof seq, "\033[0m\033[48;2;%u;%u;%um", r, gg, bb);
       putraw(&g, seq);
       eq_u("truecolour on default 7", g.attr, on7, ctx);
@@ -245,7 +220,6 @@ static void check_colors(const char *path)
   else
     printf("colour  %d FOLD + %d TC replayed against upstream's table\n", nfold, ntc);
 }
-
 static int width_ref(uint32_t cp)
 {
   uint32_t lo = 0, hi = ANSI_NWIV;
@@ -258,7 +232,6 @@ static int width_ref(uint32_t cp)
   if (lo < ANSI_NWIV && ansi_wiv[lo].first <= cp) return ansi_wiv[lo].w;
   return 1;
 }
-
 static void check_widths()
 {
   int diffs = 0, first = -1;
@@ -276,7 +249,6 @@ static void check_widths()
     printf("FAIL  rc_width disagrees with the table over %d code points, first U+%04X (%d vs %d)\n",
            diffs, first, rc_width((uint32_t)first), width_ref((uint32_t)first));
   }
-
   static const struct { uint32_t cp; int want; const char *why; } pin[] = {
     {0x0041, 1, "ASCII"},
     {0x0301, 0, "combining acute (Mn)"},
@@ -304,7 +276,6 @@ static void check_widths()
   printf("width   0x110000 code points cross-checked, %d pinned classes\n",
          (int)(sizeof pin / sizeof pin[0]));
 }
-
 static void gm_split_sgr()
 {
   static RcGrid g;
@@ -318,7 +289,6 @@ static void gm_split_sgr()
   eq_text(&g, 0, 1, "X", "split SGR paints one cell");
   eq_u("cursor after split SGR", (unsigned)g.cx, 1, "X");
 }
-
 static void gm_double_esc()
 {
   static RcGrid g;
@@ -328,7 +298,6 @@ static void gm_double_esc()
   eq_u("ESC ESC cells painted", g.nCells, 1, "only the X");
   eq_u("ESC ESC attr", g.attr, 0x06, "yellow foreground");
 }
-
 static void gm_abandon_and_restart()
 {
   static RcGrid g;
@@ -338,7 +307,6 @@ static void gm_abandon_and_restart()
   eq_text(&g, 0, 1, "X", "no stray 31m text");
   eq_u("abandon+restart cells", g.nCells, 1, "X only");
 }
-
 static void gm_osc()
 {
   static RcGrid g;
@@ -346,23 +314,19 @@ static void gm_osc()
   put(&g, "\033]0;render\007X");
   eq_u("OSC cells", g.nCells, 1, "a BEL-terminated OSC paints nothing");
   eq_text(&g, 0, 1, "X", "after BEL");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;db\033[31mX");
   eq_u("OSC abandoned by ESC", g.attr, 0x04, "the new ESC opens a CSI");
   eq_text(&g, 0, 1, "X", "an abandoned OSC leaves no text behind");
   eq_u("OSC abandoned by ST-looking ESC", g.mode, RC_GROUND, "consumed");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;db\033\\X");
   eq_text(&g, 0, 1, "X", "ST terminates an OSC");
   eq_u("OSC via ST attr", g.attr, 0x07, "unchanged");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;unterminated\033[31mY");
   eq_u("unterminated OSC swallowed no text", g.nCells, 1, "only the Y");
 }
-
 static void eq_title(RcGrid *g, const char *want, const char *ctx)
 {
   g_checks++;
@@ -383,11 +347,9 @@ static void eq_title(RcGrid *g, const char *want, const char *ctx)
   if (!want) printf("FAIL  title: \"%s\" pending, wanted none  {%s}\n", s, ctx);
   else printf("FAIL  title: got \"%s\" want \"%s\"  {%s}\n", s, want, ctx);
 }
-
 static void gm_osc_family()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;render\007X");
   eq_text(&g, 0, 1, "X", "an OSC still paints nothing");
@@ -397,18 +359,15 @@ static void gm_osc_family()
        (unsigned)(g.nUnsupported[RC_UN_OSC_OTHER] + g.nUnsupported[RC_UN_OSC_PRIV]
                   + g.nUnsupported[RC_UN_DCS]), 0, "");
   eq_u("the take cleared the flag", (unsigned)rc_title_pending(&g), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]1;icon\007\033]2;win\007");
   eq_title(&g, "win", "the last title wins");
   eq_u("both parsed", g.nTitleSet, 2, "one of them reaches the console");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]9;7;calc.exe\007\033]9;6;GuiMacro(\"x\")\007");
   eq_u("OSC 9 counted", g.nUnsupported[RC_UN_OSC_PRIV], 2, "sleep, macro, process: counted, not run");
   eq_title(&g, NULL, "9 is not a title");
   eq_text(&g, 0, 1, " ", "and it leaves no text behind");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]10;fg\007\033]4;1;rgb:00/00/00\007\033]52;c;AAAA\007\033]\007");
   eq_u("other OSC counted", g.nUnsupported[RC_UN_OSC_OTHER], 2,
@@ -417,12 +376,10 @@ static void gm_osc_family()
   eq_u("52 votes in the clipboard's bucket instead", g.nUnsupported[RC_UN_OSC_CLIP], 1,
        "the sequence is still in the stream above, which is the proof the count moved rather than vanished");
   eq_title(&g, NULL, "none of them is a title");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]10;t\007\033]0;\007\033]0t\007\033]t;\007");
   eq_u("near-misses are not titles", g.nUnsupported[RC_UN_OSC_OTHER], 4, "");
   eq_title(&g, NULL, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;\"abc\"\007");
   eq_title(&g, "abc", "a surrounding pair is stripped");
@@ -433,14 +390,12 @@ static void gm_osc_family()
   put(&g, "\033]0;\"\"\007");
   eq_title(&g, "", "an explicit empty title is still a title");
   eq_u("four titles", g.nTitleSet, 4, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P1;2$q+\033\\\033Xq\033\\\033^q\033\\\033_q\033\\");
   eq_u("DCS family counted", g.nUnsupported[RC_UN_DCS], 3, "X, ^ and _; ESC P $ q is DECRQSS, which answers rather than voting DCS");
   eq_u("unknown DECRQSS still armed a reply", (unsigned)rc_report_pending(&g), 1,
        "DEC STD 070: unknown id is DCS 0 $ r ST, not a silent discard");
   eq_title(&g, NULL, "and none of them set a title");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "AB");
   put(&g, "\033Pq#0;2;0;0;0;0;1Y\n#1;1;0;100;100;100;1,0,0;#1;2;0;100;100;0!0,0;#2;1;50;50;50$3\\#0;0;0;0;0;0E\033\\");
@@ -456,7 +411,6 @@ static void gm_osc_family()
   put(&g, "XY\033Pq#1;1;0;10;10;10;1,0,0;\030Z");
   eq_text(&g, 0, 20, "XYZ                 ", "a CAN abandons the body, and the text after it is text");
   eq_u("and it is the DCS bucket that moves", g.nUnsupported[RC_UN_DCS], 1u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "AB\033Pq#0;2;0;0;0;0;1Y\n#1;1;0;100;100;100;1,0,0;");
   eq_u("an unfinished sixel across a chunk boundary votes nothing", g.nUnsupported[RC_UN_DCS], 0u,
@@ -465,7 +419,6 @@ static void gm_osc_family()
   put(&g, "#2;1;50;50;50\033\\CD");
   eq_u("the terminator closes it with exactly one vote", g.nUnsupported[RC_UN_DCS], 1u, "");
   eq_text(&g, 0, 20, "ABCD                ", "the two halves still leave the markers meeting");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;gone\033[31mX");
   eq_u("abandoned OSC counted", g.nUnsupported[RC_UN_OSC_OTHER], 1, "");
@@ -474,12 +427,10 @@ static void gm_osc_family()
   put(&g, "\033]9;7;calc.exe\033[31m");
   eq_u("an abandoned OSC 9 is still counted", g.nUnsupported[RC_UN_OSC_PRIV], 1,
        "the stream asked for a process to be run, terminated or not");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;mid\030X");
   eq_u("CAN aborts an OSC", g.nUnsupported[RC_UN_OSC_OTHER], 1, "and is not a title");
   eq_text(&g, 0, 1, "X", "the X after CAN is text");
-
   rc_reset(&g, 20, 4, 0x07);
   put1(&g, "\033]0;split\007");
   eq_title(&g, "split", "unit by unit, the way a chunk boundary delivers it");
@@ -489,7 +440,6 @@ static void gm_osc_family()
   eq_title(&g, NULL, "nothing to apply yet");
   putraw(&g, "\007");
   eq_title(&g, "held", "the next chunk closes it");
-
   rc_reset(&g, 20, 4, 0x07);
   {
     static uint16_t big[4 + RC_TITLE_MAX + 5];
@@ -504,7 +454,6 @@ static void gm_osc_family()
   eq_title(&g, many, "the payload after \"0;\", clipped at what the cap leaves");
   eq_u("truncation counted", g.nTitleTrunc, 1, "");
   eq_u("the rest of the sequence was consumed", (unsigned)g.mode, RC_GROUND, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;abcdef\007");
   {
@@ -514,11 +463,9 @@ static void gm_osc_family()
   }
   eq_title(&g, "abcdef", "a bigger buffer gets it later");
 }
-
 static void gm_ftcs()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007");
   eq_u("133;A is a command", (unsigned)rc_row_mark(&g, 0), RC_PM_PROMPT, "");
@@ -526,7 +473,6 @@ static void gm_ftcs()
        (unsigned)(g.nUnsupported[RC_UN_OSC_OTHER] + g.nUnsupported[RC_UN_OSC_PRIV]), 0, "");
   eq_u("one mark laid", (unsigned)rc_prompt_marks(&g), 1, "");
   eq_text(&g, 0, 1, " ", "a 133 paints no cells");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133\007");
   put(&g, "\033]133;\007");
@@ -540,7 +486,6 @@ static void gm_ftcs()
   eq_u("every one counted as an OSC we did not act on", g.nUnsupported[RC_UN_OSC_OTHER], 9, "");
   eq_u("and none of them marked a row", (unsigned)rc_prompt_marks(&g), 0, "");
   eq_u("nothing reached the cursor either", (unsigned)g.cy, 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A;aid=14;cl=line\007");
   eq_u("unknown options are skipped", (unsigned)rc_row_mark(&g, 0), RC_PM_PROMPT, "a future shell may send them");
@@ -549,7 +494,6 @@ static void gm_ftcs()
   eq_u("and the second prompt did not move the one already there", (unsigned)rc_mark_col(&g, 0), 0,
        "MSFT emplaces a prompt only when the row has none (Row.cpp:1263)");
   eq_u("one mark laid, not two", (unsigned)rc_prompt_marks(&g), 1, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;P;k=c\007");
   eq_u("k=c is a continuation prompt", (unsigned)rc_row_mark(&g, 0), RC_PM_CONTINUATION, "");
@@ -570,7 +514,6 @@ static void gm_ftcs()
   put(&g, "\033]133;P;;k=c\007");
   eq_u("an empty field before it does not spoil the option", (unsigned)rc_row_mark(&g, 0),
        RC_PM_CONTINUATION, "MSFT has no k at all: this is ghostty's rule alone");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\033[31m");
   eq_u("an ESC abandons it", g.nUnsupported[RC_UN_OSC_OTHER], 1, "deviation #1");
@@ -580,7 +523,6 @@ static void gm_ftcs()
   put(&g, "\033]133;A\030");
   eq_u("so does a CAN", g.nUnsupported[RC_UN_OSC_OTHER], 1, "");
   eq_u("and it marked nothing", (unsigned)rc_prompt_marks(&g), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033]133;A");
   eq_u("still parsing", (unsigned)g.mode, RC_OSC, "");
@@ -591,7 +533,6 @@ static void gm_ftcs()
   put1(&g, "\033]133;B\007");
   eq_u("unit by unit is the same command", (unsigned)g.semanticContent, RC_SC_INPUT, "");
 }
-
 static void gm_charset()
 {
   const uint16_t q = 'q';
@@ -622,7 +563,6 @@ static void gm_charset()
            "ghostty charsets.zig:59-79 / wezterm performer.rs:73-101 / MSFT charsets.hpp:412-444 "
            "DecSpecialGraphics, all 31 positions");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033)0q");
   eq_text(&g, 0, 1, "q", "an ESC ) designator alone still does not touch G0/GL");
@@ -713,14 +653,12 @@ static void gm_charset()
        " ghostty stream.zig:2727); the old leg pinned G2 on a false premise");
   eq_u("G2 is untouched by `+`", (unsigned)g.carried.charset[2], 1, "");
   eq_text(&g, 0, 1, "q", "and the byte after it is still plain, because GL never moved");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033%Gq");
   eq_text(&g, 0, 1, "q", "ESC % G never selects UTF-8: the flag has no writer here or upstream");
   eq_u("ESC % G counted", g.nUnsupported[RC_UN_SUP], 1,
        "this is what an application writes when it believes it is turning UTF-8 on, and the census is the "
        "only place that can still say so afterwards");
-
   rc_reset(&g, 20, 4, 0x07);
   put1(&g, "\033(");
   eq_u("mid-designator", (unsigned)g.mode, RC_ESC_INTERIM, "waiting for the set byte");
@@ -729,11 +667,9 @@ static void gm_charset()
   putu(&g, &q, 1);
   eq_u("split designator took effect", RC_CELLS(&g, 0)[0].ch, 0x2500, "");
 }
-
 static void gm_palette()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x01);
   eq_u("a blue-default profile keeps a blue pen", g.attr & 0x0F, 1,
        "the cells the same reset filled are attribute 1; the pen must not be 4");
@@ -746,7 +682,6 @@ static void gm_palette()
        (unsigned)(g.attr & 0x0F), 1, "37 makes the pen white; the reset must land on 1, not on ClrMap[1]");
   put(&g, "\033[37m\033[39m");
   eq_u("and SGR 39 says the same", (unsigned)(g.attr & 0x0F), 1, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]4;1;rgb:11/22/33\007");
   eq_u("rgb:r/g/b lands in the attribute table", g.carried.pal16[1], 0x00332211, "COLORREF: red 0x11, green 0x22, blue 0x33");
@@ -760,7 +695,6 @@ static void gm_palette()
   eq_u("#RRRRGGGGBBBB scales down", g.carried.pal16[4], 0x0000FF00, "");
   put(&g, "\033]4;5;rgb:f/ff/0f0\007");
   eq_u("the rgb: form allows unequal widths", g.carried.pal16[5], 0x000FFFFF, "f->0xFF, ff->0xFF, 0f0->0x0F");
-
   put(&g, "\033]4;6;red\007");
   eq_u("a known name resolves", g.carried.pal16[6], 0x000000FFu, "COLORREF of 255/0/0");
   eq_u("the name costs a refusal for nothing", g.nUnsupported[RC_UN_OSC_OTHER], 0,
@@ -779,7 +713,6 @@ static void gm_palette()
   eq_u("folding is case-insensitive", g.carried.pal16[11], 0x0000A5FFu, "orange is 255/165/0");
   put(&g, "\033]4;12;grey50\007");
   eq_u("a greyscale ramp name resolves", g.carried.pal16[12], 0x007F7F7Fu, "127/127/127 -- X11's number, not MSFT's 128");
-
   put(&g, "\033]4;13;nosuchcolourname\007");
   eq_u("an unknown name is counted", g.nUnsupported[RC_UN_OSC_OTHER], 1,
        "I34's census survives the name arm: a name we do not have is still something the stream asked for");
@@ -799,13 +732,11 @@ static void gm_palette()
   eq_u("an index past the table is counted too", g.nUnsupported[RC_UN_OSC_OTHER], 5, "");
   put(&g, "\033]4;7;#12\007");
   eq_u("a sharp form with a bad width is counted", g.nUnsupported[RC_UN_OSC_OTHER], 6, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]4;196;rgb:ff/00/00\007");
   eq_u("index 196 goes into the 256 table", g.carried.palette[196], 0x000000FFu, "pure red as a COLORREF");
   eq_u("and asks the console for nothing", g.carried.palTouched, 0, "there is no console slot 196");
   eq_u("the attribute table is untouched", g.carried.pal16[4], 0x00000080u, "attribute 4 is still the standard dark red");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38;2;18;52;86mX");
   const unsigned before = g.attr & 0xF;
@@ -815,7 +746,6 @@ static void gm_palette()
        "an exact match in the table the application just wrote");
   eq_u("and that fold was elsewhere before the change", before, 1,
        "the bucket logic answers 1 for 0x12/0x34/0x56; the exact match answers 9 only after the write");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]4;0;rgb:01/02/03;1;?\007");
   eq_u("a set and an ask in one payload arm one reply", (unsigned)rc_report_pending(&g), 1, "");
@@ -827,7 +757,6 @@ static void gm_palette()
     eq_u("and the index that asked", (unsigned)it.y, 1, "not 0: that one was set, not asked about");
     eq_u("with the colour the console will show", it.status, g.carried.pal16[1], "");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]10;rgb:80/00/00\007");
   eq_u("the default foreground moved to the nearest index", g.carried.defAttr & 0xF, 4,
@@ -863,7 +792,6 @@ static void gm_palette()
   eq_u("the first field took the foreground", g.carried.defAttr & 0xF, fgByName, "");
   eq_u("the second walked on to the background", (g.carried.defAttr >> 4) & 0xF, bgByName,
        "a loop that read both fields as foreground cannot produce this pair");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]4;3;rgb:ff/ff/ff\007\033]104\007");
   eq_u("104 with no payload restores the standard table", g.carried.pal16[3], 0x00808000u, "");
@@ -876,7 +804,6 @@ static void gm_palette()
   eq_u("104 stops at the first index it cannot parse", g.nUnsupported[RC_UN_OSC_OTHER], 1,
        "MSFT:846 records that this is xterm's choice over VTE's");
   eq_u("so the index after the junk was never reached", g.carried.pal16[8], 0x00808080u, "still the standard grey");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]10;rgb:80/00/00\007\033]110\007");
   eq_u("110 with an empty payload restores the default foreground", g.carried.defAttr & 0xF, 7,
@@ -894,35 +821,29 @@ static void gm_palette()
   eq_u("and the abandoned sequence still left the queue alone", (unsigned)rc_report_pending(&g), 1,
        "the `CSI 5n` that restarted the parser is its own question");
 }
-
 static void gm_osc9()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]9;4;1;50\007");
   eq_u("9;4 stores the state", (unsigned)g.carried.taskbarState, 1, "");
   eq_u("and the progress", (unsigned)g.carried.taskbarProgress, 50, "");
   eq_u("and says it saw one", (unsigned)g.carried.taskbarSeen, 1, "state 0 is an instruction, not an absence");
   eq_u("with nothing counted", g.nUnsupported[RC_UN_OSC_PRIV], 0, "");
-
   put(&g, "\033]9;4;2;150\007");
   eq_u("progress past 100 clamps", (unsigned)g.carried.taskbarProgress, 100,
        "MSFT :3601-3605: a program that means 750% means the bar is full");
   eq_u("and the state came along", (unsigned)g.carried.taskbarState, 2, "");
-
   put(&g, "\033]9;4;9;50\007");
   eq_u("a state past 4 is refused outright", (unsigned)g.carried.taskbarState, 2,
        "MSFT returns without applying (:3596-3600) -- the old value stays");
   eq_u("and counted as the private family it is", g.nUnsupported[RC_UN_OSC_PRIV], 1, "");
-
   put(&g, "\033]9;4\007");
   eq_u("bare 9;4 is the remove form", (unsigned)g.carried.taskbarState, 0, "");
   eq_u("with the progress cleared too", (unsigned)g.carried.taskbarProgress, 0, "");
   put(&g, "\033]9;4;3;25\007\033]9;4;\007");
   eq_u("an empty state field is not an error", (unsigned)g.carried.taskbarState, 0,
        "MSFT only bails on a field that is both unparseable and non-empty (:3581-3584)");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]9;9;\"D:/\"\007");
   eq_u("9;9 strips one pair of quotes", (unsigned)g.carried.nCwd, 3, "ConEmu's documented spelling");
@@ -941,7 +862,6 @@ static void gm_osc9()
   eq_u("an empty path stores nothing", (unsigned)g.carried.nCwd, 4, "");
   eq_u("and counts -- the third refusal in a row", g.nUnsupported[RC_UN_OSC_PRIV], 3,
        "the control character, the inner quote and the empty field each vote once");
-
   static RcGrid a, b;
   rc_reset(&a, 20, 4, 0x07);
   rc_reset(&b, 20, 4, 0x07);
@@ -953,7 +873,6 @@ static void gm_osc9()
   eq_u("and the same end-of-line rule", (unsigned)b.semanticClearEol, (unsigned)a.semanticClearEol, "");
   eq_u("cursor where it was", (unsigned)b.cy, (unsigned)a.cy, "neither form moves the cursor");
   eq_u("and nothing counted for 9;12", b.nUnsupported[RC_UN_OSC_PRIV], 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]9;7;calc.exe\007");
   eq_u("9;7 counts and stores nothing", g.nUnsupported[RC_UN_OSC_PRIV], 1,
@@ -972,7 +891,6 @@ static void gm_osc9()
   eq_u("and has not counted yet", g.nUnsupported[RC_UN_OSC_PRIV], 7,
        "#107's rule in the other direction: unfinished is resumable, not refused (the 7 is the running "
        "total of the refusals above, which is why this arm cannot be moved to a fresh grid)");
-
      static RcGrid f;
   rc_reset(&f, 20, 4, 0x07);
   put(&f, "\033]9;5\007\033]9;8;PATH\007\033]9;10\007\033]9;10;2\007\033]9;11;just a note\007");
@@ -987,7 +905,6 @@ static void gm_osc9()
        "xterm emulation requests are refused, and #109's `?2 = permanently set` answer depends on that");
   put(&f, "Z");
   eq_text(&f, 0, 20, "Z                   ", "the parser is still the same parser afterwards");
-
   {
     int firstBad = 0;
     for (int sub = 0; sub <= 31; sub++)
@@ -1016,7 +933,6 @@ static void gm_osc9()
   eq_u("and the frame is still trusted", (unsigned)g.modelSuspect, 0,
        "a private OSC that was refused must not poison the picture, only be counted");
 }
-
 static int b64s(const char *s, uint8_t *out, int cap)
 {
   uint16_t u[64];
@@ -1024,12 +940,10 @@ static int b64s(const char *s, uint8_t *out, int cap)
   while (s[n] && n < 64) { u[n] = (uint16_t)(unsigned char)s[n]; n++; }
   return rc_b64_decode(u, n, out, cap);
 }
-
 static void gm_clipboard()
 {
   static RcGrid g;
   uint8_t out[64];
-
   eq_u("one byte, padded", (unsigned)b64s("QQ==", out, sizeof out), 1, "");
   eq_u("and it is the byte", (unsigned)out[0], (unsigned)'A', "");
   eq_u("two bytes", (unsigned)b64s("QUI=", out, sizeof out), 2, "");
@@ -1054,7 +968,6 @@ static void gm_clipboard()
   eq_u("+ and / are the 62nd and 63rd", (unsigned)b64s("++//", out, sizeof out), 3, "");
   eq_u("over the caller's cap refuses the whole payload",
        (unsigned)(b64s("YWJjYWJj", out, 3) == -1), 1, "no half-written buffer exists to be mistaken for a paste");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;c;YWJj\007");
   eq_u("with the policy off, one request is refused", g.nUnsupported[RC_UN_OSC_CLIP], 1,
@@ -1064,7 +977,6 @@ static void gm_clipboard()
   eq_u("nothing is armed", (unsigned)rc_clip_pending(&g), 0, "");
   eq_u("a refusal by policy is not a decode failure", (unsigned)g.nClipBad, 0,
        "the report has to be able to say which of the two happened");
-
   rc_set_clipboard_policy(RC_CLIP_ALLOW);
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;c;YWJj\007");
@@ -1079,7 +991,6 @@ static void gm_clipboard()
   }
   eq_u("taking it clears the request", (unsigned)rc_clip_pending(&g), 0,
        "one request, one write: the painter cannot apply the same paste twice");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;;YWJj\007");
   eq_u("an empty selection means the clipboard", (unsigned)rc_clip_pending(&g), 1, "");
@@ -1105,14 +1016,12 @@ static void gm_clipboard()
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;cp;YWJj\007");
   eq_u("a two-letter selection is not a thing", (unsigned)g.nClipSel, 1, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;c;?\007\033]52;;?\007");
   eq_u("two reads, two counts", (unsigned)g.nClipRead, 2, "");
   eq_u("nothing armed", (unsigned)rc_clip_pending(&g), 0, "even with the write policy on");
   eq_u("and no reply was queued", (unsigned)rc_report_pending(&g), 0,
        "answering is the whole thing being refused");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;c\007\033]52;YWJj\007");
   eq_u("no selection field, twice", (unsigned)g.nClipBad, 2,
@@ -1128,13 +1037,11 @@ static void gm_clipboard()
        "it never reached a terminator, so it never asked for anything");
   eq_u("the byte after the ESC is re-examined", (unsigned)RC_CELLS(&g, 0)[0].ch, (unsigned)'q',
        "deviation #1: an ESC that abandons an OSC is an introducer again, not a swallowed byte");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]52;c;QQAg\007");
   eq_u("a decoded NUL refuses the whole payload", (unsigned)g.nClipBad, 1,
        "storing the prefix would hand the user half a paste with no way to know");
   eq_u("nothing armed", (unsigned)rc_clip_pending(&g), 0, "");
-
   {
     static uint16_t big[RC_OSC_MAX];
     int i, k = 0;
@@ -1150,7 +1057,6 @@ static void gm_clipboard()
   }
   rc_set_clipboard_policy(RC_CLIP_DENY);
 }
-
 static void gm_reports()
 {
   static RcGrid g;
@@ -1161,7 +1067,6 @@ static void gm_reports()
   int ry = -1, rx = -1;
   eq_u("its kind", (unsigned)take_xy(&g, &ry, &rx), (unsigned)RC_REP_DSR, "");
   eq_u("and it armed nothing else", (unsigned)rc_report_pending(&g), 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[3;5H\033[6n\033[6;2H");
   eq_u("the move did not add a second reply", (unsigned)rc_report_pending(&g), 1, "");
@@ -1169,7 +1074,6 @@ static void gm_reports()
   eq_u("CPR row is the cursor as it stood", (unsigned)ry, 2, "model row, 0-based; the painter adds row0");
   eq_u("CPR column likewise", (unsigned)rx, 4, "");
   eq_u("and the cursor has since moved", (unsigned)g.cy, 5, "the answer must not follow it");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[c\033[>c");
   eq_u("two identity queries, two replies", (unsigned)rc_report_pending(&g), 2, "");
@@ -1181,7 +1085,6 @@ static void gm_reports()
   eq_u("and armed nothing", (unsigned)rc_report_pending(&g), 0, "");
   put(&g, "\033[t");
   eq_u("window manipulation is counted too", g.nUnsupported[RC_UN_REPORT], 2, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2026h\033[?2026$p\033[?2026l");
   eq_u("one request, one reply", (unsigned)rc_report_pending(&g), 1, "neither the DECSET nor the RESET speaks");
@@ -1194,7 +1097,6 @@ static void gm_reports()
          "the `?2026l` that followed is a later fact, exactly as a cursor move after a CPR is");
   }
   eq_u("answering a query votes in no census", g.nUnsupported[RC_UN_MODE], 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2027$p");
   eq_u("reflow answers, and says it has no such state", (unsigned)rc_report_pending(&g), 1,
@@ -1213,7 +1115,6 @@ static void gm_reports()
   eq_u("an answered query votes nothing, even about a mode we lack", g.nUnsupported[RC_UN_MODE], 0,
        "the vote belongs to the DECSET that could not be stored; #87's pairing rule stays, its silence half "
        "does not");
-
   put(&g, "\033[?2048$p");
   {
     struct RcReportItem it;
@@ -1236,7 +1137,6 @@ static void gm_reports()
     rc_report_take(&g, &it);
     eq_u("and off again is a store too", (unsigned)it.status, 2, "");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25$p\033[?2026$p\033[?1049$p");
   {
@@ -1251,7 +1151,6 @@ static void gm_reports()
     eq_u("a region nobody opened is reported as reset", (unsigned)second.status, 2,
          "1, not a permanent number: the mode is understood and currently off, and jline4 reads both 1 and 2 as SUPPORTED (:685)");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25$p");
   {
@@ -1274,7 +1173,6 @@ static void gm_reports()
     eq_u("and 47 is the same slot, so it cannot disagree", (unsigned)legacy.status, 1,
          "three spellings, one bit (I14): a reply that contradicted the DECSET that moved it would be the lie");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?999$p");
   eq_u("a number neither leg models is answered, with the digit that says so",
@@ -1305,7 +1203,6 @@ static void gm_reports()
   eq_u("a different interim with the same final still votes SUP", g.nUnsupported[RC_UN_SUP], 1,
        "`!` is DECSTR's byte, and with a parameter it is nothing at all");
   eq_u("while the census of modes did not move", g.nUnsupported[RC_UN_MODE], 3, "");
-
   rc_reset(&g, 20, 6, 0x07);
   for (int i = 0; i < RC_REPORT_MAX + 3; i++) put(&g, "\033[6n");
   eq_u("the queue holds its stated depth", (unsigned)rc_report_pending(&g), (unsigned)RC_REPORT_MAX, "");
@@ -1316,14 +1213,12 @@ static void gm_reports()
   eq_u("a reply the console took is counted once", g.nReportOk, 1, "");
   rc_report_result(&g, 0);
   eq_u("and a failed write is counted separately", g.nReportFail, 1, "so the two are never confused");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[5n");
   eq_u("armed before the reset", (unsigned)rc_report_pending(&g), 1, "");
   rc_reset(&g, 20, 6, 0x07);
   eq_u("gone after it", (unsigned)rc_report_pending(&g), 0, "");
 }
-
 static void eq_b(const char *what, const uint16_t *got, int n, const uint16_t *want, int wn, const char *ctx)
 {
   int same = (n == wn);
@@ -1335,12 +1230,10 @@ static void eq_b(const char *what, const uint16_t *got, int n, const uint16_t *w
   for (int i = 0; i < n && p < 180; i++) p += snprintf(buf + p, sizeof buf - p, " %u", (unsigned)got[i]);
   eq_u(what, (unsigned)(same ? 0 : 1), 0, buf);
 }
-
 #define REC(state_, flags_, mods_, x_, y_) (m.buttonState = (state_), m.eventFlags = (flags_), \
     m.ctrlKeyState = (mods_), m.x = (x_), m.y = (y_), m.px = -1, m.py = -1, rc_mouse_report(&g, &m, t, 48))
 #define RECP(state_, flags_, mods_, x_, y_, px_, py_) (m.buttonState = (state_), m.eventFlags = (flags_), \
     m.ctrlKeyState = (mods_), m.x = (x_), m.y = (y_), m.px = (px_), m.py = (py_), rc_mouse_report(&g, &m, t, 48))
-
 static void gm_inputreports()
 {
   static RcGrid g;
@@ -1348,7 +1241,6 @@ static void gm_inputreports()
   struct RcMouseRec m;
   unsigned long c5[5];
   int n;
-
   rc_reset(&g, 80, 24, 0x07);
   memset(&m, 0, sizeof m);
   n = REC(1, 0, 0, 9, 4);
@@ -1358,7 +1250,6 @@ static void gm_inputreports()
   eq_u("focus is silent without ?1004", (unsigned)rc_focus_report(&g, 1, t, 48), 0, "");
   rc_report_counts(&g, c5);
   eq_u("and that silence is not a report said", c5[1], 0, "");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h");
   const uint16_t kPress[]  = {27, 91, 77, 32, 42, 37};
@@ -1373,7 +1264,6 @@ static void gm_inputreports()
   eq_b("the release collapses to button 3", t, n, kRelease, 6, "ghostty :207-213, MSFT :152-156");
   n = REC(1, 0, RC_MS_SHIFT | RC_MS_CTRL, 9, 4);
   eq_b("shift and ctrl ride the same digit (4 and 16)", t, n, kMods, 6, "MSFT :181-183, ghostty :229-234");
-
   n = REC(1, RC_MS_MOVED, 0, 12, 4);
   eq_u("?1000h does not report a drag", (unsigned)n, 0, "");
   put(&g, "\033[?1002h");
@@ -1387,7 +1277,6 @@ static void gm_inputreports()
   const uint16_t kAny[] = {27, 91, 77, 67, 46, 37};
   n = REC(0, RC_MS_MOVED, 0, 13, 4);
   eq_b("?1003h reports motion with no button at all, as 3+32", t, n, kAny, 6, "code 35 -> 67");
-
   const uint16_t kWUp[] = {27, 91, 77, 96, 46, 37};
   const uint16_t kWDown[] = {27, 91, 77, 97, 46, 37};
   const uint16_t kHRight[] = {27, 91, 77, 99, 46, 37};
@@ -1397,7 +1286,6 @@ static void gm_inputreports()
   eq_b("a negative delta is 65", t, n, kWDown, 6, "");
   n = REC(1u << 16, RC_MS_HWHEELED, 0, 13, 4);
   eq_b("horizontal right is 67, not 64", t, n, kHRight, 6, "");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?9h");
   const uint16_t k9[] = {27, 91, 77, 32, 38, 38};
@@ -1407,7 +1295,6 @@ static void gm_inputreports()
   eq_u("and ?9h is not a motion mode", (unsigned)n, 0, "ghostty's x10 arm");
   n = REC(0, 0, 0, 6, 5);
   eq_u("nor does it report a release", (unsigned)n, 0, "X10 mode 9 has no release at all");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1005h");
   const uint16_t kUtf[] = {27, 91, 77, 32, 112, 56};
@@ -1436,7 +1323,6 @@ static void gm_inputreports()
   const uint16_t kPixRel[] = {27, 91, 60, 48, 59, 54, 52, 48, 59, 51, 48, 48, 109};
   eq_b("and once the observer supplies pixels it reports them, release and all", t, n, kPixRel, 13,
        "ghostty :164-172; the button state moved even on the record it could not report");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1005h\033[?1006h\033[?1005l");
   {
@@ -1469,7 +1355,6 @@ static void gm_inputreports()
   eq_u("while the plain X10 shape drops it rather than clamp it", (unsigned)n, 0,
        "ghostty mouse_encode.zig:120-124; MSFT's s_MaxDefaultCoordinate=94 clamps instead (mouseInput.cpp:11), "
        "which prints a position the pointer was not at -- this build declines to say one");
-
   rc_reset(&g, 80, 24, 0x07);
   const uint16_t kIn[] = {27, 91, 73}, kOut[] = {27, 91, 79};
   put(&g, "\033[?1004h");
@@ -1482,7 +1367,6 @@ static void gm_inputreports()
        "an unsolicited byte is I26");
   rc_report_counts(&g, c5);
   eq_u("the two that were due are the two that are counted", c5[1], 2, "");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1006h");
   n = REC(1, 0, 0, 3, 3);
@@ -1495,7 +1379,6 @@ static void gm_inputreports()
   n = REC(1, 0, 0, 3, 3);
   eq_b("and a fresh request speaks the default protocol", t, n, kX10b, 6,
        "the format went back to X10 with the bits, not only the bits");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1006h");
   n = REC(1, 0, 0, 3, 3);
@@ -1508,7 +1391,6 @@ static void gm_inputreports()
   eq_b("DECSTR leaves both the level and the protocol it chose", t, n, kSgrSm, 9,
        "the bits and the format are one agreement; a reset that cleared one of them would answer `?1006$p` "
        "with one shape and report in another");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h");
   m.buttonState = 1; m.eventFlags = 0; m.ctrlKeyState = 0; m.x = 3; m.y = 3; m.px = m.py = -1;
@@ -1521,7 +1403,6 @@ static void gm_inputreports()
        "the press was not spent on the refusal");
   rc_report_counts(&g, c5);
   eq_u("once", c5[0], 1, "");
-
   rc_reset(&g, 80, 24, 0x07);
   n = REC(1, 0, 0, 7, 7);
   eq_u("the press with no level is silent", (unsigned)n, 0, "");
@@ -1533,11 +1414,6 @@ static void gm_inputreports()
 #undef REC
 #undef RECP
 }
-
-/* Mouse encodings are one bit each here (so every `?10xx$p` answers for itself), while the report
-   format in force is the most recently enabled format that is still set.  These legs pin the
-   fallback when the current format is cleared: the newest remaining enabled one takes over, and
-   only when none remains does the format fall all the way back to X10. */
 static void gm_mouse_format_order()
 {
   static RcGrid g;
@@ -1550,14 +1426,10 @@ static void gm_mouse_format_order()
   static const uint16_t kUrx[] = {27, 91, 51, 50, 59, 56, 48, 59, 50, 52, 77};
   static const uint16_t kPixPress[] = {27, 91, 60, 48, 59, 54, 52, 48, 59, 51, 48, 48, 77};
   static const uint16_t kX10[] = {27, 91, 77, 32, 36, 36};
-
 #define MREPORT(x_, y_, px_, py_) (memset(&m, 0, sizeof m), m.buttonState = 1, m.eventFlags = 0, \
     m.ctrlKeyState = 0, m.x = (x_), m.y = (y_), m.px = (px_), m.py = (py_), rc_mouse_report(&g, &m, t, 48))
 #define MRELEASE(x_, y_) (memset(&m, 0, sizeof m), m.buttonState = 0, m.eventFlags = 0, \
     m.ctrlKeyState = 0, m.x = (x_), m.y = (y_), m.px = -1, m.py = -1, rc_mouse_report(&g, &m, t, 48))
-
-  /* (a) ?1000h?1005h -> UTF-8; ?1006h -> SGR; ?1006l leaves 1000+1005, which must report UTF-8
-     again (cell 250 proves the fallback is not the X10 shape, which drops coordinates past 222). */
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1005h");
   eq_u("mformat a: 1000+1005 selects UTF-8", (unsigned)g.carried.mouseFormat, (unsigned)RC_MF_UTF8,
@@ -1580,8 +1452,6 @@ static void gm_mouse_format_order()
   n = MREPORT(250, 3, -1, -1);
   eq_b("mformat a: the fallback UTF-8 report still reaches cell 250", t, n, kUtfWide, 6,
        "an X10 fallback would drop x=250 and report nothing");
-
-  /* (b) ?1015h and ?1016h each come back as the newest remaining format: URXVT and SGR-with-pixels. */
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1015h\033[?1006h");
   put(&g, "\033[?1006l");
@@ -1592,7 +1462,6 @@ static void gm_mouse_format_order()
   n = MREPORT(79, 23, -1, -1);
   eq_b("mformat b: and the report is urxvt ESC[32;80;24M", t, n, kUrx, 11,
        "MSFT mouseInput.cpp:330-380 picks one encoding; the survivor here is 1015's");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1016h\033[?1006h");
   put(&g, "\033[?1006l");
@@ -1607,8 +1476,6 @@ static void gm_mouse_format_order()
        (unsigned)(1u << 1), "");
   eq_u("mformat b: and the format is back to X10", (unsigned)g.carried.mouseFormat,
        (unsigned)RC_MF_X10, "no format bit is set any more");
-
-  /* (c) clearing a format that is not current must not disturb the current one. */
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1005h\033[?1006h");
   put(&g, "\033[?1005l");
@@ -1619,9 +1486,6 @@ static void gm_mouse_format_order()
   n = MREPORT(79, 23, -1, -1);
   eq_b("mformat c: the report is still SGR ESC[<0;80;24M", t, n, kSgr, 11,
        "MSFT terminalInput.cpp:62-78 clears other encodings only when a new one is enabled");
-
-  /* (d) three formats 1006 -> 1015 -> 1005: last enabled wins; clearing walks back in reverse
-     enable order (1005 -> 1015 -> 1006) rather than jumping straight to X10. */
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1006h\033[?1015h\033[?1005h");
   eq_u("mformat d: 1006->1015->1005 leaves 1005 (UTF-8) current", (unsigned)g.carried.mouseFormat,
@@ -1645,9 +1509,6 @@ static void gm_mouse_format_order()
        (unsigned)((1u << 1) | (1u << 6)), "");
   n = MRELEASE(79, 23);
   eq_b("mformat d: and reports in the SGR release shape", t, n, kSgrUp, 11, "");
-
-  /* (e) DECSTR leaves mouse state alone (existing semantics); RIS clears bits, format and order,
-     and a format enabled and cleared after RIS must not fall back to anything from before it. */
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[?1000h\033[?1006h\033[?1015h\033[?1005h");
   put(&g, "\033[!p");
@@ -1671,17 +1532,14 @@ static void gm_mouse_format_order()
   eq_u("mformat e: only 1000 is left set", (unsigned)g.carried.mouseModes, (unsigned)(1u << 1), "");
   n = MREPORT(3, 3, -1, -1);
   eq_b("mformat e: a post-RIS press reports in the X10 shape", t, n, kX10, 6, "");
-
 #undef MREPORT
 #undef MRELEASE
   grid_ok(&g, "gm_mouse_format_order");
 }
-
 static void geo_gaps(void)
 {
   static RcGrid g;
   int i, c;
-
   rc_reset_hist(&g, 20, 5, 3, 0x07);
   put(&g, "ZZZZZZZZZZZZZZZZZZZZ");
   for (i = 0; i < 6; i++) put(&g, "abcdefghij\r\n");
@@ -1742,7 +1600,6 @@ static void geo_gaps(void)
   eq_u("it is counted as an unsupported ask", g.nUnsupported[RC_UN_SUP], 1, "");
   put(&g, "\033#5");
   eq_u("single-width is a no-op that is still recorded", g.nUnsupported[RC_UN_SUP], 2, "");
-
   rc_reset(&g, 40, 6, 0x07);
   put(&g, "\033[2;1H\033H");
   put(&g, "\033[3C\033H");
@@ -1755,7 +1612,6 @@ static void geo_gaps(void)
   eq_u("a parameter neither reference claims is refused", (unsigned)g.carried.tabStop[8], 1u,
        "the defaults stay where DECST8C put them; 9 is not a spelling anyone has");
   eq_u("and the ask is in the census", g.nUnsupported[RC_UN_MODE], 1, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033]0;sales report\007\033[21t");
   eq_u("`21t` arms one reply", (unsigned)rc_report_pending(&g), 1,
@@ -1782,7 +1638,6 @@ static void geo_gaps(void)
   put(&g, "\033[q");
   eq_u("and the bare `q` is still XTSSZ, counted as before", g.nUnsupported[RC_UN_SUP], 2,
        "DECSCUSR needs its space interim (#88)");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033]7;/var/log/app.log\007");
   eq_u("a bare path is stored", (unsigned)g.carried.nCwd, 16u, "the same field OSC 9;9 writes (Render.h's cwd)");
@@ -1798,7 +1653,6 @@ static void geo_gaps(void)
        "the previous value stays: overwriting a directory with the root would be an act nobody sent");
   put(&g, "\033]7;\007");
   eq_u("and so is an empty payload", (unsigned)g.carried.nCwd, 11u, "path_is_legal's own rule, shared with 9;9");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033]7;/tmp/bel\007");
   eq_u("BEL-terminated OSC 7 stores the path", (unsigned)g.carried.nCwd, 8u, "/tmp/bel");
@@ -1816,7 +1670,6 @@ static void geo_gaps(void)
   eq_u("the CSI after the abandoned OSC still ran", (unsigned)g.sgr.fg, 1u, "31 sets red");
   grid_ok(&g, "geo_gaps");
 }
-
 static void gm_dropped()
 {
   static RcGrid g;
@@ -1824,32 +1677,26 @@ static void gm_dropped()
   put(&g, "\033[?31mX");
   eq_u("CSI ? drops the SGR", g.attr, 0x07, "Pvt set (Ansi.cpp:3494)");
   eq_text(&g, 0, 1, "X", "still one cell");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38:2:1:2:3mX");
   eq_u("the colon form carries its colour", (unsigned)(g.attr != 0x07), 1,
        "24-bit, folded by the same path the semicolon form takes");
   eq_u("and the text it arrived with is still written", RC_CELLS(&g, 0)[0].ch, 'X', "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[53;31mX");
   eq_u("an unknown parameter is skipped, the loop carries on", g.attr, 0x04, "53 then 31 still red");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38;5mX");
   eq_u("a truncated 38;5 applies nothing", g.attr, 0x07, "the leftover args fall through the switch");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[4mX");
   eq_u("underline painted", g.attr, 0x8007, "");
   put(&g, "\033[mY");
   eq_u("bare CSI m resets", g.attr, 0x07, "an assumption, not measured parity: nothing in this build emits it");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3\030""31m");
   eq_text(&g, 0, 3, "31m", "CAN abandons the CSI, the tail is painted as text");
   eq_u("CAN leaves attr", g.attr, 0x07, "no colour applied");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033NX");
   eq_text(&g, 0, 1, "X", "ESC N leaves the next byte to the text path");
@@ -1860,12 +1707,10 @@ static void gm_dropped()
   put(&g, "Y");
   eq_text(&g, 0, 1, "Y", "SS3 painted the shifted byte");
 }
-
 static unsigned un(const RcGrid *g, enum RcUnsupported which)
 {
   return which < RC_UN_MAX ? (unsigned)g->nUnsupported[which] : 0u;
 }
-
 static void gm_wrap_suspect()
 {
   static RcGrid g;
@@ -1878,7 +1723,6 @@ static void gm_wrap_suspect()
   put(&g, "cc");
   eq_text(&g, 1, 2, "cc", "the continuation starts at column 0");
   eq_u("which is not itself wrapped", (unsigned)rc_row_wrap(&g, 1), RC_WRAP_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "1234567890123456789");
   {
@@ -1889,7 +1733,6 @@ static void gm_wrap_suspect()
   eq_u("and the glyph is on the next row, not split", RC_CELLS(&g, 1)[0].ch, 0x3042, "leading half");
   eq_u("with its trailing cell", RC_CELLS(&g, 1)[1].attr & RC_LVB_TRAILING, RC_LVB_TRAILING, "");
   eq_u("padded, not forced, so a copy does not join the rows", (unsigned)rc_row_wrap(&g, 1), RC_WRAP_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "aaaaaaaaaaaaaaaaaaaa");
   eq_u("forced by a full row", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
@@ -1900,7 +1743,6 @@ static void gm_wrap_suspect()
   put(&g, "aaaaaaaaaaaaaaaaaaaa");
   put(&g, "\033[1;11H\033[5X");
   eq_u("erasing short of the margin leaves it standing", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "aaaaaaaaaaaaaaaaaaaa");
   put(&g, "bbbbbbbbbbbbbbbbbbbb");
@@ -1908,7 +1750,6 @@ static void gm_wrap_suspect()
   eq_text(&g, 0, 4, "bbbb", "the scroll moved the content up");
   eq_u("with its reason", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
   eq_u("and the row that came in is not wrapped", (unsigned)rc_row_wrap(&g, 3), RC_WRAP_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "aaaaaaaaaaaaaaaaaaaa");
   put(&g, "\033[1;1H\033[L");
@@ -1916,20 +1757,17 @@ static void gm_wrap_suspect()
   eq_u("and the row it inserted has none", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_NONE, "");
   put(&g, "\033[1;1H\033[M");
   eq_u("DL carries it up too", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[2;4r");
   eq_u("a scroll region is counted nowhere", un(&g, RC_UN_DECSTBM), 0, "the slot is dead but kept in place");
   eq_u("and makes the model suspect nowhere", (unsigned)rc_model_suspect(&g), 0, "its rows are known");
   eq_u("with the region itself live", (unsigned)g.carried.regSet, 1, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[?1049h");
   eq_u("the alt switch is not counted as unmodelled", un(&g, RC_UN_ALTBUF), 0, "");
   eq_u("and does not make the model suspect", (unsigned)rc_model_suspect(&g), 0,
        "a repaint of the whole window is enough for a screen the model chose");
   eq_u("it is counted where it belongs", g.nAltSwitch, 1, "one switch taken");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[?1000h");
   eq_u("mouse tracking is no longer a refusal", un(&g, RC_UN_MOUSE), 0,
@@ -1938,7 +1776,6 @@ static void gm_wrap_suspect()
   eq_u("because it is stored", (unsigned)(g.carried.mouseModes & (1u << 1)), (unsigned)(1u << 1),
        "bit 1 is 1000; the mapping is mouseBit() and `?1000$p` reads the same bit");
   eq_u("and moves nothing", (unsigned)rc_model_suspect(&g), 0, "no repaint for a mode the screen never sees");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38:2:1:2:3mX");
   eq_u("a colon colour this build can name is no vote at all", un(&g, RC_UN_COLON), 0,
@@ -1947,17 +1784,14 @@ static void gm_wrap_suspect()
   eq_u("as colon, not as a mode set", un(&g, RC_UN_MODE), 0, "the two are different decisions");
   eq_u("and paints the text it carried", RC_CELLS(&g, 0)[0].ch, 'X', "only the colour is dropped");
   eq_u("which is not a reason to distrust the frame", (unsigned)rc_model_suspect(&g), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]0;t\007");
   eq_u("a title is counted where it belongs", un(&g, RC_UN_OSC_OTHER), 0, "it is acted on, not swallowed");
   eq_u("and sets nothing suspect", (unsigned)rc_model_suspect(&g), 0, "it changes no cell and moves no cursor");
 }
-
 static void gm_state_reset()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[?1049h");
   eq_u("the alt screen is live", (unsigned)g.alt, 1, "");
@@ -1993,7 +1827,6 @@ static void gm_state_reset()
        "MSFT SoftReset resets the active saved cursor state to {} (:3005-3013), whose default is row 1 / column 1");
   eq_u("and the cleared default column", (unsigned)g.cx, 0, "");
   eq_u("and no cells moved on the way", RC_CELLS(&g, 0)[0].ch, 'R', "");
-
   put(&g, "\033c");
   eq_u("RIS leaves the alt screen", (unsigned)g.alt, 0, "");
   eq_u("and homes the cursor", (unsigned)g.cy, 0, "");
@@ -2006,7 +1839,6 @@ static void gm_state_reset()
   eq_u("RIS drops G1 with it", (unsigned)g.carried.charset[1], 0, "#85: all four slots, not just the one ESC ( could reach");
   eq_u("and un-shifts GL", (unsigned)g.carried.gshift, 0,
        "leaving SO standing over a cleared slot would be a half-reset: the shift and its slots are one claim");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[2;4r");
   put(&g, "\033[3;5H\033]133;P\007");
@@ -2020,7 +1852,6 @@ static void gm_state_reset()
   put(&g, "\033[5;5H\033]133;P\007");
   eq_u("a row the region refused keeps its own mark", (unsigned)rc_row_mark(&g, 4), RC_PM_PROMPT, "");
   eq_u("and its own column", (unsigned)rc_mark_col(&g, 4), 4, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "A");
   {
@@ -2039,7 +1870,6 @@ static void gm_state_reset()
        RC_CELLS(&g, 0)[8].ch, "a stored glyph instead of a stored letter would print 'n' here");
   eq_u("twice over", RC_CELLS(&g, 0)[10].ch, RC_CELLS(&g, 0)[8].ch, "");
 }
-
 static void gm_argcap()
 {
   static RcGrid g;
@@ -2054,7 +1884,6 @@ static void gm_argcap()
   eq_u("and the drop left a number", (unsigned)g.nArgTrunc, 1,
        "#74: the limit is parity with upstream, the silence was not -- without this a caller cannot tell "
        "\"three parameters\" from \"forty and sixteen kept\"");
-
   char seq2[160] = "\033[";
   for (int i = 0; i < 19; i++) strcat(seq2, "1;");
   strcat(seq2, "H");
@@ -2067,14 +1896,12 @@ static void gm_argcap()
        "Render.h's rule: nothing that wants to outlive a resize belongs in the grid");
   putraw(&g, "\033[1;2;3H");
   eq_u("a list that fits costs nothing", (unsigned)g.nArgTrunc, 0, "the counter is not a sequence census");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[999999999999mX");
   eq_u("digits saturate", (unsigned)g.args[0], 65535, "deviation #3: no wrap to a small number");
   eq_u("an enormous SGR applies nothing", g.attr, 0x07, "not a code we know");
   eq_u("saturating is not truncating, so nothing was dropped", (unsigned)g.nArgTrunc, 0,
        "the two limits are different acts: one keeps a value, the other loses an argument");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "abcdefghij\033[1;6H");
   eq_u("setup: the cursor is at column 5", (unsigned)g.cx, 5, "fifteen columns are left");
@@ -2089,7 +1916,6 @@ static void gm_argcap()
   eq_text(&g, 0, 19, "abcdefghijklmnopqr", "ECH erases the cell in front of the cursor and reaches no further");
   eq_u("and does not walk off the end", (unsigned)g.cx, 19, "an erase moves nothing");
 }
-
 static void echo_eq(const char *what, RcGrid *g, const char *want, const char *ctx)
 {
   uint16_t u[RC_SGR_ECHO_MAX];
@@ -2106,19 +1932,16 @@ static void echo_eq(const char *what, RcGrid *g, const char *want, const char *c
   else printf("FAIL  %s: got %d units want %d  {%s}\n", what, n, w, ctx);
   g_fails++;
 }
-
 static void gm_echo(void)
 {
   static RcGrid g;
   uint16_t big[RC_SGR_ECHO_MAX];
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[31mred\033[0m plain");
   echo_eq("the SGR pairs, verbatim and in order", &g, "\033[31m\033[0m", "text is not echoed");
   eq_u("a take empties the accumulator", (unsigned)rc_sgr_pending(&g), 0, "");
   putraw(&g, "\033[32mg");
   echo_eq("the next chunk accumulates afresh", &g, "\033[32m", "no leftovers");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[1;1H\033[K\033[1;38;5;145m");
   echo_eq("cursor addressing and erase stay out", &g, "\033[1;38;5;145m",
@@ -2131,11 +1954,9 @@ static void gm_echo(void)
   echo_eq("RIS resets the attributes too", &g, "\033c", "");
   putraw(&g, "\0337");
   echo_eq("DECSC changes no attribute", &g, "", "");
-
   rc_reset(&g, 20, 4, 0x07);
   put1(&g, "\033[33m");
   echo_eq("a unit-at-a-time SGR echoes complete", &g, "\033[33m", "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033]0;title\033[31mX");
   echo_eq("an OSC abandoned at an ESC still echoes its introducer", &g, "\033[31m",
@@ -2149,7 +1970,6 @@ static void gm_echo(void)
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[31");
   echo_eq("an SGR that never dispatched is not echoed", &g, "", "still pending in the parser");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[31m");
   eq_u("pending units", (unsigned)rc_sgr_pending(&g), 5, "ESC [ 3 1 m");
@@ -2157,7 +1977,6 @@ static void gm_echo(void)
        "losing the echo loses parity, so the caller is told instead of the bytes being dropped");
   eq_u("and the pending count survives it", (unsigned)rc_sgr_pending(&g), 5, "");
   eq_u("a take that fits succeeds", (unsigned)rc_sgr_take(&g, big, 5), 5, "");
-
   rc_reset(&g, 20, 4, 0x07);
   char seq[256] = "\033[";
   for (int i = 0; i < 40; i++) strcat(seq, "1;");
@@ -2166,7 +1985,6 @@ static void gm_echo(void)
   eq_u("a sequence longer than the capture is not echoed", (unsigned)rc_sgr_pending(&g), 0,
        "half an SGR is worse than none");
   eq_u("and the drop is counted", (unsigned)g.nSgrDrop, 1, "visible in stats[16]");
-
   const int L = (int)strlen("\033[1;38;5;145;48;5;145m");
   rc_reset(&g, 20, 4, 0x07);
   for (int i = 0; i < 200; i++) putraw(&g, "\033[1;38;5;145;48;5;145m");
@@ -2175,7 +1993,6 @@ static void gm_echo(void)
   eq_u("the rest is counted", (unsigned)g.nSgrDrop, (unsigned)(200 - RC_SGR_ECHO_MAX / L),
        "unreachable while a chunk is one writer buffer: JLine hands over 1024 units");
 }
-
 static void gm_pending()
 {
   static RcGrid g;
@@ -2185,26 +2002,22 @@ static void gm_pending()
   eq_u("nothing painted yet", g.nCells, 0, "pending");
   put(&g, "H");
   eq_u("CSI H after resume", (unsigned)g.cx, 0, "cursor to home");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033");
   eq_u("a lone ESC", (unsigned)g.mode, RC_ESC, "waiting");
   put(&g, "[1;1HX");
   eq_text(&g, 0, 1, "X", "completed at the next chunk");
-
   rc_reset(&g, 20, 4, 0x07);
   put1(&g, "\033[31");
   eq_u("attr before the final byte", g.attr, 0x07, "SGR is applied at the final byte, not earlier");
   put1(&g, ";42mX");
   eq_u("SGR split between parameters", g.attr, 0x24, "red foreground, green background");
-
   rc_reset(&g, 20, 4, 0x07);
   put1(&g, "\033]0;ti");
   eq_u("OSC pending", (unsigned)g.mode, RC_OSC, "waiting for BEL or ST");
   put1(&g, "tle\007X");
   eq_text(&g, 0, 1, "X", "the OSC never reached the grid");
 }
-
 static void geo_wrap()
 {
   static RcGrid g;
@@ -2215,7 +2028,6 @@ static void geo_wrap()
   eq_u("immediate wrap y", (unsigned)g.cy, 1, "");
   put(&g, "A");
   eq_text(&g, 1, 1, "A", "wrapped text lands on row 1");
-
   const uint16_t wide = 0x4E00;
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "012345678");
@@ -2229,7 +2041,6 @@ static void geo_wrap()
   eq_u("wide back keeps the colour", RC_CELLS(&g, 1)[1].attr & 0xF0, RC_CELLS(&g, 1)[0].attr & 0xF0, "");
   eq_u("cursor after wide", (unsigned)g.cx, 2, "");
   eq_u("two columns charged", g.nCells, 11, "9 narrow + 1 wide");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "01234567");
   putu(&g, &wide, 1);
@@ -2238,14 +2049,12 @@ static void geo_wrap()
   eq_u("cursor wrapped after a full row", (unsigned)g.cx, 0, "");
   eq_u("row wrapped after a full row", (unsigned)g.cy, 1, "");
 }
-
 static void geo_decawm()
 {
   static RcGrid g;
   const uint16_t wide = 0x4E00;
   const uint16_t narrowAstral[2] = { 0xD834, 0xDD1E };
   struct RcReportItem it;
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?7l0123456789abc");
   eq_text(&g, 0, 10, "012345678c", "three characters past the margin overwrote the last cell");
@@ -2254,14 +2063,12 @@ static void geo_decawm()
   eq_u("the row claims no wrap", (unsigned)rc_row_wrap(&g, 0), (unsigned)RC_WRAP_NONE,
        "copy and export must not join a row the application ended");
   eq_u("the row below is blank", (unsigned)RC_CELLS(&g, 1)[0].ch, (unsigned)' ', "");
-
   put(&g, "\033[?7hZ");
   eq_u("the character that filled the row landed in it", (unsigned)RC_CELLS(&g, 0)[9].ch, (unsigned)'Z', "");
   eq_u("the row that had ended is forced", (unsigned)rc_row_wrap(&g, 0), (unsigned)RC_WRAP_FORCED, "");
   eq_u("cursor wrapped to the next row", (unsigned)g.cy, 1, "");
   put(&g, "Y");
   eq_text(&g, 1, 1, "Y", "and the next character starts it");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?7l012345678");
   eq_u("nine columns written", (unsigned)g.nCells, 9, "");
@@ -2274,7 +2081,6 @@ static void geo_decawm()
   eq_u("no pad claim", (unsigned)rc_row_wrap(&g, 0), (unsigned)RC_WRAP_NONE,
        "the row was not left short so a glyph could start the next one");
   eq_u("no row was started", (unsigned)g.cy, 0, "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?7l01234567");
   putu(&g, &wide, 1);
@@ -2289,7 +2095,6 @@ static void geo_decawm()
   eq_u("its partner went with it", (unsigned)RC_CELLS(&g, 0)[9].ch, (unsigned)' ', "");
   eq_u("no orphaned trailing bit", (unsigned)(RC_CELLS(&g, 0)[9].attr & RC_LVB_TRAILING), 0, "");
   eq_u("cursor on the last column", (unsigned)g.cx, 9, "");
-
   rc_reset(&g, 10, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "\033[1;1HA");
@@ -2298,7 +2103,6 @@ static void geo_decawm()
        "conhost trims the cluster the same way (Row.cpp's ReplaceCharacters)");
   eq_u("no stray trailing bit", (unsigned)(RC_CELLS(&g, 0)[1].attr & RC_LVB_TRAILING), 0,
        "left alone, it would be copied as part of a glyph that is no longer there");
-
   eq_u("the oracle widths U+1D11E as one column", (unsigned)rc_width(0x1D11E), 1,
        "this case is about the two-unit arm, and it only reaches that arm if the glyph is narrow");
   rc_reset(&g, 10, 3, 0x07);
@@ -2306,7 +2110,6 @@ static void geo_decawm()
   putu(&g, narrowAstral, 2);
   eq_u("neither half landed", (unsigned)RC_CELLS(&g, 0)[9].ch, (unsigned)' ', "");
   eq_u("and nothing wrapped to the next row", (unsigned)RC_CELLS(&g, 1)[0].ch, (unsigned)' ', "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?7$p");
   eq_u("one request, one reply", (unsigned)rc_report_pending(&g), 1, "");
@@ -2320,7 +2123,6 @@ static void geo_decawm()
   eq_u("and says reset", (unsigned)it.status, 2, "");
   eq_u("none of this voted in the census", (unsigned)g.nUnsupported[RC_UN_MODE], 0,
        "an answered query is not an unmodelled request");
-
   put(&g, "\033[?7l\033[!p\033[?7$p");
   rc_report_take(&g, &it);
   eq_u("DECSTR restores it", (unsigned)it.status, 1,
@@ -2328,7 +2130,6 @@ static void geo_decawm()
   put(&g, "\033[?7l\033c\033[?7$p");
   rc_report_take(&g, &it);
   eq_u("RIS restores it", (unsigned)it.status, 1, "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[7l\033[7h");
   eq_u("the two GATM spellings are counted as modes", (unsigned)g.nUnsupported[RC_UN_MODE], 2,
@@ -2337,14 +2138,12 @@ static void geo_decawm()
   put(&g, "0123456789");
   eq_u("so the row still wraps", (unsigned)rc_row_wrap(&g, 0), (unsigned)RC_WRAP_FORCED, "");
 }
-
 static void geo_wrap_wide_buffer(void)
 {
   static RcGrid g;
   static uint16_t u[2001];
   const uint16_t one = 'z';
   int i;
-
   rc_reset(&g, 2000, 3, 0x07);
   for (i = 0; i < 200; i++) u[i] = 'z';
   putu(&g, u, 200);
@@ -2355,7 +2154,6 @@ static void geo_wrap_wide_buffer(void)
   eq_u("column 120 is on the line too", RC_CELLS(&g, 0)[120].ch, 'z', "off screen, and still a cell");
   eq_u("column 199 is the last", RC_CELLS(&g, 0)[199].ch, 'z', "");
   eq_u("row 1 untouched", RC_CELLS(&g, 1)[0].ch, ' ', "no phantom wrapped row");
-
   for (i = 0; i < 1800; i++) u[i] = 'y';
   putu(&g, u, 1800);
   eq_u("filling the last column wraps at once", (unsigned)g.cx, 0, "the same rule geo_wrap pins on a 10-column row");
@@ -2366,7 +2164,6 @@ static void geo_wrap_wide_buffer(void)
   eq_u("the next cell starts that row", RC_CELLS(&g, 1)[0].ch, 'z', "wrapped at the buffer's edge");
   eq_u("and it did not scroll twice", (unsigned)g.cy, 1, "");
 }
-
 static void geo_surrogates()
 {
   const uint16_t pair[] = {0xD83D, 0xDE00};
@@ -2380,7 +2177,6 @@ static void geo_surrogates()
   eq_u("astral is wide", RC_CELLS(&g, 0)[0].attr & RC_LVB_LEADING, RC_LVB_LEADING,
        "U+1F600 is EAW W, so two columns as for CJK. The grid witness on a legacy console has the "
        "last word on this convention; RenderCheck only pins the rule we shipped with.");
-
   rc_reset(&g, 20, 3, 0x07);
   putu(&g, pair, 1);
   eq_u("a held high surrogate paints nothing", g.nCells, 0, "");
@@ -2389,7 +2185,6 @@ static void geo_surrogates()
   eq_u("completed on the next chunk", g.nCells, 2, "");
   eq_u("completed front", RC_CELLS(&g, 0)[0].ch, 0xD83D, "");
   eq_u("wantLow cleared on completion", g.wantLow, 0, "");
-
   rc_reset(&g, 20, 3, 0x07);
   putu(&g, pair, 1);
   putu(&g, &a, 1);
@@ -2398,16 +2193,14 @@ static void geo_surrogates()
        RC_LVB_TRAILING, "U+FFFD's own trailing cell, not a stray glyph");
   eq_u("the unit after a replacement still lands", RC_CELLS(&g, 0)[2].ch, 'A', "");
   eq_u("wantLow cleared", g.wantLow, 0, "");
-
   rc_reset(&g, 20, 3, 0x07);
   const uint16_t low = 0xDE00;
   putu(&g, &low, 1);
   eq_u("a lone low surrogate", RC_CELLS(&g, 0)[0].ch, 0xFFFD, "");
-
   rc_reset(&g, 20, 3, 0x07);
   {
-    static const uint16_t zero_a[2] = {0xDB40, 0xDD00};  /* U+E0100 VARIATION SELECTOR-17, Mn */
-    static const uint16_t zero_b[2] = {0xD834, 0xDD73};  /* U+1D173 MUSICAL SYMBOL BEGIN BEAM, Cf */
+    static const uint16_t zero_a[2] = {0xDB40, 0xDD00};
+    static const uint16_t zero_b[2] = {0xD834, 0xDD73};
     putu(&g, zero_a, 2);
     eq_u("a zero-width astral changes no cursor", (unsigned)g.cx, 0, "U+E0100 has width 0");
     eq_u("writes no cell", g.nCells, 0, "");
@@ -2419,14 +2212,12 @@ static void geo_surrogates()
     eq_u("nor is it counted", g.nAstral, 0, "");
   }
 }
-
 static void geo_census()
 {
   static RcGrid g;
   static char dump[1024];
   const int n = rc_census_count();
   int i, j, suspects = 0, slot = -1;
-
   eq_u("one row per slot", (unsigned)n, (unsigned)RC_UN_MAX, "the enum's own count, so a new slot must be appended with a row");
   dump[0] = 0;
   for (i = 0; i < n; i++)
@@ -2451,7 +2242,6 @@ static void geo_census()
        "this is the text a rollout reads; renaming one here has to rename it in Render.java's report and in "
        "NativeRenderer's UNMODELLED, and the live gate now checks the first of those at run time");
   eq_u("an out-of-range slot names nothing", (rc_census_name(RC_UN_MAX) == NULL) ? 1u : 0u, 1u, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[1;2:3m");
   eq_u("a sub-parameter no arm consumed is one vote", (unsigned)un(&g, RC_UN_COLON), 1,
@@ -2462,7 +2252,6 @@ static void geo_census()
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[1\\");
   eq_u("the unknown final still does", (unsigned)rc_model_suspect(&g), 1, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "]2004;1x");
   eq_u("a `]2004;` OSC is counted as the bracketed-paste request it is",
@@ -2474,7 +2263,6 @@ static void geo_census()
        "a mode this library does not own is inert, not unknown");
   eq_text(&g, 0, 1, "x", "the payload is consumed with the sequence, as every un-acted-on OSC's is");
 }
-
 struct OscFx
 {
   unsigned long un[RC_UN_MAX];
@@ -2485,7 +2273,6 @@ struct OscFx
   int cx, cy, attr, defAttr, titlePending, clipPending, nClip, nCwd;
   int semanticContent, semanticClearEol, taskbarState, taskbarProgress, taskbarSeen, lastExit, palTouched;
 };
-
 static void osc_fx_get(RcGrid *g, struct OscFx *f)
 {
   int i;
@@ -2504,7 +2291,6 @@ static void osc_fx_get(RcGrid *g, struct OscFx *f)
   f->taskbarState = g->carried.taskbarState; f->taskbarProgress = g->carried.taskbarProgress;
   f->taskbarSeen = g->carried.taskbarSeen; f->lastExit = g->lastExit; f->palTouched = g->carried.palTouched;
 }
-
 static void geo_osc_families()
 {
   static RcGrid g;
@@ -2527,7 +2313,6 @@ static void geo_osc_families()
   const int nf = rc_osc_family_count();
   const int np = (int)(sizeof probe / sizeof probe[0]);
   int i, j, k, owned = 0;
-
   for (i = 0; i < nf; i++)
   {
     const char *nm = rc_osc_family_name(i);
@@ -2543,7 +2328,6 @@ static void geo_osc_families()
   }
   eq_u("an out-of-range family names nothing", (rc_osc_family_name(nf) == NULL) ? 1u : 0u, 1u, "");
   eq_u("and owns nothing", (unsigned)rc_osc_family_owns(nf, 2), 0, "");
-
   for (i = 0; i <= 4096; i++)
   {
     int claimants = 0;
@@ -2562,7 +2346,6 @@ static void geo_osc_families()
   }
   eq_u("the table owns exactly the codes this gate feeds", (unsigned)owned, (unsigned)np,
        "the probe list is the extent of what the parser claims -- grow both together");
-
   for (k = 0; k < np; k++)
   {
     struct OscFx before, after;
@@ -2570,7 +2353,6 @@ static void geo_osc_families()
     for (j = 0; j < nf; j++) if (rc_osc_family_owns(j, probe[k].code)) claimants++;
     eq_u(S("code %d is spoken for by exactly one family", probe[k].code), (unsigned)claimants, 1,
          claimants ? "claimed twice above" : "no family owns it, so the tail counts it and the probe is silent");
-
     rc_reset(&g, 20, 3, 0x07);
     if (probe[k].setup) put(&g, probe[k].setup);
     osc_fx_get(&g, &before);
@@ -2586,7 +2368,6 @@ static void geo_osc_families()
          "nothing in the witness list moved: this handler acts on nothing and counts nothing");
   }
 }
-
 static void geo_scroll()
 {
   static RcGrid g;
@@ -2599,7 +2380,6 @@ static void geo_scroll()
   eq_u("scrolled fill char", RC_CELLS(&g, 1)[1].ch, ' ', "");
   eq_u("scrolled fill attr", RC_CELLS(&g, 1)[1].attr, 0x27, "the live attribute, not the default");
   eq_u("scrolls counted", g.nScrolls, 1, "");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "a\r\nb\r\nc");
   eq_text(&g, 2, 1, "c", "the third row is the bottom of a 3-row viewport");
@@ -2610,7 +2390,6 @@ static void geo_scroll()
   put(&g, "\033[A\033[2A");
   eq_u("CUU clamps at the top", (unsigned)g.cy, 0, "");
 }
-
 static void geo_erase()
 {
   static RcGrid g;
@@ -2625,12 +2404,10 @@ static void geo_erase()
   put(&g, "\033[1D\033[1K");
   eq_text(&g, 2, 2, "  ", "EL 1 clears from the line start through the cursor");
   eq_text(&g, 2, 4, "    ", "EL 1 leaves the rest of the row");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "AB\033[42m\033[2K");
   eq_text(&g, 0, 2, "  ", "EL 2 clears the whole row");
   eq_u("EL 2 attr", RC_CELLS(&g, 0)[9].attr, 0x27, "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "AB\r\nCD\033[2J");
   eq_text(&g, 0, 1, " ", "ED 2 clears the viewport");
@@ -2640,7 +2417,6 @@ static void geo_erase()
   rc_clear_dirty(&g);
   put(&g, "\033[2J");
   eq_u("ED 2 dirties every row", (unsigned)rc_row_dirty(&g, 2), 1, "the painter must repaint them all");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[1;3H");
@@ -2648,7 +2424,6 @@ static void geo_erase()
   put(&g, "\033[X");
   eq_text(&g, 0, 4, "AB D", "ECH erases one cell at the cursor and keeps the rest");
   eq_u("ECH attr", RC_CELLS(&g, 0)[2].attr, 0x07, "the live attribute, which is still the default");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[2;1H1234567890");
@@ -2659,7 +2434,6 @@ static void geo_erase()
   eq_text(&g, 1, 10, "", "ED 0 clears the rows below, every column of them");
   eq_text(&g, 2, 10, "", "including the last");
   eq_u("ED 0 left row 1 blank", RC_CELLS(&g, 1)[0].ch, ' ', "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[2;1H1234567890");
@@ -2671,7 +2445,6 @@ static void geo_erase()
   eq_text(&g, 2, 3, "XYZ", "rows below are not this erase");
   eq_u("ED 1 does not home the cursor", (unsigned)g.cx, 3, "form 2 homes; form 1 does not");
   eq_u("ED 1 leaves the cursor on its row", (unsigned)g.cy, 1, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "ABCDEFGHIJKLMNOP");
   put(&g, "\033[?69h\033[5;10s\033[1;7H\033[1K");
@@ -2690,14 +2463,12 @@ static void geo_erase()
   put(&g, "\033[?69h\033[5;10s\033[1;7H\033[?1K");
   eq_u("DECSEL 1 with a band still erases left of the band", RC_CELLS(&g, 0)[0].ch, ' ',
        "MSFT SelectiveEraseInLine FromBeginning starts at 0");
-
   const uint16_t wide = 0x4E00;
   rc_reset(&g, 10, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "\033[1;1H\033[2K");
   eq_u("erase kills TRAILING", RC_CELLS(&g, 0)[1].attr & RC_LVB_TRAILING, 0, "");
 }
-
 static void geo_cursor()
 {
   static RcGrid g;
@@ -2707,7 +2478,6 @@ static void geo_cursor()
   eq_text(&g, 0, 2, "AB", "the character is still there");
   put(&g, "\033[20D");
   eq_u("CUB clamps at 0", (unsigned)g.cx, 0, "");
-
   const uint16_t hira = 0x3042;
   rc_reset(&g, 20, 6, 0x07);
   putu(&g, &hira, 1);
@@ -2715,12 +2485,10 @@ static void geo_cursor()
   put(&g, "\b");
   eq_u("BS steps over the whole glyph", (unsigned)g.cx, 0, "not 1: cell 1 is a trailing half");
   eq_u("BS still erases nothing", RC_CELLS(&g, 0)[0].ch, 0x3042, "the move is not a delete");
-
   rc_reset(&g, 20, 6, 0x07);
   putu(&g, &hira, 1);
   put(&g, "\033[1D");
   eq_u("CUB 1 steps over the glyph too", (unsigned)g.cx, 0, "same rule, different door");
-
   rc_reset(&g, 20, 6, 0x07);
   putu(&g, &hira, 1);
   putu(&g, &hira, 1);
@@ -2732,7 +2500,6 @@ static void geo_cursor()
   eq_u("second BS steps over a glyph", (unsigned)g.cx, 2, "");
   put(&g, "\b");
   eq_u("third BS steps over the other", (unsigned)g.cx, 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   putu(&g, &hira, 1);
   putu(&g, &hira, 1);
@@ -2740,7 +2507,6 @@ static void geo_cursor()
   eq_u("CUB 3 lands on a leading half, which needs no adjust", (unsigned)g.cx, 2, "");
   put(&g, "\033[1D");
   eq_u("and CUB 1 from there crosses the glyph", (unsigned)g.cx, 0, "one adjustment is enough: a glyph is 2 columns");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "a\tb");
   eq_u("TAB snaps to a multiple of 8", RC_CELLS(&g, 0)[8].ch, 'b', "((x+8)>>3)<<3 from x=1");
@@ -2751,17 +2517,14 @@ static void geo_cursor()
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\t");
   eq_u("TAB from 0", (unsigned)g.cx, 8, "ConEmu never stays put");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "abc\rdef");
   eq_text(&g, 0, 3, "def", "CR folds the cursor back inside the line");
   put(&g, "\ngh");
   eq_text(&g, 1, 2, "gh", "LF folds the column: the newline goes to the console, and the console folds");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "abc\rdef\033Dij");
   eq_text(&g, 1, 5, "   ij", "but IND is not LF -- it moves down where it stands");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[3;5H");
   eq_u("CUP y", (unsigned)g.cy, 2, "1-based");
@@ -2774,7 +2537,6 @@ static void geo_cursor()
   eq_u("CUP takes 2 args, x", (unsigned)g.cx, 1, "2-1");
   put(&g, "\033[d\033[1;1H");
   eq_u("VPA alone keeps the column", (unsigned)g.cx, 0, "after home");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[s\033[6;9H\033[u");
   eq_u("CSI s/u x", (unsigned)g.cx, 0, "save then restore");
@@ -2782,7 +2544,6 @@ static void geo_cursor()
   put(&g, "\033[8;8H\033[7m\0338");
   eq_u("ESC 8 x", (unsigned)g.cx, 0, "ESC 7 saved (0,0); attributes are NOT saved");
   eq_u("ESC 8 keeps the SGR", g.attr, 0x4007, "ESC 7 saved the position, not the inverse bit");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[s\033[6;9H");
   eq_u("saved at home, moved away", (unsigned)g.cy, 5, "row");
@@ -2797,7 +2558,6 @@ static void geo_cursor()
   eq_u("the plain `CSI u` still restores", (unsigned)g.cy, 0, "xterm's DECRC carries no private marker");
   eq_u("both columns", (unsigned)g.cx, 0, "");
   eq_u("and a real restore is not counted", g.nUnsupported[RC_UN_MODE], 1, "still the one from the query");
-
   rc_reset(&g, 20, 6, 0x07);
   const unsigned supBefore = g.nUnsupported[RC_UN_SUP];
   put(&g, "\033[H\033[5G");
@@ -2805,7 +2565,6 @@ static void geo_cursor()
   put(&g, "\033[H\033[5`");
   eq_u("HPA is the same address as CHA", (unsigned)g.cx, 4, "the other spelling of an absolute column");
   eq_u("and HPA is not an unknown CSI", g.nUnsupported[RC_UN_SUP], supBefore, "both finals are this dispatch");
-
   put(&g, "\033[H\033[3a");
   eq_u("HPR moves the column", (unsigned)g.cx, 3, "`CSI 3a` from column 0");
   eq_u("and leaves the row alone", (unsigned)g.cy, 0, "");
@@ -2832,7 +2591,6 @@ static void geo_cursor()
   put(&g, "\033[3;5r\033[5;1H\033[2e");
   eq_u("a VPR aimed past a region near the bottom stops at the screen, not past it", (unsigned)g.cy, 5,
        "region rows 3..5, cursor on its bottom, asked for two more");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;10s");
   eq_u("setup: without origin the margin pair homes to the page corner", (unsigned)g.cx, 0,
@@ -2853,7 +2611,6 @@ static void geo_cursor()
        "left 4 + 3 - 1, the same arithmetic VPA uses on rows");
   put(&g, "\033[5`");
   eq_u("HPA under origin is the same column as CHA", (unsigned)g.cx, 8, "left 4 + 5 - 1");
-
   rc_reset(&g, 20, 8, 0x07);
   put(&g, "\033[?69h\033[5;10s\033[5G\033[8a");
   eq_u("setup: HPR left the band", (unsigned)g.cx, 12, "");
@@ -2861,7 +2618,6 @@ static void geo_cursor()
   eq_u("VPA without origin keeps an out-of-band column", (unsigned)g.cx, 12,
        "MSFT VerticalLinePositionAbsolute clampInMargins=false; CHA origin-off already uses the page");
   eq_u("VPA without origin still moved the row", (unsigned)g.cy, 2, "page-relative, gutter 0 + 3 - 1");
-
   rc_reset(&g, 20, 10, 0x07);
   put(&g, "\033[3;7r\033[?6h");
   eq_u("setup: origin homes onto the region top", (unsigned)g.cy, 2, "");
@@ -2872,7 +2628,6 @@ static void geo_cursor()
   eq_u("CHA under origin does not pull a VPR-escaped row back", (unsigned)g.cy, 9,
        "MSFT adaptDispatch.cpp:363-398 clamps an axis only if it started inside");
   eq_u("and still moved the column", (unsigned)g.cx, 2, "origin-on CHA is left + 3 - 1; no left margin here");
-
   rc_reset(&g, 20, 10, 0x07);
   put(&g, "\033[?69h\033[5;15s\033[?6h");
   eq_u("setup: origin plus a band homes onto the left margin", (unsigned)g.cx, 4, "");
@@ -2882,7 +2637,6 @@ static void geo_cursor()
   eq_u("VPA under origin keeps an HPR-escaped column", (unsigned)g.cx, 16,
        "the column started past the right margin, so it is not pulled back");
   eq_u("and still moved the row", (unsigned)g.cy, 2, "origin-on VPA from the region top");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
   eq_u("DECSCNM ?25 hides", (unsigned)g.carried.cursorVisible, 0, "");
@@ -2902,7 +2656,6 @@ static void geo_cursor()
        "OSC form, which asks for an executed paste and still has no surface here");
   eq_u("and the same sequence did set the bit", (unsigned)g.carried.bracketedPaste, 1,
        "a leg that only checks a count falling would also pass on a store that never happened");
-
   eq_u("DECSTBM counted", g.nUnsupported[RC_UN_DECSTBM], 0, "CSI r sets a region now; the slot is census padding");
   eq_u("DA answered instead of counted", g.nUnsupported[RC_UN_REPORT], 0, "a bare `CSI c` arms a reply now");
   eq_u("and armed exactly one reply", (unsigned)rc_report_pending(&g), 1, "two would leave bytes for the next reader");
@@ -2917,7 +2670,6 @@ static void geo_cursor()
   eq_u("DECSTBM painted nothing", g.nCells, 0, "modelled, and a region paints no cells");
   eq_u("and the region it asked for is live", (unsigned)g.carried.regSet, 1, "`CSI c` above is DA, not RIS");
 }
-
 static void geo_alt()
 {
   static RcGrid g;
@@ -2926,7 +2678,6 @@ static void geo_alt()
   rc_clear_dirty(&g);
   put(&g, "\033[2;6H");
   rc_clear_dirty(&g);
-
   put(&g, "\033[?1049h");
   eq_u("entered the alt", (unsigned)rc_in_alt(&g), 1, "");
   eq_text(&g, 0, 5, "     ", "it arrives blank, as MSFT's cleared buffer does");
@@ -2939,7 +2690,6 @@ static void geo_alt()
   eq_u("one switch counted", g.nAltSwitch, 1, "");
   eq_u("the model is not distrusted by its own switch", (unsigned)rc_model_suspect(&g), 0,
        "it knows which screen it is on; suspicion is for what it cannot model");
-
   put(&g, "\033[1;1Halt");
   eq_text(&g, 0, 3, "alt", "the alt is what is written to now");
   put(&g, "\033[?1049l");
@@ -2952,7 +2702,6 @@ static void geo_alt()
   eq_u("leaving dirties the viewport", (unsigned)rc_row_dirty(&g, 2), 1,
        "the alt overwrote those console rows; the main ones have to go back");
   eq_u("two switches, one each way", g.nAltSwitch, 2, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "zzz\r\n");
   put(&g, "\033[?47h\033[1;1Hq\033[?1047l");
@@ -2961,7 +2710,6 @@ static void geo_alt()
   eq_u("and the other way round", (unsigned)rc_in_alt(&g), 0, "");
   eq_text(&g, 0, 3, "zzz", "the row written to inside the alt is gone with it");
   eq_u("four switches", g.nAltSwitch, 4, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "keep\r\n");
   put(&g, "\033[?1049h\033[1;1Htemp\033[?1049h");
@@ -2969,7 +2717,6 @@ static void geo_alt()
   eq_u("and stays on the alt", (unsigned)rc_in_alt(&g), 1, "");
   put(&g, "\033[?1049l");
   eq_text(&g, 0, 4, "keep", "the main screen survived the alt's own replacement");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "abcd\r\n\r\n\r\n");
   put(&g, "\033[7\033[3;5H\033[?1049l");
@@ -2977,17 +2724,14 @@ static void geo_alt()
   eq_u("cursor unmoved by it: row", (unsigned)g.cy, 2, "ESC 7 saved (0,3); a restore would have moved it");
   eq_u("cursor unmoved by it: column", (unsigned)g.cx, 4, "");
   eq_u("and no switch was taken", g.nAltSwitch, 0, "a no-op is not an event");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[?1049h\033[?25l\033[?1049l");
   eq_u("hidden inside the alt, hidden outside", (unsigned)g.carried.cursorVisible, 0, "as upstream ships it");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "main\r\n\033[?1049h\033[1;1Hgone\r\nmore\033c");
   eq_u("RIS left the alt", (unsigned)rc_in_alt(&g), 0, "");
   eq_text(&g, 0, 4, "    ", "the reset took the main screen's rows with it, as upstream's does");
   eq_text(&g, 1, 4, "    ", "and the alt's text went with the alt instead of leaking here");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "1\r\n2\r\n3\r\n4");
   put(&g, "\r\n");
@@ -3006,7 +2750,6 @@ static void geo_alt()
   eq_text(&g, 0, 1, "2", "the alt's rows went with it; the main screen's are back where they were");
   eq_text(&g, 2, 1, "4", "");
   eq_text(&g, 3, 1, " ", "its own scrolled-in row, from before the switch");
-
   rc_reset_hist(&g, 20, 4, 4, 0x07);
   put(&g, "gutter\r\n\r\n\r\n\r\n");
   eq_u("a gutter row exists", (unsigned)g.pendingScrolls, 1, "setup");
@@ -3025,7 +2768,6 @@ static void geo_alt()
   eq_text(&g, 3, 6, "gutter", "and the scrollback above the alt is not part of its scroll");
   put(&g, "\033[?1049l");
   eq_text(&g, 3, 6, "gutter", "and it is still there afterwards");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[?1049h");
   rc_reset(&g, 40, 8, 0x07);
@@ -3034,7 +2776,6 @@ static void geo_alt()
   put(&g, "\033[?1049l");
   eq_u("and leaving an alt we never entered is still a no-op", g.nAltSwitch, 0, "");
 }
-
 static void geo_lines()
 {
   static RcGrid g;
@@ -3054,7 +2795,6 @@ static void geo_lines()
   eq_text(&g, 0, 3, "ccc", "DL 2 from the top");
   eq_text(&g, 1, 3, "   ", "the two blanks land at the bottom");
   eq_u("DL left row 3 blank", RC_CELLS(&g, 3)[0].ch, ' ', "");
-
   rc_reset(&g, 8, 4, 0x07);
   put(&g, "aaa\r\nbbb\r\nccc");
   put(&g, "\033[2;4H");
@@ -3067,7 +2807,6 @@ static void geo_lines()
   eq_u("IL homes it the same way", (unsigned)g.cx, 0, "");
   eq_u("on its own row", (unsigned)g.cy, 2, "");
   eq_text(&g, 1, 3, "ccc", "and pushed nothing that the cursor left behind");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[2;4r");
   put(&g, "\033[1;1H1\033[2;1H2\033[3;1H3\033[4;1H4\033[5;1H5");
@@ -3083,11 +2822,9 @@ static void geo_lines()
   eq_u("and its row", (unsigned)g.cy, 0, "");
   eq_text(&g, 0, 1, "1", "and nothing moved underneath it");
 }
-
 static void geo_tabs()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\t");
   eq_u("a tab from the margin reaches the first default stop", (unsigned)g.cx, 8, "columns 8, 16 (both references)");
@@ -3102,7 +2839,6 @@ static void geo_tabs()
   put(&g, "\033[1;9H\t");
   eq_u("a stop the cursor is standing on does not count", (unsigned)g.cx, 16,
        "the scan starts at cx+1 in both references");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[2I");
   eq_u("CHT of two lands two stops on", (unsigned)g.cx, 16, "`CSI Ps I`, Ps absent means one");
@@ -3117,7 +2853,6 @@ static void geo_tabs()
   put(&g, "\033[2Z");
   eq_u("two at once walks past it to column 0", (unsigned)g.cx, 0,
        "the walk has no stop to find below 8, and 0 is where MSFT's minColumn leaves it");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[1;6H\033H");
   eq_u("set tab stop leaves the cursor where it was", (unsigned)g.cx, 5, "`ESC H` does not move");
@@ -3126,7 +2861,6 @@ static void geo_tabs()
   put(&g, "\t");
   eq_u("while the default stop after it is still there", (unsigned)g.cx, 8,
        "MSFT materializes the defaults rather than replacing them (`_InitTabStopsForWidth`, :2799)");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[1;9H\033[0g\t");
   eq_u("clearing the stop under the cursor makes the next tab skip it", (unsigned)g.cx, 16, "`CSI 0g`");
@@ -3139,7 +2873,6 @@ static void geo_tabs()
   put(&g, "\033[5g\t");
   eq_u("DECST8C brings the every-8 defaults back", (unsigned)g.cx, 8,
        "the parameter value 5 means `SetEvery8Columns` (DispatchTypes.hpp:581)");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3g\033c\t");
   eq_u("RIS puts the defaults back", (unsigned)g.cx, 8,
@@ -3148,7 +2881,6 @@ static void geo_tabs()
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3g\033[!p\t");
   eq_u("DECSTR does not", (unsigned)g.cx, 19, "neither reference touches tabs on a soft reset (I37's family)");
-
   {
     static uint8_t keep[RC_MAX_COLS];
     int keepDefaults;
@@ -3203,7 +2935,6 @@ static void geo_tabs()
     eq_u("and DECST8C puts it back, resize included", (unsigned)g.carried.tabStop[24], 1,
          "the same column, the opposite answer, one `CSI 5g` apart");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[1;6H\033H\033[?1049h\033[1;1H");
   put(&g, "\t");
@@ -3211,7 +2942,6 @@ static void geo_tabs()
        "MSFT's table is on the terminal (:2649), ghostty's on the Terminal (Terminal.zig:56)");
   put(&g, "\033[?1049l");
   eq_u("and leaving it does not lose the stop either", (unsigned)g.cx, 5, "the same table, both ways");
-
   rc_reset(&g, 20, 4, 0x07);
   {
     static const uint16_t cjk = 0x4E00u;
@@ -3226,18 +2956,15 @@ static void geo_tabs()
        "I35's narrow-over-leading rule: a narrow write on a LEADING clears the TRAILING it orphaned");
   eq_u("and the cursor moves on by one", (unsigned)g.cx, 9, "the glyph it replaced was two columns wide");
 }
-
 static void geo_region()
 {
   static RcGrid g;
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[2;4r");
   eq_u("region live", (unsigned)g.carried.regSet, 1, "");
   eq_u("region top", (unsigned)g.carried.regTop, 1, "1-based parameters, counted from the viewport");
   eq_u("region bottom", (unsigned)g.carried.regBot, 3, "");
   eq_u("and a modelled sequence leaves the frame trusted", (unsigned)g.modelSuspect, 0, "");
-
   put(&g, "\033[H1\033[2;1H2\033[3;1H3\033[4;1H4\033[5;1H5");
   put(&g, "\033[4;1HX\n");
   eq_text(&g, 0, 1, "1", "the row above the region never moved");
@@ -3249,7 +2976,6 @@ static void geo_region()
   eq_u("a region scroll asks the console for nothing", (unsigned)g.pendingScrolls, 0,
        "only a whole-viewport scroll can be a window slide");
   eq_u("and is still counted as a scroll", g.nScrolls, 1, "");
-
   put(&g, "\033[3;2r");
   eq_u("top above bottom leaves the live region alone", (unsigned)g.carried.regSet, 1, "");
   eq_u("at its own top", (unsigned)g.carried.regTop, 1, "");
@@ -3268,12 +2994,10 @@ static void geo_region()
        "MSFT would ignore this whole request; the app asked for rows 4..end and that is what it gets");
   eq_u("top", (unsigned)g.carried.regTop, 3, "");
   eq_u("bottom is the viewport's last row", (unsigned)g.carried.regBot, 4, "");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[0;3r");
   eq_u("CSI 0;3r means CSI 1;3r: top", (unsigned)g.carried.regTop, 0, "");
   eq_u("and bottom", (unsigned)g.carried.regBot, 2, "");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[H1\033[2;1H2\033[3;1H3\033[4;1H4\033[5;1H5\033[2;4r\033[1;1H");
   put(&g, "\033[S");
@@ -3288,7 +3012,6 @@ static void geo_region()
   eq_text(&g, 2, 1, "3", "");
   eq_text(&g, 3, 1, "4", "");
   eq_u("SD moves no cursor either", (unsigned)g.cy, 0, "");
-
   put(&g, "\033[2;1H\033M");
   eq_text(&g, 1, 1, " ", "RI at the region top opened a blank there");
   eq_text(&g, 2, 1, " ", "and pushed the region down");
@@ -3296,7 +3019,6 @@ static void geo_region()
   eq_u("RI spent no window scroll", (unsigned)g.pendingScrolls, 0, "");
   put(&g, "\033[4;1H\033M");
   eq_u("RI below the region top is only a move", (unsigned)g.cy, 2, "");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[H1\033[2;1H2\033[3;1H3\033[4;1H4\033[5;1H5\033[2;4r");
   put(&g, "\033[1;1H\033[L");
@@ -3314,7 +3036,6 @@ static void geo_region()
   eq_text(&g, 3, 1, " ", "blanks the region's tail");
   eq_text(&g, 4, 1, "5", "and stops there: upstream fills dwSize.X * n cells from the cursor (Ansi.cpp:2152"
                          ") and would have written over this row");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[2;4r\033[1;3H");
   put(&g, "\033[10B");
@@ -3336,7 +3057,6 @@ static void geo_region()
        "this is jline's own startup write to a ConEmu (AbstractWindowsTerminal.java:181)");
   eq_u("and homes the column", (unsigned)g.cx, 0, "");
   eq_u("none of it scrolled", (unsigned)g.nScrolls, 0, "a clipped cursor move is not a line feed");
-
   rc_reset_hist(&g, 8, 3, 2, 0x07);
   put(&g, "\033[1;3r");
   eq_u("no region for a full-height request", (unsigned)g.carried.regSet, 0, "");
@@ -3352,7 +3072,6 @@ static void geo_region()
   eq_text(&g, 4, 1, " ", "with no one-row region the page-bottom LF blanked the row in place");
   eq_u("and asked the console to scroll", (unsigned)g.pendingScrolls, 1,
        "the one-row region trap never opens");
-
   rc_reset_hist(&g, 4, 4, 8, 0x07);
   put(&g, "\033[1;1Hr0\033[2;1Hr1\033[3;1Hr2\033[4;1Hr3");
   put(&g, "\033[3;1H\033[9M");
@@ -3367,7 +3086,6 @@ static void geo_region()
   eq_text(&g, 9, 4, "r1", "");
   eq_text(&g, 10, 4, "", "an insert taller than the space below blanks that space and nothing more");
   eq_text(&g, 11, 4, "", "");
-
   rc_reset(&g, 8, 4, 0x07);
   put(&g, "\033[3;5H\033[?1048h\033[1;1H");
   eq_u("moved away", (unsigned)g.cy, 0, "");
@@ -3377,7 +3095,6 @@ static void geo_region()
   put(&g, "\033[1;1H\033[7\033[2;2H\033[?1048h\033[8");
   eq_u("and DECSC finds the ?1048 save, not its own", (unsigned)g.cy, 1, "one slot, so the later save won");
   eq_u("in both columns", (unsigned)g.cx, 1, "XTermSaveRestoreCursor keeps one position, not two");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "\033[2;3r\033[?25l\033[1 qX\033c");
   eq_u("RIS cleared the region", (unsigned)g.carried.regSet, 0, "");
@@ -3399,20 +3116,17 @@ static void geo_region()
   eq_text(&g, 0, 1, "A", "and upstream gates that on ArgC == 0 (:3645)");
   eq_u("while the spelling it drops leaves one", g.nUnsupported[RC_UN_SUP], 1,
        "a parameter is enough to reach the same DumpUnknownEscape (:3650-3653) as a final nobody knows");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "A\033[?!p");
   eq_text(&g, 0, 1, "A", "`CSI ? ! p` resets nothing -- upstream's Pvt would read \"?!\"");
   eq_u("and the refusal is counted", g.nUnsupported[RC_UN_SUP], 1,
        "an unknown final with a body we did not run, exactly as the parameterised spelling above");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "\033[p\033[61p");
   eq_text(&g, 0, 1, " ", "and neither of them paints, moves or clears anything beyond that");
   eq_u("a bare `p` and `61p` are each counted", g.nUnsupported[RC_UN_SUP], 2, "neither is DECSTR");
   eq_u("counted without suspicion", (unsigned)g.modelSuspect, 0,
        "the reach is known-inert, so no full repaint is bought");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "\033[?12h\033[?7l\033[?1h\033[?2004h\033[?1000h\033[?1005l\033[?7h");
   eq_u("?12 is still counted as a mode", g.nUnsupported[RC_UN_MODE], 1,
@@ -3438,7 +3152,6 @@ static void geo_region()
     eq_u("turning it off is a store too", (unsigned)g.carried.bracketedPaste, 0, "");
     eq_u("and the answer follows", (unsigned)it.status, 2, "2 = not set, 1 = set: DEC's pair, and the only one this build sends");
   }
-
   eq_u("the mouse family is stored, not refused", g.nUnsupported[RC_UN_MOUSE], 0,
        "#81 rewrote this leg: the feed above sends `?1000h` and `?1005l`, and both are bits now");
   eq_u("?1000h set bit 1", (unsigned)(g.carried.mouseModes & (1u << 1)), (unsigned)(1u << 1), "");
@@ -3457,7 +3170,6 @@ static void geo_region()
        "refusing was the truth -- this assertion is the census noticing that the sentence changed");
   eq_u("and it still cannot make the frame suspect", (unsigned)g.modelSuspect, 0,
        "a walk over state this model owns is the opposite of an unknown reach");
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[4;3H");
   eq_u("setup: the cursor is where I put it", (unsigned)g.cy, 3, "");
@@ -3478,11 +3190,9 @@ static void geo_region()
   eq_u("the no-parameter form drops the region", (unsigned)g.carried.regSet, 0, "");
   eq_u("and homes as well, same dispatch", (unsigned)g.cy, 0u, "");
 }
-
 static void rebuild_consequences()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?25l");
   eq_u("setup: the stream hid the cursor", (unsigned)g.carried.cursorVisible, 0, "");
@@ -3498,7 +3208,6 @@ static void rebuild_consequences()
        "longer revokes `CSI ?25l` behind the app's back -- the #114 cursorKeys rule applied to the one "
        "field it had missed; before the fix rc_reset_hist forced the bit back to 1 and Paint's setVisible "
        "arm lit the host cursor while mode_status kept answering as if the hide were in force");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[2;4r\033[3;10s");
   eq_u("setup: the scroll band is armed", (unsigned)g.carried.regSet, 1, "");
@@ -3539,7 +3248,6 @@ static void rebuild_consequences()
   eq_u("a shrink to one window row drops the band", (unsigned)g.carried.regSet, 0,
        "after the rebase and clamp the band covers the whole (single-row) viewport, and a full-window "
        "band is no band -- same convention DECSTBM itself uses when the stream asks for the whole screen");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;16s");
   {
@@ -3564,7 +3272,6 @@ static void rebuild_consequences()
   }
   eq_u("readopt still clamps an origin-on cursor to the right margin", (unsigned)g.cx, 15,
        "origin on keeps the margin clamp");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[3;5HX");
   put(&g, "\033" "7");
@@ -3591,7 +3298,6 @@ static void rebuild_consequences()
   put(&g, "\033" "8");
   eq_u("a gutter-growing rebuild keeps the screen place", (unsigned)g.cy, 8,
        "the viewport moved down six rows, so saved viewport row 2 is absolute row 8 now");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;1Hr0\033[2;1Hr1\033[3;1Hr2\033[4;1Hr3\033[5;1Hr4");
   put(&g, "\033c");
@@ -3606,11 +3312,9 @@ static void rebuild_consequences()
        "flush pays it, and with a live handle scroll_up's onFlush arm pays it inside the RIS dispatch "
        "itself, because a full window of scrolls is exactly what fills the gutter");
 }
-
 static void status_bar()
 {
   static RcGrid g;
-
   rc_reset(&g, 8, 5, 0x07);
   put(&g, "\033[4;1HZ");
   put(&g, "\033" "7");
@@ -3620,7 +3324,6 @@ static void status_bar()
   eq_u("bottom", (unsigned)g.carried.regBot, 3, "");
   eq_u("and the caller came back from the save", (unsigned)g.cy, 3, "row 3, not the row the region ends on");
   eq_u("in the column it was in", (unsigned)g.cx, 1, "'Z' had already moved it one column right");
-
   put(&g, "\033[5;1HSTATUS");
   put(&g, "\033" "8");
   eq_text(&g, 4, 8, "STATUS  ", "the bar is the viewport's last row, written to its full width");
@@ -3630,7 +3333,6 @@ static void status_bar()
   eq_u("painting a status line scrolled nothing", (unsigned)g.nScrolls, 0, "");
   eq_u("and asked the console for no scroll", (unsigned)g.pendingScrolls, 0,
        "row 4 is outside the region, so writing it cannot move the window");
-
   rc_paint_done(&g);
   put(&g, "\033[1;1HA\033[2;1HB\033[3;1HC\033[4;1HD\n");
   eq_text(&g, 0, 1, "B", "the region scrolled under the cursor at its bottom edge");
@@ -3642,7 +3344,6 @@ static void status_bar()
        "a top-of-page region scroll is a page scroll, and the evicted line is history, not garbage");
   eq_u("and the bar's row owes a repaint", (unsigned)rc_row_dirty(&g, 4), 1,
        "it keeps its content but not its buffer row -- MSFT's static-band copy at :2476");
-
   put(&g, "\033" "7\033[1;1r\033" "8");
   eq_u("a one-row DECSTBM on the bar's region is refused", (unsigned)g.carried.regSet, 1,
        "all four oracles require top < bottom; the old csr(0,0) spelling must not create a one-row trap");
@@ -3653,7 +3354,6 @@ static void status_bar()
   put(&g, "\033" "7\033[r\033" "8");
   eq_u("the bare form is the reset", (unsigned)g.carried.regSet, 0, "");
   eq_u("and it moved nothing", (unsigned)g.cy, 3, "`CSI r` homes no cursor (Ansi.cpp:4146-4174)");
-
   static RcGrid g2;
   rc_reset(&g2, 20, 6, 0x07);
   put(&g2, "\033[1;1HAAAA\nBBBB\nCCCC\nDDDD");
@@ -3671,7 +3371,6 @@ static void status_bar()
   eq_u("the cursor stays on the last row", (unsigned)g2.cy, 5, "");
   eq_text(&g2, 5, 11, "========== ", "the bar's last row survived its own trailing newline");
 }
-
 static void geo_takeover()
 {
   static RcGrid g;
@@ -3693,13 +3392,11 @@ static void geo_takeover()
   put(&g, "\033[?1049l");
   eq_text(&g, 14, 1, "third", "leaving the alt restores the main screen row for row");
   eq_text(&g, 13, 1, "second", "");
-
   rc_reset_hist(&g, 20, 6, 14, 0x07);
   put(&g, "L1\nL2\nL3\nL4\nL5\nL6\nL7\nL8");
   eq_u("natural scrolling armed the takeover", (unsigned)g.pendingScrolls, 2, "");
   eq_text(&g, 14, 2, "L3", "the viewport's top row before the takeover");
   eq_u("the cursor is where the output stopped", (unsigned)g.cy, 19, "");
-
   put(&g, "\033[H");
   eq_u("the takeover banked the live viewport", (unsigned)g.pendingScrolls, 2 + 6,
        "rows 14..19 held content and the cursor sat below the top: six rows pushed");
@@ -3708,7 +3405,6 @@ static void geo_takeover()
   eq_text(&g, 19, 2, "  ", "");
   eq_u("and disarmed itself", (unsigned)g.carried.unpushed, 0, "");
   eq_u("the cursor homed", (unsigned)g.cy, 14, "");
-
   rc_paint_done(&g);
   put(&g, "\033[H");
   eq_u("a second home is a repaint, not a second push", (unsigned)g.pendingScrolls, 0, "");
@@ -3723,7 +3419,6 @@ static void geo_takeover()
   eq_u("an upward mid-screen jump charges nothing either", (unsigned)g.pendingScrolls, 0,
        "only the bare jump to the viewport's top is a takeover");
   eq_u("and it still moves the cursor", (unsigned)g.cy, 17, "");
-
   rc_paint_done(&g);
   put(&g, "\033[1;4r");
   put(&g, "\033[4;1HL9\r\nL10\r\nL11");
@@ -3740,20 +3435,17 @@ static void geo_takeover()
   eq_u("with the region gone the home banks again", (unsigned)g.pendingScrolls, debtWithRegion + 5,
        "the cursor sat on model row 18, so the bank is the five rows below the top");
 }
-
 static void geo_oracle_teeth()
 {
   static RcGrid g;
   static RcGrid saved;
   char msg[256];
   int viol;
-
   rc_reset_hist(&g, 6, 20, 4, 0x07);
   saved = g;
   viol = rc_validate_grid(&g, msg, (int) sizeof msg);
   g_checks++;
   if (viol) { g_fails++; printf("  FAIL oracle: a fresh, legal grid was reported dirty: %s\n", msg); }
-
   g.cx = g.cols;
   viol = rc_validate_grid(&g, msg, (int) sizeof msg);
   g_checks++;
@@ -3764,7 +3456,6 @@ static void geo_oracle_teeth()
     g_checks++;
     if (!strstr(msg, "cursor column")) { g_fails++; printf("  FAIL oracle named something else: %s\n", msg); }
   }
-
   g = saved;
   g.winRows = g.rows + 1;
   viol = rc_validate_grid(&g, msg, (int) sizeof msg);
@@ -3776,7 +3467,6 @@ static void geo_oracle_teeth()
     if (!strstr(msg, "winRows")) { g_fails++; printf("  FAIL oracle mis-named the tall window: %s\n", msg); }
   }
 }
-
 static void geo_mousemodes()
 {
   static RcGrid g;
@@ -3785,7 +3475,6 @@ static void geo_mousemodes()
   const int n = (int)(sizeof ID / sizeof ID[0]);
   char seq[24];
   int i;
-
   for (i = 0; i < n; i++)
   {
     rc_reset(&g, 20, 6, 0x07);
@@ -3800,7 +3489,6 @@ static void geo_mousemodes()
     eq_u(S("?%dh moves no cell", ID[i]), (unsigned)rc_model_suspect(&g), 0u,
          "no repaint for a mode the screen cannot show; the census is where an ask stays visible");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   for (i = 0; i < n; i++)
   {
@@ -3829,7 +3517,6 @@ static void geo_mousemodes()
     eq_u(S("  ...and back to 2 after `?%dl`", ID[i]), (unsigned)it.status, 2u,
          "the reset arm: a bit that could only be set would answer 2 forever and lie on the next prompt");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?1000h\033[?1002h\033[?1006h");
   eq_u("three modes at once", (unsigned)g.carried.mouseModes,
@@ -3839,14 +3526,12 @@ static void geo_mousemodes()
   put(&g, "\033[?1002l");
   eq_u("clearing the middle leaves the other two", (unsigned)g.carried.mouseModes,
        (unsigned)((1u << 1) | (1u << 6)), "the whole reason for bit-per-number");
-
   put(&g, "\033c");
   eq_u("RIS drops every mouse bit", (unsigned)g.carried.mouseModes, 0u,
        "power-up state, the same reasoning as bracketedPaste and inbandResize");
   put(&g, "\033[?1003h\033[!p");
   eq_u("DECSTR leaves it set", (unsigned)g.carried.mouseModes, (unsigned)(1u << 3),
        "MSFT's SoftReset names InsertReplace/Origin/AllowDECSLRM and no mouse mode (adaptDispatch.cpp:2989)");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?1001h");
   eq_u("?1001 is still refused", g.nUnsupported[RC_UN_MOUSE], 1u,
@@ -3855,7 +3540,6 @@ static void geo_mousemodes()
   eq_u("and it sets no bit", (unsigned)g.carried.mouseModes, 0u, "");
   eq_u("it votes the mouse bucket, not the mode one", g.nUnsupported[RC_UN_MODE], 0u,
        "a reader scanning the census for 'asked about the mouse' has to find it there");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?9$p\033[?1000$p\033[?1002$p\033[?1003$p\033[?1004$p"
           "\033[?1005$p\033[?1006$p\033[?1015$p\033[?1016$p");
@@ -3882,13 +3566,11 @@ static void geo_mousemodes()
   }
   grid_ok(&g, "geo_mousemodes");
 }
-
 static void geo_decrpm_unmodelled()
 {
   static RcGrid g;
   static const int UNMODELLED[] = { 12, 1034, 1048, 2000, 2027, 2031 };
   const int n = (int)(sizeof UNMODELLED / sizeof UNMODELLED[0]);
-
   rc_reset(&g, 20, 6, 0x07);
   for (int i = 0; i < n; i++)
   {
@@ -3916,7 +3598,6 @@ static void geo_decrpm_unmodelled()
          "the two facts are about different sequences, and neither is allowed to swallow the other");
     eq_u("while answering added no vote of its own", g.nUnsupported[RC_UN_MODE], 1, "");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?1h\033[?6h\033[?69h\033[?2004h\033[?2026h\033[?2048h\033[?1$p\033[?6$p\033[?69$p"
           "\033[?2004$p\033[?2026$p\033[?2048$p");
@@ -3940,12 +3621,10 @@ static void geo_decrpm_unmodelled()
   }
   grid_ok(&g, "geo_decrpm_silence");
 }
-
 static void geo_ckm()
 {
   static RcGrid g;
   struct RcReportItem it;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?1$p");
   eq_u("a fresh grid answers DECCKM at all", (unsigned)rc_report_pending(&g), 1u,
@@ -3954,27 +3633,23 @@ static void geo_ckm()
   eq_u("a fresh grid is reset, DEC's way (2)", (unsigned)it.status, 2u,
        "VT's power-up state for the cursor keys");
   eq_u("the id in the reply is the id asked", (unsigned)it.mode, 1u, "");
-
   put(&g, "\033[?1h\033[?1$p");
   eq_u("?1h answers set (1)", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 1u,
        "1 = set is #93's correction; a 2 here is the old inversion");
   put(&g, "\033[?1l\033[?1$p");
   eq_u("and ?1l answers reset again", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 2u,
        "a mode that only ever says 1 is a constant, not a state");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?1h");
   eq_u("the mode costs no cell", (unsigned)g.nCells, 0u, "DECCKM has no screen face in this model");
   eq_u("and no census vote, because it was acted on", g.nUnsupported[RC_UN_MODE], 0u,
        "a stored mode still voting MODE would tell the reader the terminal refused it");
-
   put(&g, "\033[?1h\033[!p\033[?1$p");
   eq_u("DECSTR leaves exactly one reply", (unsigned)rc_report_pending(&g), 1u, "");
   eq_u("DECSTR puts DECCKM back to reset", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 2u,
        "MSFT names CursorKey in SoftReset; a 1 here means the bit survived a reset that should have cleared it");
   put(&g, "\033[?1h\033c\033[?1$p");
   eq_u("RIS clears it too", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 2u, "as at power-up");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2$p");
   eq_u("DECANM answers now", (unsigned)rc_report_pending(&g), 1u,
@@ -3993,12 +3668,10 @@ static void geo_ckm()
        "the refusal to change parsing is still a refusal; answering the question is not");
   grid_ok(&g, "geo_ckm");
 }
-
 static void geo_deccolm()
 {
   static RcGrid g;
   struct RcReportItem it;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?3$p");
   eq_u("a fresh grid answers DECCOLM at all", (unsigned)rc_report_pending(&g), 1u,
@@ -4008,13 +3681,11 @@ static void geo_deccolm()
   eq_u("and the status is 4 = permanently reset", (unsigned)it.status, 4u,
        "1 would claim 132 columns are active; 2 would claim a mode this terminal will let you set."
        " Both are I26, and jline4 reads 4 (and only 4, of 1/2/3/4) as NOT_SUPPORTED");
-
   put(&g, "\033[?3h\033[?3$p");
   eq_u("?3h leaves the answer at 4", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 4u,
        "if this ever reads 1, something started storing a bit the painter cannot honour");
   put(&g, "\033[?3l\033[?3$p");
   eq_u("and ?3l leaves it at 4", (unsigned)(rc_report_take(&g, &it) ? it.status : -1), 4u, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?3h");
   eq_u("DECCOLM writes no cell", (unsigned)g.nCells, 0u, "a mode that resized the grid would resize the window");
@@ -4026,18 +3697,15 @@ static void geo_deccolm()
   eq_u("the reset votes too", g.nUnsupported[RC_UN_MODE], 2u, "");
   grid_ok(&g, "geo_deccolm");
 }
-
 static void geo_inband()
 {
   static RcGrid g, h2;
   struct RcReportItem it;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2048h");
   eq_u("storing the promise queues nothing", (unsigned)rc_report_pending(&g), 0,
        "the notice is about a change, not about the mode being asked for");
   eq_u("and no cell moved either", (unsigned)g.nCells, 0, "");
-
   rc_reset_hist(&h2, 20, 6, 18, 0x07);
   eq_u("the notice is taken", rc_notify_geometry(&h2), 1, "a queue with room says so");
   eq_u("exactly one entry", (unsigned)rc_report_pending(&h2), 1,
@@ -4062,7 +3730,6 @@ static void geo_inband()
     }
     eq_u("and the queue is empty again", (unsigned)rc_report_pending(&h2), 0, "");
   }
-
   rc_reset(&g, 20, 6, 0x07);
   for (int q = 0; q < RC_REPORT_MAX; q++) put(&g, "\033[?2026$p");
   eq_u("a queue full by its own stated depth", (unsigned)rc_report_pending(&g), (unsigned)RC_REPORT_MAX, "");
@@ -4074,7 +3741,6 @@ static void geo_inband()
   eq_u("once there is room the same call succeeds", rc_notify_geometry(&g), 1, "");
   eq_u("and nothing was lost by the wait", (unsigned)rc_report_pending(&g), 1, "");
   eq_u("a grid that is not there is refused, not crashed", rc_notify_geometry(NULL), 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2048h\033[!p\033[?2048$p");
   eq_u("DECSTR leaves exactly one answer", (unsigned)rc_report_pending(&g), 1,
@@ -4090,12 +3756,10 @@ static void geo_inband()
   eq_u("and it votes as a refused mode", un(&g, RC_UN_MODE), 1, "");
   grid_ok(&g, "geo_inband");
 }
-
 static void geo_margins()
 {
   static RcGrid g;
   struct RcReportItem it;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;16s");
   eq_u("DECLRMM on, then DECSLRM: the pair is stored", (unsigned)g.carried.marginSet, 1, "");
@@ -4108,7 +3772,6 @@ static void geo_margins()
   eq_u("on the first row", (unsigned)g.cy, 0, "");
   eq_u("and nothing in this cost a census vote", g.nUnsupported[RC_UN_MODE], 0,
        "a mode and a sequence that both have bodies must not read as refusals");
-
   put(&g, "\033[?69$p");
   eq_u("one request, one reply", (unsigned)rc_report_pending(&g), 1, "");
   rc_report_take(&g, &it);
@@ -4129,7 +3792,6 @@ static void geo_margins()
   eq_u("DECLRMM off drops the margin pair", (unsigned)g.carried.marginSet, 0, "MSFT adaptDispatch.cpp:1832-1834 and ghostty stream_terminal.zig:1635-1637 clear the margins");
   eq_u("left margin back to the page edge", (unsigned)g.carried.leftMargin, 0, "");
   eq_u("right margin back to the page edge", (unsigned)g.carried.rightMargin, (unsigned)(g.cols - 1), "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[5;16s");
   eq_u("with the mode off, `CSI 5;16s` sets no margin", (unsigned)g.carried.marginSet, 0,
@@ -4142,7 +3804,6 @@ static void geo_margins()
   put(&g, "\033[u");
   eq_u("and the save-cursor that mode 69 leaves behind is the one that walks back", (unsigned)g.cx, 0, "");
   eq_u("row and all", (unsigned)g.cy, 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;16s");
   put(&g, "\033[1;1H");
@@ -4158,7 +3819,6 @@ static void geo_margins()
   put(&g, "\033[99;99H");
   eq_u("a wild row is clamped to the last row", (unsigned)g.cy, 5, "");
   eq_u("and a wild column to the right margin", (unsigned)g.cx, 15, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[2;5r\033[?69h\033[5;16s\033[?6h");
   put(&g, "\033[1;1H");
@@ -4167,7 +3827,6 @@ static void geo_margins()
   put(&g, "\033[9;9H");
   eq_u("a row past the region stops at its bottom", (unsigned)g.cy, 4,
        "this is the band that differs from the viewport's, and the reason `?6` needs margins to be a witness");
-
   put(&g, "\033[1;2H");
   eq_u("the cursor is where the base says it is", (unsigned)g.cx, 5, "");
   eq_u("on the region's top row", (unsigned)g.cy, 1, "");
@@ -4180,7 +3839,6 @@ static void geo_margins()
   put(&g, "\033[1;20s");
   eq_u("a pair covering the whole page is cleared, not stored", (unsigned)g.carried.marginSet, 0,
        "MSFT: \"Client requests setting margins to the entire screen - clear them instead of setting them\"");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;1HABCDEFGHIJKLMNOPQRST");
   put(&g, "\033[?69h\033[5;16s");
@@ -4191,7 +3849,6 @@ static void geo_margins()
   eq_u("the cells left of the cursor survive", RC_CELLS(&g, 0)[5].ch, 'F', "");
   eq_u("and the untouched head of the row is still text", RC_CELLS(&g, 0)[0].ch, 'A',
        "EL 0 is from the cursor, so a left margin is not a request to erase what it hides");
-
   put(&g, "\033[?7l\033[1;15Hxyz");
   eq_u("with wrap off the cursor is pinned at the right margin", (unsigned)g.cx, 15, "");
   eq_u("the last glyph stands on the margin", RC_CELLS(&g, 0)[15].ch, 'z', "");
@@ -4218,14 +3875,12 @@ static void geo_margins()
     eq_u("the narrowed row claims a pad, not a forced wrap", (unsigned)RC_ST(&g, 0).wrap,
          (unsigned)RC_WRAP_PAD, "nothing reached the margin and ran off: the row was declined a glyph");
   }
-
   put(&g, "\033[?7h");
   put(&g, "\033[1;16Hab");
   eq_u("with wrap on, the row breaks at the margin", (unsigned)g.cy, 1, "the second character opened the next row");
   eq_u("inside the band, not at the page edge", (unsigned)g.cx, 5,
        "'a' hit the margin and claimed the wrap, 'b' was written at column 4 and advanced one");
   eq_u("and the narrow row claims its wrap", (unsigned)RC_ST(&g, 0).wrap, (unsigned)RC_WRAP_FORCED, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;10s\033[15G");
   eq_u("setup: CHA left the band", (unsigned)g.cx, 14, "origin off, page column 15");
@@ -4245,7 +3900,6 @@ static void geo_margins()
   eq_u("print left of the left margin stays put", RC_CELLS(&g, 0)[0].ch, 'B',
        "only a cursor past the right margin changes the wrap limit");
   eq_u("and does not jump to the band", (unsigned)g.cx, 1, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[2;4r\033[?69h\033[5;10s\033[20G");
   eq_u("setup: CHA to the page edge above the region", (unsigned)g.cy, 0, "DECSTBM 2..4, origin off");
@@ -4254,7 +3908,6 @@ static void geo_margins()
   eq_u("a wrap outside the region still homes onto the left margin", (unsigned)g.cx, 4,
        "ghostty printWrap Terminal.zig:1781; MSFT _DoLineFeed adaptDispatch.cpp:2438-2443 homes to 0 when the row is outside the vertical region — documented deviation, not I45");
   eq_u("and the glyph stood on the page edge", RC_CELLS(&g, 0)[19].ch, 'A', "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;10H");
   {
@@ -4280,14 +3933,12 @@ static void geo_margins()
   eq_u("and the orphan it created is healed", RC_CELLS(&g, 0)[10].attr & RC_LVB_TRAILING, 0u,
        "overwriting a pair's head must blank its tail (#66's rule, now seen from outside the margin)");
   grid_ok(&g, "a margin narrowed under a wide glyph");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;16s\033[3;9H\033[2L");
   eq_u("IL leaves the row where it was", (unsigned)g.cy, 2, "");
   eq_u("and homes the column to the left margin, not to 0", (unsigned)g.cx, 4, "#64 said `g->cx = 0` until #80");
   put(&g, "\033[2M");
   eq_u("DL agrees with IL about where home is", (unsigned)g.cx, 4, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[5;16s\033[?6h\033[3;8H\0337");
   eq_u("the saved position is the addressed one", (unsigned)g.cx, 11, "");
@@ -4300,7 +3951,6 @@ static void geo_margins()
        "MSFT stores IsOriginModeRelative with the position (:481) and restores it (:497)");
   eq_u("so the cursor lands where it was saved, not where the new base would put it", (unsigned)g.cx, 11,
        "with origin left off, the same column would be an address into the page instead");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?69h\033[?6h\033[5;16s");
   put(&g, "\033c");
@@ -4313,20 +3963,16 @@ static void geo_margins()
        "MSFT's SoftReset resets InsertReplace, Origin and AllowDECSLRM in one statement");
   eq_u("and DECOM", (unsigned)g.carried.originMode, 0, "");
   eq_u("and DECLRMM", (unsigned)g.carried.declrmm, 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[6h");
   eq_u("the standard spelling sets no origin", (unsigned)g.carried.originMode, 0,
        "`CSI 6 h` is DECSCRM in both references; `?6` is DECOM");
-
   grid_ok(&g, "geo_margins");
 }
-
 static void geo_windowops()
 {
   static RcGrid g;
   uint16_t out[RC_TITLE_MAX];
-
   rc_reset_hist(&g, 132, 37, 13, 0x07);
   put(&g, "\033[18t");
   eq_u("18t arms exactly one answer", (unsigned)rc_report_pending(&g), 1, "");
@@ -4354,7 +4000,6 @@ static void geo_windowops()
   eq_u("a parameter in front of the function is not the function either", (unsigned)rc_report_pending(&g), 0,
        "`CSI 1;18t` is a resize request's shape; the function is args[0]");
   eq_u("and that counts too", (unsigned)un(&g, RC_UN_REPORT), 2, "");
-
   rc_reset(&g, 80, 24, 0x07);
   put(&g, "\033[19t\033[14t\033[16t");
   eq_u("none of the three answers", (unsigned)rc_report_pending(&g), 0,
@@ -4362,7 +4007,6 @@ static void geo_windowops()
        "14t/16t have no pixel source here that is not a nominal constant");
   eq_u("and all three are counted", (unsigned)un(&g, RC_UN_REPORT), 3,
        "the count is how a rollout learns whether an application asked");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]0;first\007");
   eq_u("the title is pending", (unsigned)rc_title_pending(&g), 1, "setup");
@@ -4377,7 +4021,6 @@ static void geo_windowops()
        "restoring a title is the same act as setting one -- one sink, no second path to drift");
   eq_u("five units, as pushed", (unsigned)rc_title_take(&g, out, RC_TITLE_MAX), 5, "");
   eq_u("and they spell the pushed title", out[0], 'f', "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[23;2t");
   eq_u("a pop with an empty stack arms nothing", (unsigned)rc_title_pending(&g), 0,
@@ -4389,13 +4032,11 @@ static void geo_windowops()
        (unsigned)rc_title_pending(&g), 0, "length -1 is not the same fact as an empty title (RC_TITLE_MAX)");
   eq_u("and that pair is the one honest answer", (unsigned)un(&g, RC_UN_REPORT), 1,
        "the pop found no saved string");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]0;\007\033[22;1t\033[23;1t");
   eq_u("an empty OSC 0 is no title, so there is nothing to restore",
        (unsigned)rc_title_pending(&g), 0, "");
   eq_u("and the pop of what it saved refuses once", (unsigned)un(&g, RC_UN_REPORT), 1, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033]0;AAA\007\033[22;0t");
   put(&g, "\033]0;BBB\007\033[22;0t");
@@ -4414,7 +4055,6 @@ static void geo_windowops()
        "AAA was evicted, not forgotten-then-restored: a bounded ring is a decision, and this leg is where"
        " it is written down");
   eq_u("with nothing pending", (unsigned)rc_title_pending(&g), 0, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[22;3t");
   eq_u("`22;3t` is xterm-format, and is not swallowed silently", (unsigned)un(&g, RC_UN_REPORT), 1, "");
@@ -4422,11 +4062,9 @@ static void geo_windowops()
   eq_u("while 1 (title) is accepted, because the console's one string IS the title",
        (unsigned)un(&g, RC_UN_REPORT), 1, "no new vote from the accepted form");
 }
-
 static void geo_irm()
 {
   static RcGrid g;
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
   put(&g, "\033[1;2H\033[4hX");
@@ -4438,7 +4076,6 @@ static void geo_irm()
   eq_text(&g, 0, 8, "AXYZCD  ", "`4l` is back to overwriting: the cell under the cursor is replaced, not moved");
   eq_u("and the row's tail did not ride along", (unsigned)g.cx, 4, "one column for one glyph, no push");
   eq_u("IRM is the ANSI spelling, so neither 4h nor 4l is unknown", (unsigned)un(&g, RC_UN_MODE), 0, "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?25;7l");
   eq_u("sm list: cursor hidden", (unsigned)g.carried.cursorVisible, 0,
@@ -4467,7 +4104,6 @@ static void geo_irm()
     eq_u("and the reply is the ANSI spelling, not private", (unsigned)it.x, 0u,
          "MSFT ANSIStandardMode(20): CSI 20;1$y, no question mark");
   }
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "ABCD");
   put(&g, "\033[1;2H\033[?4hX");
@@ -4475,7 +4111,6 @@ static void geo_irm()
   eq_u("and insertMode stayed off", (unsigned)g.carried.insertMode, 0, "");
   eq_u("the private spelling is an unmodelled mode", (unsigned)un(&g, RC_UN_MODE), 1,
        "ghostty modes.zig: CSI 4 h = insert, CSI ?4 h = slow_scroll; this library has no DECSCLM surface");
-
   rc_reset(&g, 6, 3, 0x07);
   put(&g, "\033[4hABCDEF");
   eq_text(&g, 0, 6, "ABCDEF", "each glyph opened room for itself until the row was full, and the last one "
@@ -4484,7 +4119,6 @@ static void geo_irm()
   eq_text(&g, 0, 6, "ABCDZE", "E rode right over F, and F is gone: an insert that kept the row's length kept it");
   put(&g, "\033[1;6HY");
   eq_text(&g, 0, 6, "ABCDZY", "so the write overwrites the last cell instead of inserting zero columns");
-
   rc_reset(&g, 10, 3, 0x07);
   {
     const uint16_t wide = 0x3042;
@@ -4501,14 +4135,12 @@ static void geo_irm()
          (unsigned)RC_LVB_TRAILING, "");
     no_orphan(&g, 0, "an IRM write beside a wide glyph");
   }
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "ABCDEFGHIJKLMNOP");
   rc_clear_dirty(&g);
   put(&g, "\033[4h\033[1;5HZ");
   eq_u("an IRM write claims from the cursor", (unsigned)RC_LO(&g, 0), 4, "where its first changed cell is");
   eq_u("to the end of the row", (unsigned)RC_HI(&g, 0), 19, "P moved one column right, so the screen must hear about it");
-
   rc_reset(&g, 20, 6, 0x07);
   {
     struct RcReportItem it;
@@ -4529,7 +4161,6 @@ static void geo_irm()
          "ANSI 2026 does not exist; answering it would be inventing the spelling (the rest of the "
          "non-private field is #87's)");
   }
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[4hAB");
   put(&g, "\033[1;2H\033c");
@@ -4545,11 +4176,9 @@ static void geo_irm()
   put(&g, "\033[?1049l");
   eq_u("and leaving finds it where it was", (unsigned)g.carried.insertMode, 1, "");
 }
-
 static void geo_index_margins(void)
 {
   static RcGrid g;
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[1;1H\0336");
@@ -4559,13 +4188,11 @@ static void geo_index_margins(void)
        "BackIndex at the left margin scrolls the rectangle right");
   eq_u("decbi: A rode one column right", (unsigned)RC_CELLS(&g, 0)[1].ch, 'A', "");
   eq_u("decbi: H fell off the right edge", (unsigned)RC_CELLS(&g, 0)[7].ch, 'G', "");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[1;4H\0336");
   eq_u("decbi: away from the margin the cursor steps left", (unsigned)g.cx, 2, "");
   eq_text(&g, 0, 8, "ABCDEFGH", "the row is not a scroll");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[1;8H\0339");
@@ -4575,12 +4202,10 @@ static void geo_index_margins(void)
        "ForwardIndex at the right margin scrolls the rectangle left");
   eq_u("decfi: a blank opened at the right", (unsigned)RC_CELLS(&g, 0)[7].ch, ' ', "");
 }
-
 static void geo_decrqss(void)
 {
   static RcGrid g;
   struct RcReportItem it;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P$qm\033\\");
   eq_u("rqss: SGR arms a reply", (unsigned)rc_report_pending(&g), 1, "DCS $ q m");
@@ -4600,7 +4225,6 @@ static void geo_decrqss(void)
     eq_u("rqss: bold+underline+red survive the report", (unsigned)strcmp(sgr, "0;1;4;31m"), 0u,
          "the payload is the live pen, not a hardcoded reset");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P$q q\033\\");
   rc_report_take(&g, &it);
@@ -4612,7 +4236,6 @@ static void geo_decrqss(void)
   put(&g, "\033[1\"q\033P$q\"q\033\\");
   rc_report_take(&g, &it);
   eq_u("rqss: DECSCA 1 is protected", (unsigned)it.y, 1u, "MSFT adaptDispatch.cpp:4462");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[2;3r\033P$qr\033\\");
   eq_u("rqss: DECSTBM arms a reply", (unsigned)rc_report_pending(&g), 1, "");
@@ -4620,7 +4243,6 @@ static void geo_decrqss(void)
   eq_u("rqss: DECSTBM is valid", (unsigned)it.status, 1u, "");
   eq_u("rqss: the region top is in the payload", (unsigned)it.y, 2u, "1-based, as the setting itself is");
   eq_u("rqss: the region bottom is in the payload", (unsigned)it.x, 3u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P$q+\033\\");
   eq_u("rqss: unknown id still answers", (unsigned)rc_report_pending(&g), 1,
@@ -4628,11 +4250,9 @@ static void geo_decrqss(void)
   rc_report_take(&g, &it);
   eq_u("rqss: unknown is status 0", (unsigned)it.status, 0u, "not a vote in RC_UN_DCS");
   eq_u("rqss: unknown does not vote DCS", (unsigned)un(&g, RC_UN_DCS), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033Pq#0;2;0;0;0;0;1Y\033\\");
   eq_u("sixel is still a DCS discard", (unsigned)un(&g, RC_UN_DCS), 1, "only $ q is DECRQSS");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P$qm\033\\\033[31m");
   eq_u("rqss: a later SGR in the same chunk still leaves one reply", (unsigned)rc_report_pending(&g), 1, "");
@@ -4646,7 +4266,6 @@ static void geo_decrqss(void)
     rc_sgr_decrqss(&g, live, (int)sizeof live);
     eq_str("rqss: the live pen did move", live, "0;31m", "");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033Pxy$qm\033\\");
   eq_u("rqss: junk before $q is an ordinary DCS", (unsigned)un(&g, RC_UN_DCS), 1,
@@ -4658,13 +4277,11 @@ static void geo_decrqss(void)
   rc_report_take(&g, &it);
   eq_u("rqss: but the prefixed id is status 0", (unsigned)it.status, 0u, "1$qm is not m");
   eq_u("rqss: the prefix did not add a DCS vote", (unsigned)un(&g, RC_UN_DCS), 1, "still the xy$qm above");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033P$qm\007");
   eq_u("rqss: BEL does not terminate a DCS", (unsigned)rc_report_pending(&g), 0,
        "VT: only ST ends a DCS string; BEL is OSC-only");
   eq_u("rqss: and an unterminated DCS votes nothing yet", (unsigned)un(&g, RC_UN_DCS), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   for (int q = 0; q < RC_REPORT_MAX; q++) put(&g, "\033[?2026$p");
   eq_u("rqss: a queue full by its own stated depth", (unsigned)rc_report_pending(&g), (unsigned)RC_REPORT_MAX, "");
@@ -4682,11 +4299,9 @@ static void geo_decrqss(void)
     eq_u("rqss: and still carries the private byte", (unsigned)last.x, (unsigned)'?', "");
   }
 }
-
 static void geo_colon()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38;2;10:20:30m");
   const unsigned int flat = (unsigned)g.attr;
@@ -4702,7 +4317,6 @@ static void geo_colon()
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38;2;10;20;30m");
   eq_u("which is the attribute the semicolon spelling gives", (unsigned)g.attr, flat, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[38:5:146m");
   eq_u("`38:5:n` is the indexed form", (unsigned)g.sgr.fgKind, (unsigned)RC_CLR8B, "");
@@ -4713,7 +4327,6 @@ static void geo_colon()
   eq_u("background first", (unsigned)g.sgr.bg, 33, "");
   eq_u("foreground second", (unsigned)g.sgr.fg, 1, "");
   eq_u("and nothing about a parsed colour is a vote", (unsigned)un(&g, RC_UN_COLON), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[31m");
   const unsigned int red = (unsigned)g.attr;
@@ -4724,7 +4337,6 @@ static void geo_colon()
   put(&g, "\033[31m");
   eq_u("and the colour that follows still arrives", (unsigned)g.attr, red,
        "the refused arm consumes its own sub-parameters instead of leaking them into the loop");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[58;5;1m");
   eq_u("`58;5;1` does not set bold", (unsigned)g.sgr.bold, 0,
@@ -4734,7 +4346,6 @@ static void geo_colon()
   eq_u("and the colon form of the same thing is parsed, counted and inert", (unsigned)un(&g, RC_UN_COLON), 1,
        "no field exists for an underscore's colour, and inventing one nobody can read is the I26 shape");
   eq_u("with no attribute moved", (unsigned)g.sgr.bold, 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[4:3m");
   eq_u("`4:3` puts the underscore on", (unsigned)g.sgr.underline, 1, "the half of the request that is drawable");
@@ -4747,7 +4358,6 @@ static void geo_colon()
   eq_u("`4:0` turns it off, which is a request fully carried", (unsigned)g.sgr.underline, 0, "");
   eq_u("and costs nothing", (unsigned)un(&g, RC_UN_COLON), 0,
        "the sender asked for no underline and got no underline");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "abc\033[1;3H");
   eq_u("CUP still moves", (unsigned)g.cx, 2, "setup");
@@ -4760,7 +4370,6 @@ static void geo_colon()
   eq_u("a colon SGR is not suspected of anything", (unsigned)rc_model_suspect(&g), 0,
        "it is parsed and applied");
 }
-
 static void geo_edit()
 {
   static RcGrid g;
@@ -4783,13 +4392,11 @@ static void geo_edit()
   eq_text(&g, 0, 2, "A ", "an over-long DCH clears the row from the cursor and stops at the margin");
   eq_text(&g, 0, 8, "A       ", "nothing wrapped, nothing moved on the row below");
   eq_text(&g, 1, 1, " ", "row 1 never had anything on it, and still has nothing");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "ABCDEFGH");
   put(&g, "\033[1;8H\033[2@");
   eq_text(&g, 0, 7, "ABCDEFG", "ICH at the last column can only open the one cell left");
   eq_u("and paints nothing outside the row", RC_CELLS(&g, 0)[7].ch, ' ', "n clamps to cols-cx");
-
   const uint16_t wide = 0x3042;
   rc_reset(&g, 8, 3, 0x07);
   putu(&g, &wide, 1);
@@ -4808,7 +4415,6 @@ static void geo_edit()
   eq_u("trailing half at column 1", RC_CELLS(&g, 0)[1].attr & RC_LVB_TRAILING, RC_LVB_TRAILING, "");
   eq_u("and no third cell claims the code point", RC_CELLS(&g, 0)[2].ch, 'A', "");
   no_orphan(&g, 0, "DCH with both halves inside the shifted span");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "x");
   putu(&g, &wide, 1);
@@ -4816,7 +4422,6 @@ static void geo_edit()
   put(&g, "\033[1;3H\033[1@");
   eq_text(&g, 0, 6, "x   AB", "the glyph is destroyed whole and the tail still shifts one column");
   no_orphan(&g, 0, "ICH with the cursor on a trailing half");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "x");
   putu(&g, &wide, 1);
@@ -4824,7 +4429,6 @@ static void geo_edit()
   put(&g, "\033[1;2H\033[1P");
   eq_text(&g, 0, 5, "x AB", "the head goes with the erase and the tail that slid into it goes too");
   no_orphan(&g, 0, "DCH with the cursor on a leading half");
-
   rc_reset(&g, 8, 3, 0x07);
   {
     const uint16_t w1 = 0x4E00, w2 = 0x4E01;
@@ -4835,7 +4439,6 @@ static void geo_edit()
   eq_text(&g, 0, 4, "    ", "DCH 2 across a pair tail blanks both clipped pairs, not half of each");
   grid_ok(&g, "DCH 2 deleted across two wide pairs");
   no_orphan(&g, 0, "DCH 2 across a trailing half");
-
   rc_reset(&g, 8, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "AB");
@@ -4843,7 +4446,6 @@ static void geo_edit()
   eq_u("writing over a trailing half blanks the head", RC_CELLS(&g, 0)[0].ch, ' ', "");
   eq_u("and the new glyph stands where the cursor was", RC_CELLS(&g, 0)[1].ch, 'z', "");
   no_orphan(&g, 0, "a narrow cell written on a trailing half");
-
   rc_reset(&g, 8, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "AB");
@@ -4851,7 +4453,6 @@ static void geo_edit()
   putu(&g, &wide, 1);
   eq_u("the new glyph owns its own two cells", RC_CELLS(&g, 0)[1].attr & RC_LVB_LEADING, RC_LVB_LEADING, "");
   no_orphan(&g, 0, "a wide cell written over a pair");
-
   rc_reset(&g, 8, 3, 0x07);
   put(&g, "AAAAAAAA");
   put(&g, "\033[2;1HBBBBBBBB");
@@ -4862,14 +4463,12 @@ static void geo_edit()
   eq_u("and the row's wrap claim dropped with the margin", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_NONE, "");
   put(&g, "\033[2;1H\033[3X");
   eq_text(&g, 1, 8, "   BBBBB", "ECH counts cells from the cursor, on the row the cursor is on");
-
   rc_reset(&g, 8, 3, 0x07);
   putu(&g, &wide, 1);
   put(&g, "AB");
   put(&g, "\033[1;1H\033[1X");
   eq_text(&g, 0, 4, "  AB", "ECH takes the whole glyph when it would take half of one");
   no_orphan(&g, 0, "ECH over a leading half");
-
   rc_reset(&g, 8, 3, 0x07);
   eq_u("a fresh grid claims no shape", (unsigned)g.cursorShape, -1, "so the user's cursor height survives");
   put(&g, "\033[2 q");
@@ -4891,7 +4490,6 @@ static void geo_edit()
   put(&g, "\033[3 q");
   eq_u("blinking underline is kept as the parameter", (unsigned)g.cursorShape, 3,
        "3..6 all fold to the thin side in cursor_height(), because the console has two shapes, not six");
-
   put(&g, "\033[! q");
   eq_u("an interim of two bytes selects no cursor shape", (unsigned)g.cursorShape, 3,
        "unchanged from the leg above: Pvt would be \"!\", two bytes, and the arm wants length 1");
@@ -4900,7 +4498,6 @@ static void geo_edit()
   eq_u("a run of intermediates past the buffer still selects nothing", (unsigned)g.cursorShape, 3,
        "the extras are dropped as they are upstream, where a full Pvt stops appending (:1788)");
   eq_u("and counted once more", g.nUnsupported[RC_UN_SUP], 4, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "X\033[3b");
   eq_text(&g, 0, 4, "XXXX", "one write, three repeats");
@@ -4909,7 +4506,6 @@ static void geo_edit()
   eq_text(&g, 0, 20, "XXXX      XXXXXXXXXX", "REP fills the row to the margin");
   eq_text(&g, 1, 5, "XXXXX", "and wraps on to the next one, because it is text");
   eq_u("with the wrap claimed by the row that ran out", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "X");
   rc_clear_dirty(&g);
@@ -4926,20 +4522,17 @@ static void geo_edit()
   put(&g, "\033[?3b");
   eq_u("a private byte is not REP", (unsigned)g.cx, 3, "upstream gates the whole case on !PvtLen (:3072)");
   eq_u("and it is counted as inert rather than unknown", g.nUnsupported[RC_UN_MODE], 1, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[1;3H\033[2b");
   eq_u("before anything is written, REP has no glyph to repeat", (unsigned)g.cx, 2,
        "ghostty previous_char is null and printRepeat orelse returns; MSFT starts _lastPrintedChar as NUL");
   eq_u("and damages nothing", (unsigned)rc_row_dirty(&g, 0), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "X\033c");
   rc_clear_dirty(&g);
   put(&g, "\033[2b");
   eq_u("RIS forgets the glyph REP would repeat", (unsigned)g.cx, 0, "ghostty fullReset clears previous_char; MSFT ESC c clears the last char");
   eq_u("and damages nothing after the reset", (unsigned)rc_row_dirty(&g, 0), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033(0q");
   eq_u("the drawing set remaps the glyph", RC_CELLS(&g, 0)[0].ch, 0x2500, "`ESC ( 0` then q");
@@ -4949,7 +4542,6 @@ static void geo_edit()
   eq_u("leaving the set shows what was remembered: the letter", RC_CELLS(&g, 0)[3].ch, 'q',
        "the code point is stored before the charset is applied, so a repeat after `ESC ( B` is plain text");
   eq_u("one letter per repeat", RC_CELLS(&g, 0)[4].ch, 'q', "");
-
   rc_reset(&g, 20, 4, 0x07);
   {
     uint16_t w = 0x4E00;
@@ -4961,7 +4553,6 @@ static void geo_edit()
        (unsigned)RC_LVB_LEADING, "otherwise half a glyph paints");
   eq_u("its partner trailing", (unsigned)(RC_CELLS(&g, 0)[5].attr & RC_LVB_TRAILING),
        (unsigned)RC_LVB_TRAILING, "");
-
   rc_reset(&g, 20, 4, 0x07);
   {
     const uint16_t astral[2] = { 0xD83D, 0xDE00 };
@@ -4973,18 +4564,15 @@ static void geo_edit()
        "upstream's m_LastWrittenChar is one wchar_t, so a repeat there is the same half twice");
   eq_u("low half second", RC_CELLS(&g, 0)[3].ch, lo, "");
 }
-
 static void putu_wide(RcGrid *g)
 {
   const uint16_t u[6] = { 0x4E2D, 0x6587, 'a', 'b' };
   rc_feed(g, u, 4);
   grid_ok(g, "a uint16 feed");
 }
-
 static void geo_jline_stream()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033(0jklmnqtuvwx\033(Bz");
   const unsigned box[11] = { 0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x2500,
@@ -4993,14 +4581,12 @@ static void geo_jline_stream()
     eq_u(S("jline box letter %d draws its glyph", i + 1), RC_CELLS(&g, 0)[i].ch, box[i], "");
   eq_u("and `ESC ( B` closes the set, so the letter after it is text", RC_CELLS(&g, 0)[11].ch, 'z',
        "otherwise a plain 'z' would silently become a greater-or-equal");
-
   rc_reset(&g, 32, 3, 0x07);
   put(&g, "select * from dual;");
   put(&g, "\033[5Dv$session\033[4P;\010\010\010");
   eq_text(&g, 0, 26, "select * from v$session;  ", "jline's own redraw lands the line it meant");
   eq_u("with the cursor on the column jline asked for", (unsigned)g.cx, 21, "");
   eq_text(&g, 1, 3, "   ", "and nothing above or below it moved");
-
   rc_reset(&g, 32, 3, 0x07);
   putu_wide(&g);
   eq_u("the seed leaves the cursor on column 6", (unsigned)g.cx, 6, "");
@@ -5012,11 +4598,9 @@ static void geo_jline_stream()
   eq_u("the rewrite overwrites the first glyph", RC_CELLS(&g, 0)[0].ch, 'X', "");
   eq_u("and leaves the second one standing", RC_CELLS(&g, 0)[2].ch, 0x6587, "");
 }
-
 static void geo_ftcs()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "abcde");
   put(&g, "\033]133;A\007$ ");
@@ -5026,7 +4610,6 @@ static void geo_ftcs()
   eq_u("at the column it starts on", (unsigned)rc_mark_col(&g, 1), 0, "");
   eq_u("the row it left is not marked", (unsigned)rc_row_mark(&g, 0), RC_PM_NONE, "");
   eq_text(&g, 0, 5, "abcde", "and the CR touched no cell on it");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007");
   eq_u("at the margin nothing is consumed", (unsigned)g.cy, 0, "");
@@ -5039,14 +4622,12 @@ static void geo_ftcs()
   put(&g, "\033]133;A\007");
   eq_u("a later prompt does not steal the verdict", (unsigned)rc_row_mark(&g, 0), RC_PM_ERROR,
        "that command's text is still on the row");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007$ \033]133;B\007ls\r\n");
   eq_u("Enter inside B's input marks the next row a continuation", (unsigned)rc_row_mark(&g, 1),
        RC_PM_CONTINUATION, "a wrapped prompt and an entered one are the same kind of row");
   put(&g, "\033]133;P\007");
   eq_u("a primary prompt overwrites that guess", (unsigned)rc_row_mark(&g, 1), RC_PM_PROMPT, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007$ \033]133;B\007");
   eq_u("B marks no row", (unsigned)rc_prompt_marks(&g), 1, "the row keeps the prompt it began with");
@@ -5061,7 +4642,6 @@ static void geo_ftcs()
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007$ \033]133;B\007\r\n");
   eq_u("whereas B's carries on down", (unsigned)rc_row_mark(&g, 1), RC_PM_CONTINUATION, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007>>> \033]133;C\007");
   eq_u("C mid-row leaves the prompt alone", (unsigned)rc_row_mark(&g, 0), RC_PM_PROMPT, "column 4, not column 0");
@@ -5077,7 +4657,6 @@ static void geo_ftcs()
   put(&g, "\r\n");
   eq_u("and output running past a row claims nothing", (unsigned)rc_row_mark(&g, 2), RC_PM_NONE,
        "C's state is output, so this is a command's answer, not a prompt's second line");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007$ ");
   put(&g, "\033]133;B\007ls\r\n");
@@ -5089,12 +4668,10 @@ static void geo_ftcs()
   eq_u("with its code", (unsigned)rc_last_exit(&g), 0, "");
   eq_u("the search stopped there", (unsigned)rc_prompt_marks(&g), 2,
        "the prompt and the continuation Enter left behind -- and only the first was answered");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;D;7\007");
   eq_u("a verdict with nothing above it to mark records the code", (unsigned)rc_last_exit(&g), 7, "");
   eq_u("and lays no mark", (unsigned)rc_prompt_marks(&g), 0, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007");
   put(&g, "\033]133;D\007");
@@ -5115,14 +4692,12 @@ static void geo_ftcs()
        (unsigned)RC_EXIT_UNPARSABLE, "");
   put(&g, "\033]133;D;0;aid=x\007");
   eq_u("options after the code do not hide it", (unsigned)rc_last_exit(&g), 0, "the code is the second field, unkeyed");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[4;1Hxx");
   put(&g, "\033]133;A\007$ ");
   eq_u("a fresh line at the bottom scrolls the viewport", (unsigned)rc_row_mark(&g, 3), RC_PM_PROMPT, "");
   eq_text(&g, 3, 2, "$ ", "and the prompt text follows the cursor there");
   eq_u("the row that came in from the buffer knows nothing", (unsigned)rc_row_mark(&g, 0), RC_PM_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3;1H\033]133;P\007cmd");
   put(&g, "\033[2;1H\033[1L");
@@ -5133,7 +4708,6 @@ static void geo_ftcs()
   put(&g, "\033[2;1H\033[1M");
   eq_u("deleting a row above brings the prompt back", (unsigned)rc_row_mark(&g, 2), RC_PM_PROMPT, "");
   eq_text(&g, 2, 3, "cmd", "with its text");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3;5H\033]133;P\007");
   eq_u("a prompt made mid-row", (unsigned)rc_row_mark(&g, 2), RC_PM_PROMPT, "");
@@ -5146,7 +4720,6 @@ static void geo_ftcs()
   eq_u("inserting it back down carries it down", (unsigned)rc_mark_col(&g, 2), 4,
        "the guard is the shape, not the direction");
   eq_u("while the row that came in has neither", (unsigned)rc_row_mark(&g, 1), RC_PM_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033[3;1H\033]133;A\007");
   eq_u("the main screen has a prompt on row 2", (unsigned)rc_row_mark(&g, 2), RC_PM_PROMPT, "");
@@ -5161,7 +4734,6 @@ static void geo_ftcs()
   eq_u("leaving restores the prompt the user had", (unsigned)rc_row_mark(&g, 2), RC_PM_PROMPT,
        "the verdict a shell waits for may arrive after the program exits");
   eq_u("and the alt's own mark goes with the alt", (unsigned)rc_row_mark(&g, 0), RC_PM_NONE, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A\007");
   eq_u("marked before the adopt", (unsigned)rc_row_mark(&g, 0), RC_PM_PROMPT, "");
@@ -5169,7 +4741,6 @@ static void geo_ftcs()
   eq_u("an adopt forgets the marks", (unsigned)rc_row_mark(&g, 0), RC_PM_NONE, "");
   eq_u("and the column with them", (unsigned)rc_mark_col(&g, 0), 0, "");
 }
-
 static void geo_sgr_bits()
 {
   static RcGrid g;
@@ -5184,7 +4755,6 @@ static void geo_sgr_bits()
        RC_LVB_UNDERSCORE, "only SGR 0 clears it");
   eq_u("the cell painted before 39/49 keeps it too", RC_CELLS(&g, 0)[0].attr, 0x8007, "0x07 + underline");
   eq_u("the cell painted after 39/49", RC_CELLS(&g, 0)[1].attr, 0x8007, "underline is still set");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[1;31m");
   eq_u("bold red", g.attr & 0x0F, 0x0C, "dark red | FOREGROUND_INTENSITY");
@@ -5192,19 +4762,16 @@ static void geo_sgr_bits()
   eq_u("plain red", g.attr & 0x0F, 0x04, "");
   put(&g, "\033[1;101m");
   eq_u("bold with a bright background", g.attr & 0x0F, 0x04, "brightBack steals the intensity bit");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[91m");
   eq_u("bright fg 91", g.attr & 0x0F, 0x0C, "red + intensity");
   put(&g, "\033[0;101m");
   eq_u("bright bg 101", g.attr & 0xF0, 0xC0, "");
-
   rc_reset(&g, 20, 3, 0x8007);
   eq_u("underscore seeded from the default", g.attr, 0x8007, "DisplayParm::Reset seeds colours only");
   put(&g, "\033[0mX");
   eq_u("SGR 0 drops it", g.attr, 0x07, "measured upstream behaviour");
   eq_u("the painted cell uses the cleared attribute", RC_CELLS(&g, 0)[0].attr, 0x07, "");
-
   rc_reset(&g, 20, 3, 0x07);
   put(&g, "\033[48;5;300mX");
   unsigned masked = g.attr;
@@ -5212,7 +4779,6 @@ static void geo_sgr_bits()
   put(&g, "\033[48;5;44mX");
   eq_u("index masked to 8 bits", masked, g.attr, "300 & 0xFF = 44, so the two must paint alike");
 }
-
 static void geo_damage()
 {
   static RcGrid g;
@@ -5233,7 +4799,6 @@ static void geo_damage()
   put(&g, "\033[6;1H\033[2K");
   eq_u("ED/EL dirties its own row", (unsigned)rc_row_dirty(&g, 5), 1, "");
   eq_u("and not its neighbour", (unsigned)rc_row_dirty(&g, 4), 0, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[1;11HX");
   eq_span(&g, 0, 10, 10, "one glyph damages one column");
@@ -5272,7 +4837,6 @@ static void geo_damage()
   put(&g, "ab");
   eq_span(&g, 0, 19, 19, "only the column the row had room for");
   eq_span(&g, 1, 0, 0, "the wrap put the next glyph on the following row");
-
   rc_clear_dirty(&g);
   {
     uint16_t w = 0x4E00;
@@ -5280,7 +4844,6 @@ static void geo_damage()
     putu(&g, &w, 1);
     eq_span(&g, 0, 9, 10, "a wide glyph claims both of its cells, or half of it paints");
   }
-
   rc_clear_dirty(&g);
   put(&g, "\033[2J");
   for (int r = 0; r < 6; r++) eq_full(&g, r, "ED 2 cannot name its columns, so it says the whole row");
@@ -5290,7 +4853,6 @@ static void geo_damage()
   rc_clear_dirty(&g);
   put(&g, "\033[3;1H\033[2M");
   for (int r = 0; r < 6; r++) eq_full(&g, r, "DL likewise");
-
   rc_reset_hist(&g, 20, 6, 4, 0x07);
   put(&g, "\033[1;1HTOP");
   eq_u("the setup damaged the viewport's top row", (unsigned)rc_row_dirty(&g, 4), 1u, "TOP painted");
@@ -5311,21 +4873,18 @@ static void geo_damage()
     eq_u("and leaves every gutter row's damage alone", after, gutterMask,
          "align_grid reads [winT, winT+winRows) and never the scrollback above it");
   }
-
   put(&g, "\033[4;1Hn");
   unsigned now = 0;
   for (int r = 0; r < 10; r++) now |= (unsigned)rc_row_dirty(&g, r) << r;
   eq_u("a fresh chunk after an adopt damages its own row only", now, (1u << 3) | (1u << 7),
        "row 7 is the new text; row 3 is the gutter damage the adopt was told not to touch");
 }
-
 static void sync_output()
 {
   static RcGrid g;
   rc_reset(&g, 20, 6, 0x07);
   eq_u("no region after a reset", (unsigned)g.sync, 0, "the census and the bit both come from rc_reset's memset");
   eq_u("and nothing counted", g.nSyncEngages, 0u, "");
-
   put(&g, "\033[?2026h");
   eq_u("BSU opens the region", (unsigned)g.sync, 1, "");
   eq_u("and is counted as one region", g.nSyncEngages, 1u, "");
@@ -5334,7 +4893,6 @@ static void sync_output()
   eq_u("a nested BSU does not stack", (unsigned)g.sync, 1, "xterm has no depth: the first ESU ends the region");
   eq_u("it counts", g.nSyncNested, 1u, "");
   eq_u("and does not open a second region", g.nSyncEngages, 1u, "the denominator stays honest");
-
   put(&g, "ab");
   eq_u("the region's writes are dirty", (unsigned)rc_row_dirty(&g, 0), 1, "");
   eq_u("and the bit does not consume them", (unsigned)g.sync, 1, "the model has no console to hold for");
@@ -5342,17 +4900,14 @@ static void sync_output()
   eq_u("ESU closes the region", (unsigned)g.sync, 0, "");
   eq_u("leaving the damage exactly where the seam left it", (unsigned)rc_row_dirty(&g, 0), 1,
        "this is the whole deferral contract: the next flush repaints what the region accumulated");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033[?2026l");
   eq_u("an ESU nobody armed changes nothing", (unsigned)g.sync, 0, "inert, not an error");
   eq_u("and opens no region to be counted against", g.nSyncEngages, 0u, "");
-
   put(&g, "\033[?2026h\033[6n");
   eq_u("a query inside a region still arms its reply", (unsigned)rc_report_pending(&g), 1u, "");
   eq_u("and arming it does not end the region", (unsigned)g.sync, 1, "");
   while (rc_report_pending(&g) > 0) { rc_report_take(&g, NULL); rc_report_result(&g, 1); }
-
   put(&g, "\033[?2026h");
   eq_u("the region is the one from the query leg, not a second", (unsigned)g.sync, 1, "nested");
   put(&g, "\033c");
@@ -5365,12 +4920,10 @@ static void sync_output()
   eq_u("three BSUs, two openings", g.nSyncEngages, 2u,
        "the third was nested, and a reset closes a region without being an ESU or an engage -- the census "
        "counts what the application asked for, not what the mode ended up doing about it");
-
   rc_reset(&g, 20, 6, 0x07);
   eq_u("the family reads back clean after a geometry reset", g.nSyncNested, 0u, "");
   eq_u("including the holds", g.nSyncHeld, 0u, "rc_reset memsets the census with the grid");
 }
-
 static int grid_equal(const RcGrid *a, const RcGrid *b, char *why, size_t n)
 {
   if (a->cx != b->cx || a->cy != b->cy)
@@ -5426,37 +4979,31 @@ static int grid_equal(const RcGrid *a, const RcGrid *b, char *why, size_t n)
   if (a->lastExit != b->lastExit) { snprintf(why, n, "lastExit %d vs %d", a->lastExit, b->lastExit); return 0; }
   return 1;
 }
-
 static void audit_1112_regressions()
 {
   static RcGrid g;
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "A\vB");
   eq_text(&g, 1, 1, "B", "F1: VT moves the next glyph down a row like LF");
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "A\fB");
   eq_text(&g, 1, 1, "B", "F1: FF moves the next glyph down a row like LF");
-
   rc_reset(&g, 20, 10, 0x07);
   put(&g, "\033[3;8r\033[?6h\033[4d");
   eq_u("F2: VPA under DECOM lands at region top + 4 - 1", (unsigned)g.cy, 5u, "region 2..7, row 5");
   rc_reset(&g, 20, 10, 0x07);
   put(&g, "\033[3;8r\033[4d");
   eq_u("F2: VPA without DECOM stays page-relative", (unsigned)g.cy, 3u, "gutter 0 + 4 - 1");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"qP\033[0\"q\033[1;1H\033[1@");
   eq_u("F5: ICH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
   eq_u("F5: ICH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
   put(&g, "\033[1;1H\033[?0J");
   eq_u("F5: DECSED spares the shifted protected cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"q\033[1;3HP\033[0\"q\033[1;1H\033[1P");
   eq_u("F6: DCH shifted the cell", RC_CELLS(&g, 0)[1].ch, 'P', "");
   eq_u("F6: DCH shifted the protection with it", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[1\"q");
   {
@@ -5468,7 +5015,6 @@ static void audit_1112_regressions()
   eq_u("heal_pairs cleared the orphan's protection", (unsigned)RC_PROT(&g, 0)[1], 0u,
        "a split pair is not a protected cell any more");
   eq_u("the glyph that replaced the head is unprotected", (unsigned)RC_PROT(&g, 0)[0], 0u, "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "ABCDEFGHIJKLMNOP");
   put(&g, "\033[?69h\033[5;10s\033[1;5H\033[2@");
@@ -5481,7 +5027,6 @@ static void audit_1112_regressions()
   put(&g, "\033[?69h\033[5;10s\033[1;5H\033[2P");
   eq_u("DCH does not pull content past the right margin leftward", RC_CELLS(&g, 0)[10].ch, 'K', "");
   eq_u("DCH blanked the band's tail, not the page's", RC_CELLS(&g, 0)[8].ch, ' ', "");
-
   rc_reset(&g, 10, 3, 0x07);
   put(&g, "\033[?69h\033[1;6s\033[1;6H");
   {
@@ -5503,7 +5048,6 @@ static void audit_1112_regressions()
   }
   eq_u("F7: wide astral leading half carries protection", (unsigned)RC_PROT(&g, 0)[0], 1u, "");
   eq_u("F7: wide astral trailing half carries protection", (unsigned)RC_PROT(&g, 0)[1], 1u, "");
-
   rc_reset(&g, 10, 3, 0x07);
   putraw(&g, "\033[?7l\033[?69h\033[4;7s\033[1;3H");
   {
@@ -5520,7 +5064,6 @@ static void audit_1112_regressions()
   eq_u("margin IL blanks its trail too", RC_CELLS(&g, 0)[3].ch, ' ', "");
   eq_u("and the shifted row receives no half either", RC_CELLS(&g, 1)[3].ch, ' ', "");
   grid_ok(&g, "wide pair clipped by a margin scroll");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "AB\nC");
   eq_u("C2: default LNM set, LF returns to column 0", RC_CELLS(&g, 1)[0].ch, 'C', "console parity");
@@ -5532,12 +5075,10 @@ static void audit_1112_regressions()
   put(&g, "\033[20h");
   put(&g, "\033[2;1HXY\nZ");
   eq_u("C2: LNM set again, LF returns to column 0", RC_CELLS(&g, 2)[0].ch, 'Z', "");
-
   rc_reset(&g, 20, 6, 0x07);
   put(&g, "\033]10;?;?;?\007");
   eq_u("C3: fg and bg answered, cursor-colour query refused", (unsigned)rc_report_pending(&g), 2u,
        "no cursor-colour surface; I26 -- do not answer with the background");
-
   rc_reset(&g, 20, 6, 0x07);
   {
     const uint32_t orig1 = g.carried.pal16[1];
@@ -5547,7 +5088,6 @@ static void audit_1112_regressions()
          "ghostty Terminal.zig:172 .palette=.default on reset");
     eq_u("C4: RIS marks the palette for re-apply", (unsigned)g.carried.palTouched, 0xFFFFu, "");
   }
-
   rc_reset_hist(&g, 20, 4, 4, 0x07);
   put(&g, "\033[1\"qP\033[0\"qQ");
   eq_u("prot: P protected on the main screen", (unsigned)RC_PROT(&g, 4)[0], 1u, "");
@@ -5560,7 +5100,6 @@ static void audit_1112_regressions()
   put(&g, "\033[1;1H\033[?0J");
   eq_u("prot: DECSED spares the restored protected P", RC_CELLS(&g, 4)[0].ch, 'P', "");
 }
-
 static void check_resumable()
 {
   static RcGrid whole, split;
@@ -5581,7 +5120,6 @@ static void check_resumable()
   }
   printf("resume  %d corpus strings replayed unit by unit\n", g_ncorpus);
 }
-
 static RcView view(int bufW, int bufH, int winL, int winT, int winR, int winB,
                    uint16_t attr, int on, int curX, int curY)
 {
@@ -5592,12 +5130,10 @@ static RcView view(int bufW, int bufH, int winL, int winT, int winR, int winB,
   v.curHeight = 0;
   return v;
 }
-
 static void view36(RcView *v, int winT)
 {
   *v = view(120, 9001, 0, winT, 119, winT + 35, 0x07, 1, 0, winT);
 }
-
 static void plan_plain(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5622,19 +5158,16 @@ static void plan_plain(void)
   eq_u("plain: attribute unchanged", (unsigned)p.attrChanged, 0, "0x07 both sides");
   eq_u("plain: visibility unchanged", (unsigned)p.setVisible, 0, "");
 }
-
 static void plan_cursor_past_window(void)
 {
   static RcGrid g; static uint16_t line[200]; RcPlan p; RcView v;
   int i;
   for (i = 0; i < 200; i++) line[i] = 'x';
   v = view(200, 9001, 0, 100, 119, 135, 0x07, 1, 0, 100);
-
   rc_reset(&g, 200, 36, 0x07);
   putu(&g, line, 80);
   rc_plan_paint(&g, &v, &p);
   eq_u("inside: parked where the model says", (unsigned)p.curTX, 80, "nothing to clamp");
-
   rc_reset(&g, 200, 36, 0x07);
   putu(&g, line, 150);
   eq_u("past: the model is at column 150", (unsigned)g.cx, 150, "no wrap before 200");
@@ -5648,7 +5181,6 @@ static void plan_cursor_past_window(void)
   eq_u("past: stable, so it cannot walk the window sideways", (unsigned)p.cursorMoved, 0,
        "curTX 119 == the console's 119");
 }
-
 static void plan_scroll_is_free(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5671,7 +5203,6 @@ static void plan_scroll_is_free(void)
   eq_u("paint_done consumes the scroll", (unsigned)g.pendingScrolls, 0, "");
   eq_u("paint_done clears damage", (unsigned)rc_row_dirty(&g, 35), 0, "");
 }
-
 static void plan_scroll_at_buffer_bottom(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5686,7 +5217,6 @@ static void plan_scroll_at_buffer_bottom(void)
   eq_u("bottom: fill attribute", (unsigned)p.scrollAttr, 0x07, "the live attribute, as ConEmu does");
   eq_u("bottom: one run", (unsigned)p.nRuns, 1, "");
   eq_u("bottom: cursor needs moving", (unsigned)p.cursorMoved, 1, "its old row means something else now");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[36;1HA\r\nB\r\nC");
@@ -5697,7 +5227,6 @@ static void plan_scroll_at_buffer_bottom(void)
   eq_u("straddle: rest is a buffer scroll", (unsigned)p.bufScroll, 1, "");
   eq_u("straddle: row0", (unsigned)p.row0, 9001 - 36, "ends at the bottom either way");
 }
-
 static void plan_alt(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5712,7 +5241,6 @@ static void plan_alt(void)
   eq_u("alt entry: the viewport", (unsigned)p.run[0].nrows, 36, "a switch is a whole-screen repaint");
   eq_u("alt entry: every column", (unsigned long)p.cells, 36ul * 120ul, "");
   eq_u("alt entry: nothing dropped", (unsigned)p.drop, 0, "no row of the alt is above the window");
-
   putraw(&g, "\033[36;1HL1\r\nL2\r\nL3");
   eq_u("alt scroll: nothing queued", (unsigned)g.pendingScrolls, 0, "there is no row above the alt to slide into");
   rc_plan_paint(&g, &v, &p);
@@ -5722,13 +5250,11 @@ static void plan_alt(void)
        "a row that moved while clean is still a row that changed on screen");
   eq_text(&g, 35, 2, "L3", "the model scrolled, so the repaint carries the new rows");
   eq_text(&g, 33, 2, "L1", "two rows up from where it was written");
-
   putraw(&g, "\033[?1049l");
   rc_plan_paint(&g, &v, &p);
   eq_u("alt exit: no slide", (unsigned)p.slideTo, (unsigned)-1, "");
   eq_u("alt exit: no buffer scroll", (unsigned)p.bufScroll, 0, "");
   eq_u("alt exit: full viewport run", (unsigned)p.run[0].nrows, 36, "what the alt overwrote goes back");
-
   rc_reset_hist(&g, 120, 36, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[?1049h");
@@ -5739,7 +5265,6 @@ static void plan_alt(void)
   eq_u("gutter: and is the viewport tall", (unsigned)p.run[0].nrows, 36, "");
   eq_u("gutter: nothing dropped", (unsigned)p.drop, 0, "the clean rows above are not damage with nowhere to go");
 }
-
 static void plan_scroll_carries_damage(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5764,7 +5289,6 @@ static void plan_scroll_carries_damage(void)
   eq_u("row0 follows", (unsigned)p.row0, 102, "");
   eq_u("three rows of cells, not a screen", (unsigned long)p.cells, 3ul * 120ul, "");
 }
-
 static void plan_gutter(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -5772,7 +5296,6 @@ static void plan_gutter(void)
   rc_clear_dirty(&g);
   eq_u("gutter: scroll room", (unsigned)rc_scroll_room(&g), 36, "");
   eq_u("gutter: cursor starts on the viewport top", (unsigned)g.cy, 36, "not model row 0");
-
   for (int i = 1; i <= 40; i++)
   {
     char s[16];
@@ -5786,7 +5309,6 @@ static void plan_gutter(void)
   eq_text(&g, 70, 2, "40", "the newest line, one row above the blank the last scroll left");
   eq_u("gutter: its rows are dirty", (unsigned)rc_row_dirty(&g, 31), 1, "");
   eq_u("gutter: above the damage stays clean", (unsigned)rc_row_dirty(&g, 30), 0, "");
-
   view36(&v, 100);
   rc_plan_paint(&g, &v, &p);
   eq_u("gutter: slide", (unsigned)p.slideTo, 140, "winT+5+winRows-1: the viewport, not the whole grid");
@@ -5798,7 +5320,6 @@ static void plan_gutter(void)
   eq_u("gutter: run rows", (unsigned)p.run[0].nrows, 41, "5 gutter rows + the 36 of the viewport");
   eq_u("gutter: cells", (unsigned long)p.cells, 41ul * 120ul, "");
   eq_u("gutter: cursor y", (unsigned)p.curTY, 140, "model row 71 == the window's last row");
-
   v = view(120, 36, 0, 0, 119, 35, 0x07, 1, 0, 0);
   rc_plan_paint(&g, &v, &p);
   eq_u("no scrollback: slides nowhere", (unsigned)p.slideTo, (unsigned)-1, "");
@@ -5808,12 +5329,10 @@ static void plan_gutter(void)
   eq_u("no scrollback: run starts at the window", (unsigned)p.run[0].top, 36, "");
   eq_u("no scrollback: run rows", (unsigned)p.run[0].nrows, 36, "the viewport exactly");
 }
-
 static void plan_sgr_stack(void)
 {
   static RcGrid g;
   rc_reset_hist(&g, 80, 24, 24, 0x07);
-
   for (int i = 1; i <= 12; i++)
   {
     char s[32];
@@ -5831,13 +5350,11 @@ static void plan_sgr_stack(void)
   eq_u("sgrpush: ring drops the bottom", (unsigned)ok_order, 1,
        "pops hand back 12..3; pushes 1 and 2 were dropped by the ring");
   eq_u("sgrpush: drained", (unsigned)g.carried.sgrDepth, 0, "");
-
   putraw(&g, "\033[31m");
   const unsigned fg_before = (unsigned)g.sgr.fg;
   putraw(&g, "\033[#}");
   eq_u("sgrpush: empty pop leaves the pen", (unsigned)g.sgr.fg, fg_before, "no change, no crash");
   eq_u("sgrpush: empty pop stays empty", (unsigned)g.carried.sgrDepth, 0, "");
-
   putraw(&g, "\033[1;35m\033[#{");
   putraw(&g, "\033[m\033c");
   eq_u("sgrpush: RIS empties the pen", (unsigned)g.sgr.bold, 0, "reset rendition");
@@ -5849,7 +5366,6 @@ static void plan_sgr_stack(void)
   eq_u("sgrpush: DECSTR keeps the stack", (unsigned)g.carried.sgrDepth, 1, "");
   putraw(&g, "\033[#}");
   eq_u("sgrpush: pop after DECSTR restores", (unsigned)g.sgr.fg, 6, "");
-
   putraw(&g, "\033[1;31m");
   putraw(&g, "\033[1#{");
   putraw(&g, "\033[m\033[34m");
@@ -5858,64 +5374,52 @@ static void plan_sgr_stack(void)
   putraw(&g, "\033[#}");
   eq_u("sgrpush: part pop restores bold", (unsigned)g.sgr.bold, 1, "the saved part comes back");
   eq_u("sgrpush: part pop keeps colour", (unsigned)g.sgr.fg, 4, "the unsaved part stays as it is");
-
   putraw(&g, "\033[32m");
   putraw(&g, "\033[5#{");
   putraw(&g, "\033[33m");
   putraw(&g, "\033[#}");
   eq_u("sgrpush: empty push pops to nothing", (unsigned)g.sgr.fg, 3,
        "nothing was saved, so nothing was restored: yellow stays");
-
   putraw(&g, "\033[3}");
   eq_u("sgrpush: bare } is not a pop", (unsigned)g.carried.sgrDepth, 0, "no stack effect from the unclaimed final");
 }
-
 static void plan_xt_modes(void)
 {
   static RcGrid g;
   rc_reset_hist(&g, 80, 24, 24, 0x07);
-
   putraw(&g, "\033[?25h\033[?25s\033[?25l");
   eq_u("xt: setup has the cursor hidden", (unsigned)g.carried.cursorVisible, 0, "");
   putraw(&g, "\033[?25r");
   eq_u("xt: restore re-runs the act", (unsigned)g.carried.cursorVisible, 1, "the saved on came back");
-
   putraw(&g, "\033[?7r");
   eq_u("xt: never-saved restores off", (unsigned)g.carried.wrapMode, 0, "wrap was on by default and the restore closed it");
-
   putraw(&g, "\033[?1000h\033[?1000s\033[?1000l\033[?1000s");
   putraw(&g, "\033[?1000h");
   putraw(&g, "\033[?1000r");
   eq_u("xt: one slot, last save wins", (unsigned)(g.carried.mouseModes & 0x0002u), 0,
        "the second save recorded off, so the restore closed the bit the h had opened (bit 1 is ?1000)");
-
   putraw(&g, "\033[?2004h\033[?2004s\033[?2004l\033c\033[?2004h");
   putraw(&g, "\033[?2004r");
   eq_u("xt: RIS cleared the table", (unsigned)g.carried.bracketedPaste, 0, "no save survived, so the restore reads off");
   putraw(&g, "\033[?2004h\033[?2004s\033[?2004l\033[!p");
   putraw(&g, "\033[?2004r");
   eq_u("xt: DECSTR kept the table", (unsigned)g.carried.bracketedPaste, 1, "the save outlived the soft reset");
-
   rc_reset_hist(&g, 80, 24, 24, 0x07);
   putraw(&g, "\033[?2026h\033[?2026s\033[?2026r");
   eq_u("xt: 2026 restore counts nested", (unsigned)g.nSyncNested, 1,
        "the second engage through the restore door is named, not absorbed");
-
   putraw(&g, "\033[2;10r");
   eq_u("xt: fork setup has a region", (unsigned)g.carried.regSet, 1, "");
   putraw(&g, "\033[?r");
   eq_u("xt: bare ?r still resets the region", (unsigned)g.carried.regSet, 0, "the parameterless private form kept DECSTBM");
-
   putraw(&g, "\033[5;9H\033[25s\033[10;1H\033[u");
   eq_u("xt: plain 25s stayed SCOSC", (unsigned)g.cy, (unsigned)(g.rows - g.winRows + 5 - 1),
        "the restore walked the cursor to the saved model row 5, not to anything about modes");
-
   rc_reset_hist(&g, 80, 24, 24, 0x07);
   putraw(&g, "\033[2;10r");
   putraw(&g, "\033[?9999r");
   eq_u("xt: unknown id leaves the region alone", (unsigned)g.carried.regSet, 1,
        "`? 9999 r` is a counted refusal, not a nonsense margin");
-
   rc_reset_hist(&g, 80, 24, 24, 0x07);
   putraw(&g, "\033[?25h\033[?7h\033[?25;7s\033[?25;7l");
   eq_u("xt list: both modes off after the joint reset", (unsigned)g.carried.cursorVisible, 0, "");
@@ -5926,12 +5430,10 @@ static void plan_xt_modes(void)
   eq_u("xt list: and wrap too", (unsigned)g.carried.wrapMode, 1,
        "CSI ?25;7s is one sequence, the same shape SM/RM already honour");
 }
-
 static void plan_rect_family(void)
 {
   static RcGrid g;
   rc_reset_hist(&g, 40, 6, 6, 0x07);
-
   putraw(&g, "AB\r\nCD\r\nEF\r\n");
   putraw(&g, "\033[2;3$z");
   eq_u("rect: DECERA row 1 untouched", (unsigned)RC_CELLS(&g, 6)[0].ch, 'A', "");
@@ -5939,10 +5441,8 @@ static void plan_rect_family(void)
   eq_u("rect: DECERA cleared the named cell", (unsigned)RC_CELLS(&g, 7)[2].ch, ' ', "row 2 col 3");
   eq_u("rect: DECERA cleared to the page edge", (unsigned)RC_CELLS(&g, 9)[1].ch, ' ',
        "row 4 col 2 by the b=0 default");
-
   putraw(&g, "\033[9;2;3;4$z");
   eq_u("rect: inverted rect does nothing", (unsigned)RC_CELLS(&g, 6)[0].ch, 'A', "");
-
   putraw(&g, "\033[31m\033[2;1;2;6;35$x");
   eq_u("fra: the character", (unsigned)RC_CELLS(&g, 7)[0].ch, '#', "35 is #");
   eq_u("fra: the pen's colour", (unsigned)RC_CELLS(&g, 7)[0].attr, 0x04, "red pen filled the rect");
@@ -5950,7 +5450,6 @@ static void plan_rect_family(void)
   putraw(&g, "\033[9;1;9;40;31$x");
   eq_u("fra: out-of-range character paints nothing", (unsigned)RC_CELLS(&g, 6)[0].ch, 'A',
        "the cell kept its text");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "\033[1\"qP\033[2\"qQ");
   eq_u("sca: the protected write carries the bit", (unsigned)RC_PROT(&g, 6)[0], 1, "the P");
@@ -5958,7 +5457,6 @@ static void plan_rect_family(void)
   putraw(&g, "\033[1;1;1;1;9$z");
   eq_u("era: non-selective clears protection", (unsigned)RC_PROT(&g, 6)[0], 0,
        "DECERA has no respect for the bit");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "\033[31mA\033[1\"qB\033[2\"q\033[mC\r\nXY");
   putraw(&g, "\033[?2J");
@@ -5966,35 +5464,29 @@ static void plan_rect_family(void)
   eq_u("sed: protected text stays", (unsigned)RC_CELLS(&g, 6)[1].ch, 'B', "the B");
   eq_u("sed: unprotected text keeps its colour", (unsigned)RC_CELLS(&g, 6)[0].attr, 0x04, "the red");
   eq_u("sed: the row below went too", (unsigned)RC_CELLS(&g, 7)[0].ch, ' ', "the X");
-
   putraw(&g, "\033[1;1H\033[1\"qZZ\033[2\"qW");
   putraw(&g, "\033[1;3H\033[?K");
   eq_u("sel: unprotected W goes", (unsigned)RC_CELLS(&g, 6)[2].ch, ' ', "");
   eq_u("sel: protected ZZ stays", (unsigned)RC_CELLS(&g, 6)[0].ch, 'Z', "");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "KEEP\r\nGONE\r\n");
   putraw(&g, "\033[2;1H\033[?J");
   eq_u("sed: no protection, ?0J is ED 0", (unsigned)RC_CELLS(&g, 7)[0].ch, ' ',
        "the selective half met its twin");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "A\033[1\"qB\033[2\"qCD");
   putraw(&g, "\033[1;2;1;3${");
   eq_u("sera: the protected inside stays", (unsigned)RC_CELLS(&g, 6)[1].ch, 'B', "the B");
   eq_u("sera: the unprotected inside goes", (unsigned)RC_CELLS(&g, 6)[2].ch, ' ', "the C");
   eq_u("sera: outside stays", (unsigned)RC_CELLS(&g, 6)[3].ch, 'D', "the D");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "ABCDEF\r\n");
   putraw(&g, "\033[1;1;1;5;1;1;2$v");
   eq_text(&g, 6, 7, "AABCDE ", "deccra right onto itself: the backwards walk did not eat the source");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "ABCDEF\r\n");
   putraw(&g, "\033[1;2;1;6;1;1;1$v");
   eq_text(&g, 6, 7, "BCDEFF ", "deccra left onto itself: forwards, and the copy landed whole");
-
   rc_reset(&g, 10, 3, 0x07);
   {
     const uint16_t w1 = 0x4E00, w2 = 0x4E01;
@@ -6006,7 +5498,6 @@ static void plan_rect_family(void)
   eq_u("DECCRA clips a source trailing half instead of copying it", RC_CELLS(&g, 1)[1].ch, ' ', "");
   eq_u("and the destination's old lead is healed with it", RC_CELLS(&g, 1)[0].ch, ' ', "");
   grid_ok(&g, "DECCRA clipped a wide pair");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   RC_CELLS(&g, 6)[0].ch = 0x4E2D; RC_CELLS(&g, 6)[0].attr = 0x07 | RC_LVB_LEADING;
   RC_CELLS(&g, 6)[1].ch = 0x4E2D; RC_CELLS(&g, 6)[1].attr = 0x07 | RC_LVB_TRAILING;
@@ -6016,20 +5507,16 @@ static void plan_rect_family(void)
        "no leading half claims a cell whose back the fill took");
   eq_u("pair: and its glyph went with it", (unsigned)RC_CELLS(&g, 6)[0].ch, ' ',
        "an orphaned half is blanked, not left as a lone half");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "abcdef\r\n");
   putraw(&g, "\033[1;3H\033[2}");
   eq_text(&g, 6, 7, "ab  cdef", "decic opened two blanks at the cursor");
   putraw(&g, "\033[1;3H\033[2~");
   eq_text(&g, 6, 7, "abcdef  ", "decdc closed them, the tail walked off the row");
-
   putraw(&g, "\033[2;6r\033[1;1H\033[3}");
   eq_text(&g, 6, 7, "abcdef  ", "decic refused: the cursor row is outside the region");
-
   putraw(&g, "\033[1\"q\033[!p");
   eq_u("reset: DECSTR clears the pen", (unsigned)g.carried.penProt, 0, "");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "\033[2;10r");
   eq_u("cara: a real region is set first", (unsigned)g.carried.regSet, 1, "");
@@ -6045,7 +5532,6 @@ static void plan_rect_family(void)
        (unsigned)(RC_CELLS(&g, 6)[0].attr & RC_LVB_UNDERSCORE), (unsigned)RC_LVB_UNDERSCORE, "");
   eq_u("cara: the neighbour kept its attributes",
        (unsigned)(RC_CELLS(&g, 6)[1].attr & RC_LVB_UNDERSCORE), 0u, "B is outside the 1x1 rect");
-
   rc_reset_hist(&g, 40, 6, 6, 0x07);
   putraw(&g, "AB");
   putraw(&g, "\033[1;1;1;1;7$t");
@@ -6059,15 +5545,12 @@ static void plan_rect_family(void)
   eq_u("rara: a second reverse cancels",
        (unsigned)(RC_CELLS(&g, 6)[0].attr & RC_LVB_REVERSE), 0u, "XOR twice is identity");
 }
-
 static void adopt_anchor(void)
 {
   eq_u("adopt: unclaimed follows the window",
        (unsigned)rc_anchor_adopt(0, 0, 0, 0, 1, 0, 29, 400, 60, 30), (unsigned)(-30), "winT - gutter");
-
   eq_u("adopt: a resize keeps a claim the view never touched",
        (unsigned)rc_anchor_adopt(1, 340, 60, 29, 1, 0, 23, 400, 48, 24), (unsigned)352, "376..399, out of sight");
-
   eq_u("adopt: the view sweeping down over the content takes it",
        (unsigned)rc_anchor_adopt(1, 171, 60, 29, 1, 221, 250, 400, 60, 30), (unsigned)191,
        "the claim ended at 230, the window now ends at 250");
@@ -6076,28 +5559,22 @@ static void adopt_anchor(void)
        "the user dragged the view back up to the content");
   eq_u("adopt: a view that reaches the anchor keeps it",
        (unsigned)rc_anchor_adopt(1, 340, 60, 29, 1, 370, 399, 400, 60, 30), (unsigned)340, "");
-
   eq_u("adopt: a claim too high for the new window is dropped",
        (unsigned)rc_anchor_adopt(1, -49, 60, 129, 1, 100, 129, 400, 60, 30), (unsigned)70,
        "the anchor ended at row 10, below the new viewport's own height");
-
   eq_u("adopt: a claim below the buffer is dropped",
        (unsigned)rc_anchor_adopt(1, 380, 60, 399, 1, 0, 29, 400, 60, 30), (unsigned)(-30),
        "it ended at 439 of a 400-row buffer");
-
   eq_u("adopt: a window grown away from the claim still carries it",
        (unsigned)rc_anchor_adopt(1, 340, 60, 29, 1, 0, 39, 400, 80, 40), (unsigned)320,
        "not winT - gutter == -40");
-
   eq_u("adopt: a scroll is not a resize",
        (unsigned)rc_anchor_adopt(1, 171, 60, 29, 0, 221, 250, 400, 60, 30), (unsigned)171,
        "the window's bottom passed the anchor, but nothing was resized");
 }
-
 static void plan_anchor(void)
 {
   static RcGrid g; RcPlan p; RcView v;
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 100);
@@ -6112,7 +5589,6 @@ static void plan_anchor(void)
   eq_u("anchor: the window stays put", (unsigned)p.winTop, 20, "the row the user scrolled to, as found");
   eq_u("anchor: cursor is off the view", (unsigned)p.cursorOffView, 1, "buffer row 100 of a window at 20..55");
   eq_u("anchor: so it is not parked", (unsigned)p.cursorMoved, 0, "parking there is how a slide happens");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 100);
@@ -6124,7 +5600,6 @@ static void plan_anchor(void)
   eq_u("scrolled away: the buffer pays", (unsigned)p.bufScroll, 1, "which is what conhost does with the same newline");
   eq_u("scrolled away: row0 unchanged", (unsigned)p.row0, 100, "a buffer scroll moves cells under the anchor");
   eq_u("scrolled away: window unmoved", (unsigned)p.winTop, 20, "");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[36;1HA\r\nB");
@@ -6133,7 +5608,6 @@ static void plan_anchor(void)
   eq_u("unclaimed: the window is the anchor", (unsigned)p.row0, 21, "winT+slide, as it has always been");
   eq_u("unclaimed: and it slides", (unsigned)p.slideTo, 56, "the first paint defines where the model lives");
   eq_u("unclaimed: cursor moved", (unsigned)p.cursorMoved, 1, "it is inside the window the plan just chose");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 100);
@@ -6143,7 +5617,6 @@ static void plan_anchor(void)
   eq_u("ahead of the anchor: paints", (unsigned)p.reason, (unsigned)RC_PLAN_OK, "");
   eq_u("ahead of the anchor: row0 follows the view", (unsigned)p.row0, 120, "never pulled back to 100");
   eq_u("ahead of the anchor: the slide is on the table again", (unsigned)p.cursorOffView, 0, "");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 8990);
@@ -6154,17 +5627,14 @@ static void plan_anchor(void)
   eq_u("past the end: names no rows", (unsigned)p.row0, 0, "nothing may address a row it did not plan");
   eq_u("past the end: no scroll asked for", (unsigned)p.bufScroll, 0, "");
   eq_u("past the end: no columns", (unsigned)p.paintCols, 0, "");
-
   rc_drop_base(&g);
   eq_u("dropped: the viewport goes dirty", (unsigned)rc_row_dirty(&g, 35), 1, "the promise is a repaint, not silence");
   rc_plan_paint(&g, &v, &p);
   eq_u("dropped: re-derived from the window", (unsigned)p.row0, 8965, "the same answer the unclaimed model gives");
 }
-
 static void plan_scrolled_view(void)
 {
   static RcGrid g; RcPlan p; RcView v;
-
   rc_reset_hist(&g, 120, 30, 30, 0x07);
   rc_set_base(&g, 340);
   putraw(&g, "\033[30;1H");
@@ -6189,12 +5659,10 @@ static void plan_scrolled_view(void)
   eq_u("scrolled view: cursor stays on the view", (unsigned)p.cursorOffView, 0, "");
   eq_u("scrolled view: nothing slid", (unsigned)p.slideTo, (unsigned)-1, "ours is true after the adopt");
   eq_u("scrolled view: no buffer scroll", (unsigned)p.bufScroll, 0, "");
-
   rc_clear_dirty(&g);
   rc_adopt_scrolled_view(&g, v.winT, v.winB);
   eq_u("scrolled view: idempotent base", (unsigned)g.baseRow, 352, "");
   eq_u("scrolled view: idempotent cursor", (unsigned)g.cy, 47, "");
-
   rc_reset_hist(&g, 120, 30, 30, 0x07);
   rc_set_base(&g, 340);
   putraw(&g, "\033[30;1H");
@@ -6225,7 +5693,6 @@ static void plan_scroll_band(void)
 {
   static RcGrid g; RcPlan p; RcView v;
   int top = -1, bottom = -1, n;
-
   rc_reset_hist(&g, 200, 30, 30, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 340);
@@ -6261,7 +5728,6 @@ static void plan_scroll_band(void)
   for (int r = g.rows - p.bufScroll; r < g.rows; r++)
     eq_u("full: the rows it leaves behind are painted", (unsigned)rc_row_dirty(&g, r), 1,
          S("model row %d has no cell above it to move down: the scroll vacates it", r));
-
   rc_reset_hist(&g, 200, 30, 30, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 321);
@@ -6288,7 +5754,6 @@ static void plan_scroll_band(void)
   eq_u("mixed: 40 plus the 19 slid and the 1 new is the grid",
        (unsigned)(40 + p.slideRows + p.bufScroll), (unsigned)g.rows,
        "the slide's rows are painted, not carried: it moved the window and no cell");
-
   rc_reset_hist(&g, 200, 30, 30, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 200);
@@ -6307,19 +5772,16 @@ static void plan_scroll_band(void)
   eq_u("room: lands on the claim", (unsigned)(top - p.bufScroll), (unsigned)p.row0, "");
   eq_u("room: nothing of the user's is in it", (unsigned)(top >= p.row0), 1,
        S("rows 0..%d are theirs and this flush owes them nothing (got %d..%d)", p.row0 - 1, top, bottom));
-
   memset(&p, 0, sizeof p);
   p.row0 = 300; p.slideRows = 0; p.bufScroll = 60;
   n = rc_scroll_band(&p, 60, 400, &top, &bottom);
   eq_u("whole: nothing to move", (unsigned)n, 0, "an empty source is a no-op, not a failed call");
-
   memset(&p, 0, sizeof p);
   p.row0 = 340; p.slideRows = 0; p.bufScroll = 60;
   n = rc_scroll_band(&p, 60, 400, &top, &bottom);
   eq_u("whole: on a full buffer the eviction is still owed", (unsigned)n, 340,
        S("%d..%d ride up by 60, the top 60 leave", top, bottom));
   eq_u("whole: and it lands on row 0", (unsigned)(top - p.bufScroll), 0, "");
-
   memset(&p, 0, sizeof p);
   p.row0 = -10; p.slideRows = 0; p.bufScroll = 5;
   n = rc_scroll_band(&p, 60, 400, &top, &bottom);
@@ -6332,10 +5794,8 @@ static void plan_scroll_band(void)
        S("it moves [%d..%d] onto [0..%d]: the band's first %d rows are the lines leaving the top, and the rows "
          "it vacates are painted anyway", p.bufScroll, bottom, bottom - p.bufScroll, p.bufScroll - top));
 }
-
 static int g_fires, g_fireBadRoom, g_fireUncovered;
 static unsigned long g_paintLines;
-
 static void hook_watch(void *ctx)
 {
   RcGrid *g = (RcGrid *)ctx;
@@ -6358,7 +5818,6 @@ static void hook_watch(void *ctx)
       if (RC_CELLS(g, r)[0].ch >= '0' && RC_CELLS(g, r)[0].ch <= '9') g_paintLines++;
   rc_paint_done(g);
 }
-
 static void plan_gutter_hook(void)
 {
   static RcGrid g;
@@ -6379,7 +5838,6 @@ static void plan_gutter_hook(void)
        "run later and the gutter would already have overflowed");
   eq_u("hook: left one scroll for the final flush", (unsigned)g.pendingScrolls, 1, "");
   eq_u("hook: scrolls counted once", (unsigned)g.nScrolls, 165, "lines 36..200 each needed a row");
-
   RcView v; RcPlan p;
   view36(&v, 48);
   rc_plan_paint(&g, &v, &p);
@@ -6392,7 +5850,6 @@ static void plan_gutter_hook(void)
        "five screenfuls through a 36-row window: none of it may vanish");
   eq_u("hook: painting left the grid alone", (unsigned)rc_row_dirty(&g, 39), 0, "");
 }
-
 static void plan_runs(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -6409,7 +5866,6 @@ static void plan_runs(void)
   eq_u("runs: first left", (unsigned)p.run[0].lo, 0, "each row was written at column 0");
   eq_u("runs: first right", (unsigned)p.run[0].hi, 0, "one column, not the buffer row");
   eq_u("runs: cells", (unsigned long)p.cells, 3ul, "three rows x one column");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   for (int i = 1; i <= 9; i++)
@@ -6426,11 +5882,9 @@ static void plan_runs(void)
   eq_u("overflow: band right", (unsigned)p.run[0].hi, 0, "every mark is in column 0, so the band is one wide");
   eq_u("overflow: band cells", (unsigned long)p.cells, 25ul, "the cap widens a band to its damage, not to the row");
 }
-
 static void plan_damage_range(void)
 {
   static RcGrid g; RcPlan p; RcView v;
-
   rc_reset(&g, 2000, 36, 0x07);
   putraw(&g, "\033[1;1501HX");
   v = view(2000, 9001, 0, 100, 119, 135, 0x07, 1, 0, 100);
@@ -6441,7 +5895,6 @@ static void plan_damage_range(void)
   eq_u("wide: run left", (unsigned)p.run[0].lo, 1500, "the rectangle starts where the damage is");
   eq_u("wide: run right", (unsigned)p.run[0].hi, 1500, "");
   eq_u("wide: one cell moved, not a row", (unsigned long)p.cells, 1ul, "this is what B2 buys");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[4;41Habc\033[36;1H\r\n");
@@ -6457,7 +5910,6 @@ static void plan_damage_range(void)
   eq_u("translated: run1 top", (unsigned)p.run[1].top, 35, "");
   eq_u("translated: run1 is whole", (unsigned)p.run[1].hi, 119, "");
   eq_u("translated: cells", (unsigned long)p.cells, 3ul + 120ul, "three cells and one row, not two rows");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[1;11Ha\033[2;91Hb");
@@ -6467,7 +5919,6 @@ static void plan_damage_range(void)
   eq_u("merged: union left", (unsigned)p.run[0].lo, 10, "");
   eq_u("merged: union right", (unsigned)p.run[0].hi, 90, "");
   eq_u("merged: cells", (unsigned long)p.cells, 2ul * 81ul, "81 columns twice, not the buffer row twice");
-
   rc_reset(&g, 120, 36, 0x07);
   rc_clear_dirty(&g);
   putraw(&g, "\033[1;11Ha");
@@ -6486,33 +5937,27 @@ static void plan_damage_range(void)
   eq_u("capped: band right", (unsigned)p.run[0].hi, 100, "");
   eq_u("capped: cells", (unsigned long)p.cells, 27ul * 91ul, "the band's union, not the buffer row");
 }
-
 static void plan_declines(void)
 {
   static RcGrid g; RcPlan p;
   RcView v;
   rc_reset(&g, 120, 36, 0x07);
   putraw(&g, "x");
-
   view36(&v, 0); v.winR = 99;
   rc_plan_paint(&g, &v, &p);
   eq_u("narrower window: paints", (unsigned)p.reason, (unsigned)RC_PLAN_OK,
        "the model row is the buffer row, and neither moved");
-
   view36(&v, 0); v.winL = 20;
   rc_plan_paint(&g, &v, &p);
   eq_u("h-scroll: declines", (unsigned)p.reason, (unsigned)RC_PLAN_NOGEOM, "the model is 120 wide, the row is 100");
-
   view36(&v, 0); v.winB = 34;
   rc_plan_paint(&g, &v, &p);
   eq_u("shorter window: declines", (unsigned)p.reason, (unsigned)RC_PLAN_NOGEOM, "winRows is 36");
-
   view36(&v, 0); v.bufW = 2000;
   rc_plan_paint(&g, &v, &p);
   eq_u("wide buffer: declines", (unsigned)p.reason, (unsigned)RC_PLAN_NOGEOM,
        "the buffer row is 2000, the model was built for 120");
   eq_u("wide buffer: paints nothing", (unsigned)p.paintCols, 0, "");
-
   rc_reset(&g, 120, 36, 0x07);
   putraw(&g, "\033[10;10H");
   view36(&v, 0); v.curX = 0; v.curY = 0;
@@ -6521,19 +5966,16 @@ static void plan_declines(void)
   eq_u("cursor only: no runs", (unsigned)p.nRuns, 0, "");
   eq_u("cursor only: still moves the cursor", (unsigned)p.cursorMoved, 1, "");
   eq_u("cursor only: target", (unsigned)p.curTY, 9, "model row 9 at winT 0");
-
   putraw(&g, "\033[3;3H");
   view36(&v, 0); v.curX = 2; v.curY = 2;
   rc_plan_paint(&g, &v, &p);
   eq_u("already there: no cursor call", (unsigned)p.cursorMoved, 0, "");
-
   view36(&v, 0); v.attr = 0x30;
   rc_plan_paint(&g, &v, &p);
   eq_u("attribute drift is noticed", (unsigned)p.attrChanged, 1, "chunk must write it back");
   view36(&v, 0); v.cursorOn = 0;
   rc_plan_paint(&g, &v, &p);
   eq_u("hidden cursor while ?25h is in effect", (unsigned)p.setVisible, 1, "");
-
   rc_reset(&g, 120, 36, 0x07);
   putraw(&g, "x");
   v = view(160, 9001, 40, 0, 159, 35, 0x07, 1, 40, 0);
@@ -6543,11 +5985,9 @@ static void plan_declines(void)
   eq_u("h-scroll: starts at the window's left", (unsigned)(p.run[0].top), 0, "rect Left is v.winL");
   eq_u("h-scroll: cursor x", (unsigned)p.curTX, 41, "winL + model column 1");
 }
-
 static void plan_snap(void)
 {
   static RcGrid g; RcView v; int row = -1, col = -1;
-
   rc_reset_hist(&g, 200, 30, 30, 0x07);
   rc_clear_dirty(&g);
   rc_set_base(&g, 340);
@@ -6555,26 +5995,22 @@ static void plan_snap(void)
   eq_u("snap: the cursor is on the model's last row", (unsigned)g.cy, 59,
        "CSI r H addresses the viewport, never the gutter (Render.cpp::clxy), so 30 of 30 lands on row 59");
   eq_u("snap: and the claim puts it on the buffer's last", (unsigned)(g.baseRow + g.cy), 399, "setup");
-
   v = view(200, 400, 0, 0, 199, 29, 0x07, 1, 0, 0);
   eq_u("snap: off the view the user moved", (unsigned)rc_snap_view(&g, &v, &row, &col),
        (unsigned)RC_SNAP_PARK, "");
   eq_u("snap: aims at the cursor's own row", (unsigned)row, 399,
        "not the buffer's bottom, not the window's: the row the model's cursor sits on, and conhost slides to it");
   eq_u("snap: and at its column", (unsigned)col, (unsigned)g.cx, "the window starts at column 0 here");
-
   v = view(200, 400, 0, 370, 199, 399, 0x07, 1, 0, 399);
   eq_u("snap: already looking at it", (unsigned)rc_snap_view(&g, &v, &row, &col),
        (unsigned)RC_SNAP_NOCHANGE, "the common case, and the one that must cost nothing");
   eq_u("snap: so no row is named", (unsigned)row, (unsigned)-1, "a PARK is the only answer that names one");
-
   putraw(&g, "\033[1;1H");
   eq_u("snap: the cursor is now on the viewport's first row", (unsigned)g.cy, 30, "setup");
   v = view(200, 410, 0, 375, 199, 404, 0x07, 1, 0, 400);
   eq_u("snap: a view below the prompt is the same defect", (unsigned)rc_snap_view(&g, &v, &row, &col),
        (unsigned)RC_SNAP_PARK, "");
   eq_u("snap: and the park is upward, onto the claimed row", (unsigned)row, 370, S("got %d", row));
-
   putraw(&g, "\033[?25l");
   v = view(200, 410, 0, 0, 199, 29, 0x07, 1, 0, 0);
   eq_u("snap: an invisible cursor is not made visible by a key",
@@ -6582,7 +6018,6 @@ static void plan_snap(void)
   putraw(&g, "\033[?25h");
   eq_u("snap: and the same view snaps once the cursor is back",
        (unsigned)rc_snap_view(&g, &v, &row, &col), (unsigned)RC_SNAP_PARK, "the guard was the flag alone");
-
   while (g.cx < 150) putraw(&g, "z");
   eq_u("snap: setup walked the column past the window", (unsigned)(g.cx > 99), 1, "setup");
   v = view(200, 400, 0, 0, 99, 29, 0x07, 1, 0, 0);
@@ -6590,7 +6025,6 @@ static void plan_snap(void)
        (unsigned)RC_SNAP_PARK, "");
   eq_u("snap: so the column is clamped into the window", (unsigned)col, 99, S("got %d", col));
   eq_u("snap: and the row still is the model's", (unsigned)row, 370, S("got %d", row));
-
   rc_set_base(&g, 340);
   rc_drop_base(&g);
   v = view(200, 400, 0, 0, 199, 29, 0x07, 1, 0, 0);
@@ -6600,7 +6034,6 @@ static void plan_snap(void)
   eq_u("snap: a claim off the buffer is not chased",
        (unsigned)rc_snap_view(&g, &v, &row, &col), (unsigned)RC_SNAP_NOCHANGE,
        "parking a cursor at a row the buffer does not have is a failed call, not a view");
-
   rc_set_base(&g, 340);
   v = view(200, 400, 0, 0, 199, 24, 0x07, 1, 0, 0);
   eq_u("snap: a shorter window is a resize, not a snap",
@@ -6608,11 +6041,9 @@ static void plan_snap(void)
   v = view(320, 400, 0, 0, 319, 29, 0x07, 1, 0, 0);
   eq_u("snap: a wider row neither", (unsigned)rc_snap_view(&g, &v, &row, &col),
        (unsigned)RC_SNAP_NOGEOM, "cols is bufW - winL, rule 1's own test");
-
   eq_u("snap: the claim outlives it unchanged", (unsigned)g.baseRow, 340, "");
   eq_u("snap: and no scroll debt was spent on it", (unsigned)g.pendingScrolls, 0, "");
 }
-
 static void plan_cursor_shape(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -6626,11 +6057,9 @@ static void plan_cursor_shape(void)
   char seq[16];
   const int nstyles = (int)(sizeof styles / sizeof styles[0]);
   int was, back, k, st, bar;
-
   was = rc_cursor_shape_api(0);
   eq_u("#88 default: the planner starts out without the shape API", (unsigned)was, 0u,
        "a non-zero default would ask every Win7 console, and every leg written before #88, the new question");
-
   for (k = 0; k < nstyles; k++)
   {
     st = styles[k];
@@ -6650,11 +6079,9 @@ static void plan_cursor_shape(void)
          (unsigned)((st >= 0 && heights[k] > 0 && heights[k] != 100) ? 1 : 0),
          S("the console reads 100, the parameter wants %d", heights[k]));
   }
-
   back = rc_cursor_shape_api(1);
   eq_u("#88 flip: the seam hands back the answer it replaced", (unsigned)back, (unsigned)was,
        "Paint.cpp:91 returns the previous value precisely so a leg (or a re-open) can restore it");
-
   for (k = 0; k < nstyles; k++)
   {
     st = styles[k];
@@ -6674,7 +6101,6 @@ static void plan_cursor_shape(void)
          (unsigned)(bar ? 0 : ((st >= 0 && heights[k] > 0 && heights[k] != 100) ? 1 : 0)),
          S("setShape=%d against setStyle=%d -- one cursor, one owner", p.setShape, p.setStyle));
   }
-
   rc_reset(&g, 120, 36, 0x07);
   putraw(&g, "hello");
   putraw(&g, "\033[5 q");
@@ -6691,7 +6117,6 @@ static void plan_cursor_shape(void)
   rc_plan_paint(&g, &v, &p);
   eq_u("present, nothing measured: a block asks for neither door", (unsigned)p.setStyle, 0u,
        "0..4 keep the story #87 shipped, including this one");
-
   eq_u("unit: 5 asks for nothing where the API is absent", (unsigned)rc_cursor_style_for(5, 0), (unsigned)-1, "");
   eq_u("unit: 6 asks for nothing where the API is absent", (unsigned)rc_cursor_style_for(6, 0), (unsigned)-1, "");
   for (k = 0; k < nstyles; k++)
@@ -6702,7 +6127,6 @@ static void plan_cursor_shape(void)
          (unsigned)rc_cursor_style_for(st, 1), (unsigned)(bar ? RC_CURSOR_STYLE_VERTICAL_BAR : -1),
          "the whole decision, in one row per parameter");
   }
-
   back = rc_cursor_shape_api(was);
   eq_u("#88 restore: the flag goes back to the answer it had", (unsigned)back, 1u,
        "if this reads 0 the flip above never landed, and the present arm proved nothing");
@@ -6716,7 +6140,6 @@ static void plan_cursor_shape(void)
        S("setShape=%d after the restore, which is the -37 answer", p.setShape));
   eq_u("#88 restore: the height door reopens for it", (unsigned)p.setShape, 1u, "15 into a console at 100");
 }
-
 static void fill_margin_band(RcGrid *g)
 {
   rc_reset(g, 10, 5, 0x07);
@@ -6724,11 +6147,9 @@ static void fill_margin_band(RcGrid *g)
   putraw(g, "\033[1;1HL01234567R\033[2;1HLabcdefghR\033[3;1HLABCDEFGHR\033[4;1HLxxxxxxxxR");
   putraw(g, "\033[?7h\033[?69h\033[2;9s");
 }
-
 static void geo_scroll_oracle(void)
 {
   static RcGrid g;
-
   rc_reset(&g, 10, 3, 0x07);
   putraw(&g, "\033[?7l\033[1;1H0123456789\033[2;1Habcdefghij\033[3;1HABCDEFGHIJ");
   putraw(&g, "\033[20l\033[?69h\033[4;7s\033[3;9H");
@@ -6744,7 +6165,6 @@ static void geo_scroll_oracle(void)
   putraw(&g, "\033D");
   eq_u("IND at the bottom outside the margins also does not scroll", (unsigned)g.nScrolls, 0u, "");
   eq_text(&g, 2, 10, "ABCDEFGHIJ", "IND left the bottom row alone");
-
   rc_reset(&g, 10, 3, 0x07);
   putraw(&g, "\033[?7l\033[1;1H0123456789\033[2;1Habcdefghij\033[3;1HABCDEFGHIJ");
   putraw(&g, "\033[?69h\033[4;7s\033[1;9H\033M");
@@ -6760,7 +6180,6 @@ static void geo_scroll_oracle(void)
   eq_text(&g, 0, 10, "012    789", "RI inside the band inserts at the top and shifts only the band");
   eq_text(&g, 1, 10, "abc3456hij", "");
   eq_text(&g, 2, 10, "ABCdefgHIJ", "");
-
   rc_reset(&g, 10, 3, 0x07);
   putraw(&g, "\033[?69h\033[4;7s");
   putraw(&g, "\033[1;2H\r");
@@ -6774,7 +6193,6 @@ static void geo_scroll_oracle(void)
   putraw(&g, "\033[1;2H\n");
   eq_u("LF with LNM from left of the margin also lands at column 0", (unsigned)g.cx, 0u, "");
   eq_u("on the next row", (unsigned)g.cy, 1u, "");
-
   rc_reset(&g, 10, 3, 0x07);
   putraw(&g, "\033[?69h\033[4;7s\033[1;2H\033[E");
   eq_u("CNL left of the band returns to column 0, as NEL", (unsigned)g.cx, 0u,
@@ -6790,7 +6208,6 @@ static void geo_scroll_oracle(void)
   putraw(&g, "\033[2;5H\033[F");
   eq_u("CPL inside the band stops on the left margin", (unsigned)g.cx, 3u, "");
   eq_u("and moves up one row", (unsigned)g.cy, 0u, "");
-
   rc_reset(&g, 8, 5, 0x07);
   putraw(&g, "\033[2;3r");
   putraw(&g, "\033[4;1H");
@@ -6803,20 +6220,17 @@ static void geo_scroll_oracle(void)
   eq_u("a second equal pair is also ignored", (unsigned)g.carried.regTop, 1u, "");
   eq_u("with the bottom unchanged", (unsigned)g.carried.regBot, 2u, "");
 }
-
 static void geo_fixes_86(void)
 {
   static RcGrid g;
   RcView v;
   RcPlan p;
   RcReportItem it;
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033]0;HELLO\007\033]7;file:///tmp\007");
   eq_u("the following OSC still ran", (unsigned)g.carried.nCwd, 4u, "OSC 7 stored /tmp");
   eq_title(&g, "HELLO", "a later OSC must not overwrite the pending title");
   eq_u("and taking it clears the pending flag", (unsigned)rc_title_pending(&g), 0u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033]10;#ff0000\007\033]11;#00ff00\007");
   eq_u("setup: OSC 10/11 moved the default attribute", (unsigned)(g.carried.defAttr != g.defAttrSeed), 1u, "");
@@ -6824,7 +6238,6 @@ static void geo_fixes_86(void)
   eq_u("RIS restores the default attribute seed", (unsigned)g.carried.defAttr, (unsigned)g.defAttrSeed, "MSFT HardReset RestoreDefaultSettings");
   eq_u("and resets the pen foreground from it", (unsigned)g.sgr.fg, 7u, "");
   eq_u("and the background", (unsigned)g.sgr.bg, 0u, "");
-
   rc_reset(&g, 20, 5, 0x07);
   putraw(&g, "\033[2;2H\0337\033[4;5H\033[!p\0338");
   eq_u("DECSTR clears the saved cursor row", (unsigned)g.cy, 0u, "MSFT SoftReset resets the saved state to {}");
@@ -6837,7 +6250,6 @@ static void geo_fixes_86(void)
   putraw(&g, "\033[2;2H\0337\033[4;5H\033c\0338");
   eq_u("RIS clears the saved cursor row", (unsigned)g.cy, 0u, "HardReset goes through SoftReset and resets the saved state");
   eq_u("and the saved column", (unsigned)g.cx, 0u, "");
-
   fill_margin_band(&g);
   putraw(&g, "\033[5;2H\n");
   eq_text(&g, 0, 10, "LabcdefghR", "LF scrolls only the left/right margin band");
@@ -6845,7 +6257,6 @@ static void geo_fixes_86(void)
   eq_text(&g, 2, 10, "LxxxxxxxxR", "");
   eq_text(&g, 3, 10, "L        R", "outside columns keep the old row 3 value");
   eq_text(&g, 4, 10, "          ", "");
-
   fill_margin_band(&g);
   putraw(&g, "\033[2S");
   eq_text(&g, 0, 10, "LABCDEFGHR", "SU with margins shifts only the band");
@@ -6853,7 +6264,6 @@ static void geo_fixes_86(void)
   eq_text(&g, 2, 10, "L        R", "");
   eq_text(&g, 3, 10, "L        R", "");
   eq_text(&g, 4, 10, "          ", "");
-
   fill_margin_band(&g);
   putraw(&g, "\033[2T");
   eq_text(&g, 0, 10, "L        R", "SD with margins shifts only the band");
@@ -6861,26 +6271,22 @@ static void geo_fixes_86(void)
   eq_text(&g, 2, 10, "L01234567R", "");
   eq_text(&g, 3, 10, "LabcdefghR", "");
   eq_text(&g, 4, 10, " ABCDEFGH ", "");
-
   fill_margin_band(&g);
   putraw(&g, "\033[3;2H\033[2L");
   eq_text(&g, 0, 10, "L01234567R", "IL inside the band");
   eq_text(&g, 2, 10, "L        R", "");
   eq_text(&g, 3, 10, "L        R", "");
   eq_text(&g, 4, 10, " ABCDEFGH ", "");
-
   fill_margin_band(&g);
   putraw(&g, "\033[3;1H\033[L");
   eq_text(&g, 2, 10, "LABCDEFGHR", "IL from outside the horizontal margins is refused");
   eq_text(&g, 3, 10, "LxxxxxxxxR", "");
-
   rc_reset(&g, 10, 5, 0x07);
   putraw(&g, "ABCDE\r\nFGHIJ\r\nKLMNO");
   putraw(&g, "\033[1;1;3;5;1;2;1$v");
   eq_text(&g, 1, 5, "ABCDE", "DECCRA downward overlap preserves the source rows");
   eq_text(&g, 2, 5, "FGHIJ", "");
   eq_text(&g, 3, 5, "KLMNO", "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "A\033[31\177m");
   eq_u("DEL inside CSI is ignored and the sequence completes", (unsigned)g.sgr.fg, 1u, "ghostty parse_table ignore; MSFT _ActionIgnore");
@@ -6904,7 +6310,6 @@ static void geo_fixes_86(void)
   eq_u("C0 inside DCS is ignored for DECRQSS", (unsigned)rc_report_pending(&g), 1u, "");
   eq_u("the reply is a DECRQSS answer", (unsigned)rc_report_take(&g, &it), (unsigned)RC_REP_DECRQSS, "");
   eq_u("and the query parsed as m", (unsigned)it.status, 1u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[38;2;10;20;30m");
   const unsigned flat = g.attr;
@@ -6920,7 +6325,6 @@ static void geo_fixes_86(void)
   eq_u("extra colon fields after an empty colour space are skipped", (unsigned)g.attr, flat, "");
   putraw(&g, "\033[38:2:0:10:20:30:40m");
   eq_u("extra colon fields after an explicit colour space are skipped", (unsigned)g.attr, flat, "");
-
   rc_reset(&g, 20, 6, 0x07);
   putraw(&g, "\033[?69h\033[5;16s\033[?6h");
   eq_u("origin plus margins homes onto the left margin", (unsigned)g.cx, 4u, "");
@@ -6933,7 +6337,6 @@ static void geo_fixes_86(void)
   eq_u("CHT past the right margin walks forward, not back", (unsigned)g.cx, 19u, "MSFT ForwardTab uses the page edge when outside the band");
   putraw(&g, "\t");
   eq_u("HT at the page edge stays there", (unsigned)g.cx, 19u, "");
-
   rc_reset(&g, 20, 10, 0x07);
   putraw(&g, "\033[2;6r\033[?6h\033[9e");
   eq_u("setup: VPR leaves the cursor below the region", (unsigned)g.cy, 9u, "");
@@ -6960,7 +6363,6 @@ static void geo_fixes_86(void)
   putraw(&g, "\033[5G");
   putraw(&g, "\033[D");
   eq_u("CUB inside the band stops at the left margin", (unsigned)g.cx, 4u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   eq_u("no mouse mode is not tracking", (unsigned)rc_mouse_tracking(&g), 0u, "");
   putraw(&g, "\033[?1006h");
@@ -6969,7 +6371,6 @@ static void geo_fixes_86(void)
   eq_u("focus reporting alone does not arm mouse tracking", (unsigned)rc_mouse_tracking(&g), 0u, "");
   putraw(&g, "\033[?1000h");
   eq_u("a tracking mode does arm it", (unsigned)rc_mouse_tracking(&g), 1u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "\033[31m\033P$qm\033\\");
   eq_u("the DECRQSS query is queued", (unsigned)rc_report_pending(&g), 1u, "");
@@ -6986,7 +6387,6 @@ static void geo_fixes_86(void)
   rc_plan_paint(NULL, &v, &p);
   eq_u("a null grid plans NOGEOM instead of dereferencing it", (unsigned)p.reason, (unsigned)RC_PLAN_NOGEOM, "");
   rc_paint_done(NULL);
-
   rc_reset(&g, 8, 3, 0x07);
   const uint16_t lfseq[3] = { 0xD800, 0x0A, 0x41 };
   putu(&g, lfseq, 3);
@@ -7004,7 +6404,6 @@ static void geo_fixes_86(void)
 static void fixes_1218_model()
 {
   static RcGrid g;
-
   rc_reset(&g, 12, 4, 0x07);
   putraw(&g, "\033(0");
   {
@@ -7015,7 +6414,6 @@ static void fixes_1218_model()
   eq_u("charset: the CJK glyph keeps both halves", RC_CELLS(&g, 0)[1].ch, 0x4E2D, "");
   eq_u("charset: the previous G0 designation survives the stray prefix", RC_CELLS(&g, 0)[2].ch, 0x2500, "");
   eq_u("charset: the stray prefix voted no charset refusal", (unsigned)g.nUnsupported[RC_UN_CHARSET], 0u, "");
-
   rc_reset(&g, 80, 24, 0x07);
   putraw(&g, "\033[?1000h\033[?1015h");
   {
@@ -7028,7 +6426,6 @@ static void fixes_1218_model()
     eq_b("urxvt: a decimal report reaches past cell 222", t, n, want, 13,
          "ghostty input/mouse_encode.zig:158-162 bounds only x10; 300+1=301, 250+1=251");
   }
-
   rc_reset(&g, 20, 4, 0x07);
   putraw(&g, "01234567890123456789");
   eq_u("wrap: setup fills the row and wraps", (unsigned)rc_row_wrap(&g, 0), RC_WRAP_FORCED, "");
@@ -7057,7 +6454,6 @@ static void fixes_1218_model()
   eq_u("wrap: the heal-cleared right edge clears the wrap claim too",
        (unsigned)rc_row_wrap(&g, 0), RC_WRAP_NONE,
        "the rightmost cell is gone even though the rectangle stopped one short");
-
   rc_reset(&g, 8, 4, 0x07);
   putraw(&g, "AB");
   eq_u("reset: a huge window height is refused instead of wrapping the bound sum",
@@ -7065,7 +6461,6 @@ static void fixes_1218_model()
   eq_u("reset: the overflow refusal keeps the columns", (unsigned)g.cols, 8u, "");
   eq_u("reset: the overflow refusal keeps the rows", (unsigned)g.rows, 4u, "");
   eq_text(&g, 0, 2, "AB", "the refused overflow reset leaves the cells intact");
-
   rc_reset_hist(&g, 8, 3, 2, 0x07);
   putraw(&g, "\033[?1049h");
   eq_u("reset: setup is on the alternate screen with a snapshot", (unsigned)(g.alt == 1 && g.snap != NULL), 1u, "");
@@ -7076,7 +6471,6 @@ static void fixes_1218_model()
     putraw(&g, "\033[?1049l");
     eq_u("reset: leaving alt after the refusal restores", (unsigned)g.alt, 0u, "");
   }
-
   rc_reset(&g, 12, 4, 0x07);
   putraw(&g, "A");
   {
@@ -7108,7 +6502,6 @@ static void fixes_1218_model()
   eq_u("heal: a rect fill across a trailing half clears its orphan lead", (unsigned)RC_CELLS(&g, 0)[1].ch, (unsigned)' ', "");
   eq_u("heal: the filled cells hold the requested glyph", (unsigned)RC_CELLS(&g, 0)[2].ch, (unsigned)'X', "");
   no_orphan(&g, 0, "after DECFRA across the trailing half");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]4;999;#123456;1;#ff0000;\007");
   eq_u("osc: a bad first pair is skipped and the next pair still lands", g.carried.pal16[1], 0x000000FFu, "");
@@ -7122,12 +6515,10 @@ static void fixes_1218_model()
   put(&g, "\033]104;\007");
   eq_u("osc: 104 with an empty payload after the separator is not the reset form", g.carried.pal16[4], 0x00FFFFFFu, "");
   eq_u("osc: and that empty field is counted", (unsigned)g.nUnsupported[RC_UN_OSC_OTHER], 1u, "");
-
   rc_reset(&g, 20, 4, 0x07);
   put(&g, "\033]133;A;foo=bar;k=s\007");
   eq_u("ftcs: the continuation key is found after earlier fields", (unsigned)rc_row_mark(&g, 0), (unsigned)RC_PM_CONTINUATION, "");
 }
-
 static void check_damage_bounds(void)
 {
   static RcGrid g;
@@ -7185,14 +6576,11 @@ static void check_damage_bounds(void)
   }
   printf("bounds  %d corpus strings x 2 shapes, every damaged row inside a run\n", g_ncorpus);
 }
-
 int main(int argc, char **argv)
 {
   const char *colors = (argc > 1) ? argv[1] : "colors-native.txt";
-
   check_colors(colors);
   check_widths();
-
   gm_split_sgr();
   gm_double_esc();
   gm_abandon_and_restart();
@@ -7213,7 +6601,6 @@ int main(int argc, char **argv)
   gm_argcap();
   gm_echo();
   gm_pending();
-
   geo_wrap();
   geo_decawm();
   geo_wrap_wide_buffer();
@@ -7250,7 +6637,6 @@ int main(int argc, char **argv)
   geo_fixes_86();
   geo_scroll_oracle();
   sync_output();
-
   plan_plain();
   plan_cursor_past_window();
   plan_scroll_is_free();
@@ -7271,12 +6657,10 @@ int main(int argc, char **argv)
   plan_runs();
   plan_damage_range();
   plan_declines();
-
   audit_1112_regressions();
   fixes_1218_model();
   check_resumable();
   check_damage_bounds();
-
   printf("checks=%d fails=%d\n", g_checks, g_fails);
   if (g_fails) { printf("RENDERCHECK: FAILED\n"); return 1; }
   printf("RENDERCHECK: ok\n");

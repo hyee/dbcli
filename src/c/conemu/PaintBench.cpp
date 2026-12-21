@@ -3,16 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 static LARGE_INTEGER s_freq;
-
 static double usec_since(LARGE_INTEGER a)
 {
   LARGE_INTEGER b;
   QueryPerformanceCounter(&b);
   return (double)(b.QuadPart - a.QuadPart) * 1e6 / (double)s_freq.QuadPart;
 }
-
 static void prepareConsole(void)
 {
   HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -24,13 +21,11 @@ static void prepareConsole(void)
     if (hwnd) ShowWindow(hwnd, SW_HIDE);
   }
 }
-
 static HANDLE openCon(void)
 {
   return CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
                      FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
 }
-
 static BOOL setGeometry(HANDLE con, int bufW, int bufH, int winW, int winH)
 {
   COORD size;
@@ -47,12 +42,10 @@ static BOOL setGeometry(HANDLE con, int bufW, int bufH, int winW, int winH)
   SetConsoleCursorPosition(con, size);
   return ok;
 }
-
 struct Stat
 {
   double min, med, max;
 };
-
 static Stat measure(const char *label, int reps, BOOL (*fn)(void *), void *ctx)
 {
   double *t = (double *)malloc((size_t)reps * sizeof *t);
@@ -73,7 +66,6 @@ static Stat measure(const char *label, int reps, BOOL (*fn)(void *), void *ctx)
   if (label) printf("%-46s min %8.1f us  med %8.1f us  max %8.1f us\n", label, s.min, s.med, s.max);
   return s;
 }
-
 struct Rect
 {
   HANDLE con;
@@ -83,18 +75,15 @@ struct Rect
   COORD src;
   int cols, rows;
 };
-
 static BOOL f_writeRect(void *p)
 {
   Rect *r = (Rect *)p;
   return WriteConsoleOutputW(r->con, r->cells, r->bufSize, r->src, &r->area);
 }
-
 struct Read
 {
   HANDLE con;
 };
-
 static BOOL f_readView(void *p)
 {
   Read *r = (Read *)p;
@@ -104,36 +93,30 @@ static BOOL f_readView(void *p)
   GetConsoleCursorInfo(r->con, &ci);
   return TRUE;
 }
-
 struct Park
 {
   HANDLE con;
   COORD where;
 };
-
 static BOOL f_park(void *p)
 {
   Park *k = (Park *)p;
   return SetConsoleCursorPosition(k->con, k->where);
 }
-
 struct Scroll
 {
   HANDLE con;
   COORD dest;
 };
-
 struct Attr
 {
   HANDLE con;
 };
-
 static BOOL f_attr(void *p)
 {
   Attr *a = (Attr *)p;
   return SetConsoleTextAttribute(a->con, 0x07);
 }
-
 static BOOL f_scroll(void *p)
 {
   Scroll *s = (Scroll *)p;
@@ -150,12 +133,9 @@ static BOOL f_scroll(void *p)
   fill.Char.UnicodeChar = ' ';
   return ScrollConsoleScreenBufferW(s->con, &whole, NULL, s->dest, &fill);
 }
-
 typedef struct BenchCell { unsigned short ch, attr; } BenchCell;
-
 static CHAR_INFO *g_scratch;
 static BenchCell *g_grid;
-
 static BOOL f_buildRows(void *p)
 {
   int *a = (int *)p;
@@ -179,7 +159,6 @@ static BOOL f_buildRows(void *p)
   }
   return TRUE;
 }
-
 int main(void)
 {
   QueryPerformanceFrequency(&s_freq);
@@ -193,7 +172,6 @@ int main(void)
   }
   HANDLE con = openCon();
   if (con == INVALID_HANDLE_VALUE) { printf("no CONOUT$ (%lu)\n", (unsigned long)GetLastError()); return 2; }
-
   const int REPS = 200;
   const int WIN_W = 100, WIN_H = 30;
   const int COLS_AT = 4096;
@@ -204,7 +182,6 @@ int main(void)
     g_grid[i].ch = 'A';
     g_grid[i].attr = 0x07;
   }
-
   printf("=== per-flush fixed cost (window 100x30, buffer 200 wide) ===\n");
   setGeometry(con, 200, 200, WIN_W, WIN_H);
   Read rd = { con };
@@ -216,7 +193,6 @@ int main(void)
   Scroll sc = { con, { 0, -1 } };
   measure("scroll buffer by 1 row", REPS, f_scroll, &sc);
   printf("     -> Paint.h calls a slide free; this last line is the one call it avoids per scroll.\n");
-
   printf("\n=== WriteConsoleOutputW vs width (rule I7 paints to the BUFFER edge) ===\n");
   printf("%-8s %-6s %10s %12s %14s\n", "bufW", "rows", "med us", "ns/cell", "cells");
   const int widths[] = { 100, 120, 200, 600, 1200, 2000, 3000, 4096 };
@@ -255,7 +231,6 @@ int main(void)
              s.med * 1000.0 / ((double)cols * rows), cols * rows, label);
     }
   }
-
   printf("\n=== our own staging cost (build_row, no console call) ===\n");
   int arg[3];
   const int stage[][3] = { { 100, 30, 120 }, { 100, 30, 200 }, { 100, 30, 2000 }, { 100, 30, 4096 } };
@@ -268,7 +243,6 @@ int main(void)
     printf("cols=%4d rows=%2d paintCols=%4d: med %7.1f us  %6.2f ns/cell\n",
            arg[0], arg[1], arg[2], s.med, s.med * 1000.0 / ((double)arg[2] * arg[1]));
   }
-
   CloseHandle(con);
   return 0;
 }

@@ -4,24 +4,19 @@
 #include <string.h>
 #define PROBE_BUILD "probe-2026-09-22-3"
 #define READ_MAX_CELLS 4096
-
 #ifdef __MINGW32__
 #define CH_UNICODE(ci) ((ci).Char.UnicodeChar)
 #else
 #define CH_UNICODE(ci) ((ci).Char.Unicode)
 #endif
-
 static HANDLE g_con = INVALID_HANDLE_VALUE;
-
 static jlongArray newLongs(JNIEnv *env, const jlong *vals, int n)
 {
   jlongArray arr = env->NewLongArray(n);
   if (arr) env->SetLongArrayRegion(arr, 0, n, vals);
   return arr;
 }
-
 extern "C" {
-
 JNIEXPORT jstring JNICALL Java_Probe_build(JNIEnv *env, jclass cls)
 {
   char b[256];
@@ -34,16 +29,13 @@ JNIEXPORT jstring JNICALL Java_Probe_build(JNIEnv *env, jclass cls)
           (unsigned)sizeof(CHAR_INFO));
   return env->NewStringUTF(b);
 }
-
 JNIEXPORT jlongArray JNICALL Java_Probe_prepareConsole(JNIEnv *env, jclass cls)
 {
   jlong out[15];
   memset(out, 0, sizeof(out));
-
   HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
   DWORD std_type = std_out ? GetFileType(std_out) : 0;
   out[0] = std_type;
-
   if (std_type == FILE_TYPE_PIPE)
   {
     out[1] = FreeConsole() ? 1 : 0;
@@ -51,11 +43,9 @@ JNIEXPORT jlongArray JNICALL Java_Probe_prepareConsole(JNIEnv *env, jclass cls)
     HWND hwnd = GetConsoleWindow();
     if (hwnd) ShowWindow(hwnd, SW_HIDE);
   }
-
   g_con = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
                       FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
   out[3] = (g_con == INVALID_HANDLE_VALUE) ? 0 : GetFileType(g_con);
-
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   memset(&csbi, 0, sizeof(csbi));
   out[4] = GetConsoleScreenBufferInfo(g_con, &csbi) ? 1 : 0;
@@ -68,15 +58,12 @@ JNIEXPORT jlongArray JNICALL Java_Probe_prepareConsole(JNIEnv *env, jclass cls)
   out[11] = csbi.wAttributes;
   out[12] = csbi.dwCursorPosition.X;
   out[13] = csbi.dwCursorPosition.Y;
-
   COORD want;
   want.X = 120;
   want.Y = 2000;
   out[14] = SetConsoleScreenBufferSize(g_con, want) ? 1 : 0;
-
   return newLongs(env, out, 15);
 }
-
 JNIEXPORT jboolean JNICALL Java_Probe_setGeometry(JNIEnv *env, jclass cls,
                                                   jint bufW, jint bufH, jint winW, jint winH)
 {
@@ -93,7 +80,6 @@ JNIEXPORT jboolean JNICALL Java_Probe_setGeometry(JNIEnv *env, jclass cls,
   wr.Bottom = (SHORT)(winH - 1);
   return SetConsoleWindowInfo(g_con, TRUE, &wr) ? JNI_TRUE : JNI_FALSE;
 }
-
 JNIEXPORT jboolean JNICALL Java_Probe_setCursor(JNIEnv *env, jclass cls, jint x, jint y)
 {
   if (g_con == INVALID_HANDLE_VALUE) return JNI_FALSE;
@@ -102,7 +88,6 @@ JNIEXPORT jboolean JNICALL Java_Probe_setCursor(JNIEnv *env, jclass cls, jint x,
   c.Y = (SHORT)y;
   return SetConsoleCursorPosition(g_con, c) ? JNI_TRUE : JNI_FALSE;
 }
-
 JNIEXPORT jlongArray JNICALL Java_Probe_writeText(JNIEnv *env, jclass cls,
                                                   jcharArray text, jint len, jint attr)
 {
@@ -114,22 +99,18 @@ JNIEXPORT jlongArray JNICALL Java_Probe_writeText(JNIEnv *env, jclass cls,
     return newLongs(env, out, 12);
   }
   if (!text) return NULL;
-
   jchar *chars = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
   if (!chars) return NULL;
-
   SetLastError(0);
   SetConsoleTextAttribute(g_con, (WORD)attr);
   DWORD written = 0;
   BOOL ok = WriteConsoleW(g_con, chars, (DWORD)len, &written, NULL);
   LONG err = (LONG)GetLastError();
   env->ReleasePrimitiveArrayCritical(text, chars, 0);
-
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   memset(&csbi, 0, sizeof(csbi));
   if (!GetConsoleScreenBufferInfo(g_con, &csbi))
     return NULL;
-
   out[0] = ok ? 1 : 0;
   out[1] = written;
   out[2] = err;
@@ -142,10 +123,8 @@ JNIEXPORT jlongArray JNICALL Java_Probe_writeText(JNIEnv *env, jclass cls,
   out[9] = csbi.srWindow.Top;
   out[10] = csbi.srWindow.Bottom;
   out[11] = csbi.wAttributes;
-
   return newLongs(env, out, 12);
 }
-
 JNIEXPORT jlongArray JNICALL Java_Probe_readCells(JNIEnv *env, jclass cls,
                                                   jint x, jint y, jint w, jint h, jint convention)
 {
@@ -154,15 +133,12 @@ JNIEXPORT jlongArray JNICALL Java_Probe_readCells(JNIEnv *env, jclass cls,
   const int cells = w * h;
   if (cells > READ_MAX_CELLS)
     return NULL;
-
   CHAR_INFO buf[READ_MAX_CELLS];
   memset(buf, 0, (size_t)cells * sizeof(buf[0]));
-
   COORD buf_size, buf_coord;
   buf_size.X = (SHORT)w;
   buf_size.Y = (SHORT)h;
   SMALL_RECT window;
-
   SetLastError(0);
   if (convention == 2)
   {
@@ -182,10 +158,8 @@ JNIEXPORT jlongArray JNICALL Java_Probe_readCells(JNIEnv *env, jclass cls,
     window.Right = (SHORT)(x + w - 1);
     window.Bottom = (SHORT)(y + h - 1);
   }
-
   BOOL ok = ReadConsoleOutputW(g_con, buf, buf_size, buf_coord, &window);
   LONG err = (LONG)GetLastError();
-
   jlongArray out = env->NewLongArray(3 + cells);
   if (!out) return NULL;
   jlong *vals = (jlong *)env->GetPrimitiveArrayCritical(out, NULL);
@@ -202,5 +176,4 @@ JNIEXPORT jlongArray JNICALL Java_Probe_readCells(JNIEnv *env, jclass cls,
   env->ReleasePrimitiveArrayCritical(out, vals, 0);
   return out;
 }
-
 }

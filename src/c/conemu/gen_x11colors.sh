@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 set -u
 set -o pipefail
 LC_ALL=C

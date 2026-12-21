@@ -1,6 +1,5 @@
 #ifndef ANSIRENDER_HOSTTYPES_H
 #define ANSIRENDER_HOSTTYPES_H
-
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -15,5 +14,4 @@ typedef int      BOOL;
 #define TRUE  1
 #endif
 #endif
-
 #endif

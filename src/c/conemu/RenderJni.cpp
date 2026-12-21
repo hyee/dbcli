@@ -18,11 +18,9 @@
 #define STAT_BP          (STAT_ARGTRUNC + 1)
 #define STAT_SHAPE       (STAT_BP + 1)
 #define STAT_LAST        (STAT_SHAPE + 1)
-
 typedef BOOL(WINAPI *RcSetCursorShape)(HANDLE hConsoleOutput, DWORD ulCursorShape);
 RcHandle g_h[4];
 int g_openStatus;
-
 unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCalls,
                      g_totAltSwitch, g_totAltFail, g_totPromptMark,
                      g_totRepOk, g_totRepFail, g_totRepFull, g_totArgTrunc,
@@ -30,19 +28,16 @@ unsigned long g_totUn[RC_UN_MAX], g_totTitle, g_totTitleTrunc, g_titleCalls,
                      g_totSyncTimeout, g_totSyncOverflow, g_totSyncDeclined,
                      g_totClipSet, g_totClipBad, g_totClipSel, g_totClipRead;
 unsigned long g_clipCalls, g_clipFails;
-
 static RcHandle *slot_of(jlong p)
 {
   RcHandle *h = (RcHandle *)(void *)p;
   return (h >= g_h && h < g_h + (int)(sizeof g_h / sizeof g_h[0]) && h->taken) ? h : NULL;
 }
-
 static RcHandle *handle(jlong p)
 {
   RcHandle *h = slot_of(p);
   return (h && h->g) ? h : NULL;
 }
-
 static const char *copyChars(JNIEnv *env, jcharArray text, jint off, jint len, uint16_t **out)
 {
   *out = NULL;
@@ -57,7 +52,6 @@ static const char *copyChars(JNIEnv *env, jcharArray text, jint off, jint len, u
   *out = buf;
   return NULL;
 }
-
 void fold_counters(RcHandle *h)
 {
   if (!h->g) return;
@@ -82,7 +76,6 @@ void fold_counters(RcHandle *h)
   g_totSyncOverflow += h->g->nSyncOverflow;
   g_totSyncDeclined += h->g->nSyncDeclined;
 }
-
 typedef struct RcChunkSnap
 {
   RcCarried carried;
@@ -93,13 +86,6 @@ typedef struct RcChunkSnap
   unsigned long nReportOk, nReportFail, nReportFull, nArgTrunc;
   unsigned long nSyncEngages, nSyncNested, nSyncHeld, nSyncTimeout, nSyncOverflow, nSyncDeclined;
 } RcChunkSnap;
-
-/* A NOGEOM retry feeds the same chunk twice: once into the model it drops, then again into the
-   fresh model.  rc_feed changes carried state (title/SGR stacks, modes, flags) and bumps the
-   model counters fold_counters adds to the process totals.  Snapshot those before the first
-   feed and restore them on the old model before readopt(), so build_model carries pre-chunk
-   state and folds only pre-chunk counts, while the retry applies the chunk exactly once.
-   Pointers owned by the old model (snap/snapProt etc.) are deliberately not restored. */
 static void chunk_snap_take(const RcGrid *g, RcChunkSnap *s)
 {
   if (!g || !s) return;
@@ -125,7 +111,6 @@ static void chunk_snap_take(const RcGrid *g, RcChunkSnap *s)
   s->nSyncOverflow = g->nSyncOverflow;
   s->nSyncDeclined = g->nSyncDeclined;
 }
-
 static void chunk_snap_restore(RcGrid *g, const RcChunkSnap *s)
 {
   if (!g || !s) return;
@@ -151,11 +136,9 @@ static void chunk_snap_restore(RcGrid *g, const RcChunkSnap *s)
   g->nSyncOverflow = s->nSyncOverflow;
   g->nSyncDeclined = s->nSyncDeclined;
 }
-
 void drop_model(RcHandle *h)
 {
   fold_counters(h);
-  /* A dropped model's sync hold/deadline must not survive into the next model or slot reuse. */
   h->syncHolding = 0;
   h->syncSince = 0;
   if (!h->g) return;
@@ -164,12 +147,8 @@ void drop_model(RcHandle *h)
   free(h->g);
   h->g = NULL;
 }
-
 void release_all(RcHandle *h)
 {
-  /* Every console-owned thing is handed back on a best-effort basis; a failed restore must not leave
-     a stale arm/claim on a slot that is about to be handed to the next owner, so the whole cache is
-     reset below whether or not the individual SetConsoleMode/SetConsoleScreenBufferInfoEx succeeded. */
   if (h->palSaved && h->con != INVALID_HANDLE_VALUE)
   {
     if (apply_palette(h, h->palOrig, 0xFFFF)) h->palSaved = 0;
@@ -196,7 +175,6 @@ void release_all(RcHandle *h)
   h->in = INVALID_HANDLE_VALUE;
   InterlockedExchange((volatile LONG *)&h->taken, 0);
 }
-
 const char *open_name(int status)
 {
   switch (status)
@@ -210,14 +188,12 @@ const char *open_name(int status)
     default:              return "refused for a reason this build does not name";
   }
 }
-
 const char *decline_name(int r)
 {
   if (r == FLUSH_NOGEOM) return "the console kept changing shape";
   if (r == FLUSH_API)    return "console calls kept failing";
   return "the painter kept declining";
 }
-
 extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render(JNIEnv *env, jclass cls, jlong ph,
                                                             jcharArray text, jint off, jint len)
 {
@@ -225,7 +201,6 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   RcHandle *h = slot_of(ph);
   if (!h || len <= 0) return RENDER_RAW;
   if (!h->g) return RENDER_GIVEUP;
-
   if (h->adopt != RC_ADOPTED)
   {
     const int cheap = (h->adopt == RC_ALIGN) && align_grid(h, 0);
@@ -237,15 +212,11 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
       h->adopt = RC_ADOPTED;
     }
   }
-
   h->landedChunk = 0;
   uint16_t *units = NULL;
   const char *bad = copyChars(env, text, off, len, &units);
   if (bad)
   {
-    /* A refused copy is a property of this call (transient allocation failure or bad range),
-       not of the console: leave the model in place, count it as a declined chunk, and let the
-       caller write this chunk raw.  Repeated failures still stop the renderer at the same cap. */
     snprintf(h->lastError, sizeof h->lastError, "chunk refused (%s)", bad);
     h->nDeclines++;
     if (++h->declines >= RENDER_MAX_DECLINES)
@@ -265,14 +236,12 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   free(units);
   rc_sgr_clear(h->g);
   sync_region_host(h);
-
   if (!h->painting)
   {
     paint_flush(h);
     h->declines = 0;
     return RENDER_RAW;
   }
-
   const int r = paint_and_check(h);
   if (r >= 0)
   {
@@ -282,8 +251,6 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   }
   if (r == FLUSH_NOGEOM && !h->landedChunk)
   {
-    /* Undo the first feed's carried/counter side effects before readopt() copies the model;
-       the retry feed below then applies this chunk to the fresh model exactly once. */
     chunk_snap_restore(h->g, &snap);
     int status = OPEN_OK;
     if (readopt(h, &status))
@@ -319,9 +286,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   h->adopt = RC_REBUILD;
   return RENDER_RAW;
 }
-
 extern "C" {
-
 JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_build(JNIEnv *env, jclass cls)
 {
   char b[192];
@@ -330,7 +295,6 @@ JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_build(JNIEnv *
           (unsigned)(sizeof g_h / sizeof g_h[0]));
   return env->NewStringUTF(b);
 }
-
 JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env, jclass cls, jlong console,
                                                            jint cols, jint rows, jint defAttr)
 {
@@ -349,7 +313,6 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
     g_openStatus = OPEN_NO_CONSOLE;
     return 0;
   }
-
   RcView v;
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   if (cols == OPEN_ASK_SHAPE || rows == OPEN_ASK_SHAPE)
@@ -368,13 +331,10 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
     if (view_of(con, &v, &csbi)) defAttr = csbi.wAttributes;
     else defAttr = 0x07;
   }
-
   int hist_status = OPEN_OK;
   RcHandle *slot = NULL;
   for (int i = 0; i < (int)(sizeof g_h / sizeof g_h[0]); i++)
   {
-    /* Claim the slot and publish `taken` in one interlocked step: two concurrent constructors
-       must never both see the same free slot.  The winning thread owns it until open returns. */
     if (InterlockedCompareExchange((volatile LONG *)&g_h[i].taken, 1, 0) == 0) { slot = &g_h[i]; break; }
   }
   if (!slot)
@@ -391,9 +351,6 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->outBase = 0; slot->outSaved = 0; slot->outClaimed = 0;
   if (!claim_output(slot, 1))
   {
-    /* The console refused the output-mode claim; do not hand out a slot that can never paint.
-       Finish all slot teardown first, then release ownership last: once `taken` drops another
-       constructor may claim this slot immediately and our stale con/ownsCon writes would race it. */
     g_openStatus = OPEN_NO_CONSOLE;
     slot->g = NULL;
     slot->con = INVALID_HANDLE_VALUE;
@@ -424,8 +381,6 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->lastError[0] = 0;
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
   {
-    /* Same rule: release the output mode while con is still valid, finish the teardown, and only
-       then publish the slot as free so a new owner cannot see half-torn-down fields. */
     g_openStatus = hist_status;
     claim_output(slot, 0);
     slot->g = NULL;
@@ -449,19 +404,16 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->repCols = slot->g->cols;
   return (jlong)(void *)slot;
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_openStatus(JNIEnv *env, jclass cls)
 {
   (void)env; (void)cls;
   return g_openStatus;
 }
-
 JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_openReason(JNIEnv *env, jclass cls)
 {
   (void)cls;
   return env->NewStringUTF(open_name(g_openStatus));
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env, jclass cls, jlong ph,
                                                           jcharArray text, jint off, jint len)
 {
@@ -480,7 +432,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env,
   free(units);
   return 1;
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_flush(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)env; (void)cls;
@@ -488,7 +439,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_flush(JNIEnv *env
   if (!h) return FLUSH_API;
   return paint_and_check(h);
 }
-
 JNIEXPORT jcharArray JNICALL Java_com_hyee_ansirender_NativeRenderer_sgr(JNIEnv *env, jclass cls, jlong ph)
 {
   RcHandle *h = handle(ph);
@@ -504,12 +454,10 @@ JNIEXPORT jcharArray JNICALL Java_com_hyee_ansirender_NativeRenderer_sgr(JNIEnv 
   if (got != n) { env->DeleteLocalRef(a); return NULL; }
   return a;
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_align(JNIEnv *env, jclass cls, jlong ph)
 {
   return (jint)align_grid(handle(ph), 0);
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_snap(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)env; (void)cls;
@@ -535,13 +483,11 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_snap(JNIEnv *env,
   h->nSnaps++;
   return (jint)r;
 }
-
 JNIEXPORT jboolean JNICALL Java_com_hyee_ansirender_NativeRenderer_isPseudoConsole(JNIEnv *env, jclass cls)
 {
   (void)env; (void)cls;
   return console_window_is_pty() ? JNI_TRUE : JNI_FALSE;
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeMouse0(
     JNIEnv *env, jclass cls, jlong ph,
     jint x, jint y, jint px, jint py,
@@ -563,7 +509,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeMouse0(
   env->SetCharArrayRegion(out, 0, n, (const jchar *)buf);
   return n;
 }
-
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeFocus0(
     JNIEnv *env, jclass cls, jlong ph, jint focused, jcharArray out)
 {
@@ -577,12 +522,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_encodeFocus0(
   env->SetCharArrayRegion(out, 0, n, (const jchar *)buf);
   return n;
 }
-
-/* Which mouse modes the program had already armed through the stream before JLine arms its
-   own (g->carried.mouseModes, raw Render.cpp mouseBit order), exposed as the compact mask
-   Java's ConEmuWriter already knows so JLine's Off clears only the modes it newly added:
-   bit0=1000, bit1=1002, bit2=1003, bit3=1005, bit4=1006.  Other modes (9/1004/1015/1016)
-   are deliberately not reported.  Returns -1 only when there is no live model behind ph. */
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_mouseModes0(
     JNIEnv *env, jclass cls, jlong ph)
 {
@@ -591,17 +530,13 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_mouseModes0(
   if (!h || !h->g) return -1;
   const uint16_t m = h->g->carried.mouseModes;
   jint out = 0;
-  if (m & (1u << 1)) out |= 1 << 0; /* 1000 */
-  if (m & (1u << 2)) out |= 1 << 1; /* 1002 */
-  if (m & (1u << 3)) out |= 1 << 2; /* 1003 */
-  if (m & (1u << 5)) out |= 1 << 3; /* 1005 */
-  if (m & (1u << 6)) out |= 1 << 4; /* 1006 */
+  if (m & (1u << 1)) out |= 1 << 0;
+  if (m & (1u << 2)) out |= 1 << 1;
+  if (m & (1u << 3)) out |= 1 << 2;
+  if (m & (1u << 5)) out |= 1 << 3;
+  if (m & (1u << 6)) out |= 1 << 4;
   return out;
 }
-
-/* Java-side P1 repair hook: let the owner of the JLine terminal re-run the same idempotent mouse
-   arm/disarm as a feed does, without bytes.  handle() already checks the slot is taken and has a
-   live model; sync_mouse uses the live-mode read-modify-write arm/reassert path. */
 JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_reassertMouse0(
     JNIEnv *env, jclass cls, jlong ph)
 {
@@ -610,7 +545,6 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_reassertMouse0(
   if (!h) return -1;
   return sync_mouse(h, rc_mouse_tracking(h->g));
 }
-
 JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_taskbar0(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -622,19 +556,16 @@ JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_taskbar0(JN
   if (arr) env->SetLongArrayRegion(arr, 0, 3, out);
   return arr;
 }
-
 JNIEXPORT void JNICALL Java_com_hyee_ansirender_NativeRenderer_setClipboardPolicy0(JNIEnv *env, jclass cls, jboolean allow)
 {
   (void)env; (void)cls;
   rc_set_clipboard_policy(allow ? RC_CLIP_ALLOW : RC_CLIP_DENY);
 }
-
 JNIEXPORT jboolean JNICALL Java_com_hyee_ansirender_NativeRenderer_clipboardPolicy0(JNIEnv *env, jclass cls)
 {
   (void)env; (void)cls;
   return rc_clipboard_policy() ? JNI_TRUE : JNI_FALSE;
 }
-
 JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_workingDirectory0(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -643,7 +574,6 @@ JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_workingDirecto
   if (!g || g->carried.nCwd <= 0) return NULL;
   return env->NewString((const jchar *)g->carried.cwd, (jsize)g->carried.nCwd);
 }
-
 JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_stats(JNIEnv *env, jclass cls, jlong ph)
 {
   RcHandle *h = slot_of(ph);
@@ -706,7 +636,6 @@ JNIEXPORT jlongArray JNICALL Java_com_hyee_ansirender_NativeRenderer_stats(JNIEn
   if (arr) env->SetLongArrayRegion(arr, 0, STAT_LAST, out);
   return arr;
 }
-
 JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_stopReason(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -714,14 +643,12 @@ JNIEXPORT jstring JNICALL Java_com_hyee_ansirender_NativeRenderer_stopReason(JNI
   if (!h || !h->stopped[0]) return NULL;
   return env->NewStringUTF(h->stopped);
 }
-
 JNIEXPORT void JNICALL Java_com_hyee_ansirender_NativeRenderer_close(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)env; (void)cls;
   RcHandle *h = slot_of(ph);
   if (h) release_all(h);
 }
-
 JNIEXPORT void JNICALL Java_com_hyee_ansirender_NativeRenderer_setPainting(JNIEnv *env, jclass cls, jlong ph, jboolean on)
 {
   (void)env; (void)cls;
@@ -732,7 +659,6 @@ JNIEXPORT void JNICALL Java_com_hyee_ansirender_NativeRenderer_setPainting(JNIEn
   h->painting = want;
   claim_output(h, want);
 }
-
 JNIEXPORT jlongArray JNICALL Java_Render_inputMode(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -761,7 +687,6 @@ JNIEXPORT jlongArray JNICALL Java_Render_inputMode(JNIEnv *env, jclass cls, jlon
   if (arr) env->SetLongArrayRegion(arr, 0, 10, out);
   return arr;
 }
-
 JNIEXPORT jlongArray JNICALL Java_Render_outputMode(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -786,7 +711,6 @@ JNIEXPORT jlongArray JNICALL Java_Render_outputMode(JNIEnv *env, jclass cls, jlo
   if (arr) env->SetLongArrayRegion(arr, 0, 4, out);
   return arr;
 }
-
 JNIEXPORT jint JNICALL Java_Render_prepareConsole(JNIEnv *env, jclass cls)
 {
   HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -799,7 +723,6 @@ JNIEXPORT jint JNICALL Java_Render_prepareConsole(JNIEnv *env, jclass cls)
   }
   return 1;
 }
-
 JNIEXPORT jint JNICALL Java_Render_setGeometry(JNIEnv *env, jclass cls, jint bufW, jint bufH,
                                                jint winW, jint winH, jint attr)
 {
@@ -823,7 +746,6 @@ JNIEXPORT jint JNICALL Java_Render_setGeometry(JNIEnv *env, jclass cls, jint buf
   CloseHandle(con);
   return ok ? 1 : 0;
 }
-
 JNIEXPORT jlongArray JNICALL Java_Render_consoleView(JNIEnv *env, jclass cls)
 {
   jlong out[9];
@@ -845,13 +767,9 @@ JNIEXPORT jlongArray JNICALL Java_Render_consoleView(JNIEnv *env, jclass cls)
   if (arr) env->SetLongArrayRegion(arr, 0, 9, out);
   return arr;
 }
-
 JNIEXPORT jlongArray JNICALL Java_Render_readCells(JNIEnv *env, jclass cls, jint x, jint y,
                                                    jint w, jint h)
 {
-  /* Validate dimensions before multiplying: a 32-bit w*h can wrap (e.g. 46341*46341), pass the
-     cap, and then memset a huge size into the fixed stack buffer below.  Each side is bounded
-     as well as the 64-bit product, and the SHORT rectangle endpoints must stay in range. */
   if (w <= 0 || h <= 0 || w > READ_MAX_CELLS || h > READ_MAX_CELLS
       || (long long)w * (long long)h > READ_MAX_CELLS) return NULL;
   if (x < 0 || y < 0 || x > 32767 - w + 1 || y > 32767 - h + 1) return NULL;
@@ -883,7 +801,6 @@ JNIEXPORT jlongArray JNICALL Java_Render_readCells(JNIEnv *env, jclass cls, jint
   env->ReleasePrimitiveArrayCritical(out, vals, 0);
   return out;
 }
-
 JNIEXPORT jcharArray JNICALL Java_Render_consoleTitle(JNIEnv *env, jclass cls)
 {
   (void)cls;
@@ -900,7 +817,6 @@ JNIEXPORT jcharArray JNICALL Java_Render_consoleTitle(JNIEnv *env, jclass cls)
   env->ReleasePrimitiveArrayCritical(a, p, 0);
   return a;
 }
-
 JNIEXPORT jcharArray JNICALL Java_Render_readInput(JNIEnv *env, jclass cls, jint max)
 {
   (void)cls;
@@ -928,7 +844,6 @@ JNIEXPORT jcharArray JNICALL Java_Render_readInput(JNIEnv *env, jclass cls, jint
   }
   return a;
 }
-
 static jcharArray report_result(JNIEnv *env, RcHandle *h, const uint16_t *txt, int n, int inject)
 {
   if (inject && n > 0)
@@ -961,7 +876,6 @@ static jcharArray report_result(JNIEnv *env, RcHandle *h, const uint16_t *txt, i
   }
   return a;
 }
-
 JNIEXPORT jcharArray JNICALL Java_Render_mouseReport(JNIEnv *env, jclass cls, jlong ph, jint x, jint y,
                                                      jint px, jint py, jint buttonState, jint eventFlags,
                                                      jint ctrlKeyState, jint inject)
@@ -978,7 +892,6 @@ JNIEXPORT jcharArray JNICALL Java_Render_mouseReport(JNIEnv *env, jclass cls, jl
   if (n < 0) return NULL;
   return report_result(env, h, txt, n, inject);
 }
-
 JNIEXPORT jcharArray JNICALL Java_Render_focusReport(JNIEnv *env, jclass cls, jlong ph, jint focused, jint inject)
 {
   (void)cls;
@@ -989,7 +902,6 @@ JNIEXPORT jcharArray JNICALL Java_Render_focusReport(JNIEnv *env, jclass cls, jl
   if (n < 0) return NULL;
   return report_result(env, h, txt, n, inject);
 }
-
 JNIEXPORT jint JNICALL Java_Render_readopt(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)env; (void)cls;
@@ -998,7 +910,6 @@ JNIEXPORT jint JNICALL Java_Render_readopt(JNIEnv *env, jclass cls, jlong ph)
   int status = OPEN_OK;
   return readopt(h, &status) ? 1 : 0;
 }
-
 JNIEXPORT jlongArray JNICALL Java_Render_plan(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -1017,9 +928,7 @@ JNIEXPORT jlongArray JNICALL Java_Render_plan(JNIEnv *env, jclass cls, jlong ph)
   if (arr) env->SetLongArrayRegion(arr, 0, 19, out);
   return arr;
 }
-
 typedef BOOL (WINAPI *WriteProcessed3Fn)(LPCWSTR, DWORD, LPDWORD, HANDLE);
-
 JNIEXPORT jint JNICALL Java_Render_faultRect(JNIEnv *env, jclass cls, jlong ph, jint run)
 {
   (void)env; (void)cls;
@@ -1028,7 +937,6 @@ JNIEXPORT jint JNICALL Java_Render_faultRect(JNIEnv *env, jclass cls, jlong ph, 
   h->faultRun = (int)run;
   return h->faultRun;
 }
-
 JNIEXPORT jint JNICALL Java_Render_faultScratch(JNIEnv *env, jclass cls, jlong ph, jint on)
 {
   (void)env; (void)cls;
@@ -1037,7 +945,6 @@ JNIEXPORT jint JNICALL Java_Render_faultScratch(JNIEnv *env, jclass cls, jlong p
   h->faultScratch = on ? 1 : 0;
   return h->faultScratch;
 }
-
 JNIEXPORT jint JNICALL Java_Render_faultInputDisable(JNIEnv *env, jclass cls, jlong ph, jint on)
 {
   (void)env; (void)cls;
@@ -1046,23 +953,19 @@ JNIEXPORT jint JNICALL Java_Render_faultInputDisable(JNIEnv *env, jclass cls, jl
   h->faultInputDisable = on ? 1 : 0;
   return h->faultInputDisable;
 }
-
 JNIEXPORT jint JNICALL Java_Render_faultRead(JNIEnv *env, jclass cls, jlong ph, jint on)
 {
   (void)env; (void)cls;
   RcHandle *h = slot_of(ph);
   if (!h) return -1;
-  /* One-shot: align_grid() consumes the armed fault on its next ReadConsoleOutputW. */
   h->faultRead = on ? 1 : 0;
   return h->faultRead;
 }
-
 JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray text, jint len, jstring dll)
 {
   (void)cls;
   static WriteProcessed3Fn fn = NULL;
   static HMODULE mod = NULL;
-
   if (!dll) return -1;
   const jchar *path = env->GetStringChars(dll, NULL);
   if (!path) return -1;
@@ -1071,7 +974,6 @@ JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray t
   for (; n < MAX_PATH - 1 && path[n]; n++) wpath[n] = (wchar_t)path[n];
   wpath[n] = 0;
   env->ReleaseStringChars(dll, path);
-
   if (!fn)
   {
     mod = LoadLibraryW(wpath);
@@ -1081,14 +983,12 @@ JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray t
   }
   if (!text || len <= 0) return 0;
   if (len > env->GetArrayLength(text)) return -4;
-
   jchar *p = (jchar *)env->GetPrimitiveArrayCritical(text, NULL);
   if (!p) return -4;
   wchar_t *buf = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
   if (buf) memcpy(buf, p, (size_t)len * sizeof(wchar_t));
   env->ReleasePrimitiveArrayCritical(text, p, 0);
   if (!buf) return -4;
-
   HANDLE con = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
   if (con == INVALID_HANDLE_VALUE) { free(buf); return -5; }
@@ -1098,7 +998,6 @@ JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray t
   free(buf);
   return ok ? (jint)written : (jint)-6;
 }
-
 JNIEXPORT jint JNICALL Java_Render_consolePalette(JNIEnv *env, jclass cls, jlongArray out)
 {
   (void)cls;
@@ -1118,7 +1017,6 @@ JNIEXPORT jint JNICALL Java_Render_consolePalette(JNIEnv *env, jclass cls, jlong
   env->ReleasePrimitiveArrayCritical(out, v, 0);
   return 16;
 }
-
 JNIEXPORT jobjectArray JNICALL Java_Render_censusNames(JNIEnv *env, jclass cls)
 {
   (void)cls;
@@ -1139,7 +1037,6 @@ JNIEXPORT jobjectArray JNICALL Java_Render_censusNames(JNIEnv *env, jclass cls)
   }
   return out;
 }
-
 JNIEXPORT jstring JNICALL Java_Render_validateGrid(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)cls;
@@ -1149,12 +1046,10 @@ JNIEXPORT jstring JNICALL Java_Render_validateGrid(JNIEnv *env, jclass cls, jlon
   if (!rc_validate_grid(h->g, msg, (int) sizeof msg)) return env->NewStringUTF("");
   return env->NewStringUTF(msg);
 }
-
 JNIEXPORT jlong JNICALL Java_Render_argTrunc(JNIEnv *env, jclass cls, jlong ph)
 {
   (void)env; (void)cls;
   RcHandle *h = slot_of(ph);
   return (jlong)(h && h->g ? (long)h->g->nArgTrunc : -1);
 }
-
 }

@@ -1,8 +1,6 @@
 #ifndef ANSIRENDER_RENDER_H
 #define ANSIRENDER_RENDER_H
-
 #include <stdint.h>
-
 #define RC_MAX_COLS   4096
 #define RC_MAX_ROWS   256
 #define RC_CSI_ARGS   16
@@ -14,19 +12,16 @@
 #define RC_OSC_MAX    32768
 #define RC_SGR_ECHO_MAX 1024
 #define RC_SGR_CAP_MAX  64
-
 #define RC_LVB_UNDERSCORE 0x8000
 #define RC_LVB_REVERSE    0x4000
 #define RC_LVB_LEADING    0x0100
 #define RC_LVB_TRAILING   0x0200
-
 enum RcClrKind
 {
   RC_CLR4B  = 0,
   RC_CLR8B  = 1,
   RC_CLR24B = 2
 };
-
 typedef struct RcSgr
 {
   int     fg, bg;
@@ -34,13 +29,11 @@ typedef struct RcSgr
   uint8_t bold, brightFore, brightBack;
   uint8_t italic, underline, inverse, crossed;
 } RcSgr;
-
 typedef struct RcCell
 {
   uint16_t ch;
   uint16_t attr;
 } RcCell;
-
 #define RC_CENSUS_X(X) \
   X(SUP, "unrecognised", "escape", \
     "a CSI whose final byte neither this dispatch nor ConEmu's parser has a case for, so its reach is assumed rather than known", 1) \
@@ -79,7 +72,6 @@ enum RcUnsupported
 #undef RC_CENSUS_ENUM
   RC_UN_MAX
 };
-
 #define RC_STATFAM_X(X) \
   X(TITLES,   STAT_TITLES,   S_TITLES,           SLOT_TITLES) \
   X(TITLES,   -,             S_TITLES_TRUNC,     SLOT_TITLES_TRUNC) \
@@ -109,42 +101,32 @@ enum RcUnsupported
   X(ARGTRUNC, STAT_ARGTRUNC, S_ARGTRUNC,         SLOT_ARGTRUNC) \
   X(BP,       STAT_BP,       S_BP,               SLOT_BP) \
   X(SHAPE,    STAT_SHAPE,    S_SHAPE,            SLOT_SHAPE)
-
 int rc_census_count(void);
 const char *rc_census_name(int slot);
 const char *rc_census_sentence(int slot);
 int rc_census_suspect(int slot);
-
 int rc_osc_family_count(void);
 const char *rc_osc_family_name(int i);
 int rc_osc_family_owns(int i, int code);
-
 #define RC_CLIP_ENC_MAX 16384
 #define RC_CLIP_MAX     12288
-
 #define RC_CLIP_DENY  0
 #define RC_CLIP_ALLOW 1
 void rc_set_clipboard_policy(int allow);
 int  rc_clipboard_policy(void);
-
 int rc_b64_decode(const uint16_t *src, int n, uint8_t *dst, int cap);
-
 #define RC_OSC_NONE 0
 #define RC_OSC_DCS  1
 #define RC_OSC_PRIV 2
 #define RC_OSC_OTHER 3
 #define RC_OSC_TITLE 4
-
 enum RcReport { RC_REP_NONE = -1, RC_REP_DSR = 0, RC_REP_CPR = 1, RC_REP_DA = 2, RC_REP_DA2 = 3,
                 RC_REP_DECRPM = 4, RC_REP_OSC = 5,
                 RC_REP_WINOP = 6,
                 RC_REP_TITLE = 7, RC_REP_XTVER = 8, RC_REP_DECRQSS = 9,
                 RC_REP_INBAND = 10 };
-
 #define RC_REPORT_MAX 64
-
 struct RcReportItem { uint8_t kind; uint16_t y, x; uint32_t mode, status; RcSgr sgr; };
-
 #define RC_MS_MOVED   0x0001u
 #define RC_MS_WHEELED 0x0004u
 #define RC_MS_HWHEELED 0x0008u
@@ -154,22 +136,17 @@ struct RcReportItem { uint8_t kind; uint16_t y, x; uint32_t mode, status; RcSgr 
 #define RC_MS_SHIFT   0x0010u
 #define RC_MS_ALT     (0x0001u | 0x0002u)
 #define RC_MS_CTRL    (0x0004u | 0x0008u)
-
 struct RcMouseRec { int16_t x, y;
                     int16_t px, py;
                     uint32_t buttonState;
                     uint32_t eventFlags;
                     uint16_t ctrlKeyState; };
-
 enum RcMouseFormat { RC_MF_X10 = 0, RC_MF_UTF8 = 1, RC_MF_SGR = 2, RC_MF_URXVT = 3, RC_MF_SGR_PX = 4 };
-
 enum RcMouseEvent { RC_ME_NONE = 0, RC_ME_X10 = 1, RC_ME_NORMAL = 2, RC_ME_BUTTON = 3, RC_ME_ANY = 4 };
-
 enum RcRowWrap
 {
   RC_WRAP_NONE = 0, RC_WRAP_FORCED = 1, RC_WRAP_PAD = 2
 };
-
 enum RcPromptMark
 {
   RC_PM_NONE = 0,
@@ -178,28 +155,22 @@ enum RcPromptMark
   RC_PM_SUCCESS = 3,
   RC_PM_ERROR = 4
 };
-
 typedef struct RcRowState
 {
   uint8_t  wrap;
   uint8_t  mark;
   uint16_t col;
 } RcRowState;
-
 #define RC_ROW_CLEAN { RC_WRAP_NONE, RC_PM_NONE, 0 }
-
 static_assert(sizeof(RcRowState) == 4, "RcRowState must cost exactly what rowWrap+rowMark+markCol did per row");
 static_assert(sizeof(RcRowState) * RC_MAX_ROWS == (1 + 1 + 2) * RC_MAX_ROWS,
               "the row-state array must not change the grid's footprint");
-
 enum RcSemanticContent
 {
   RC_SC_OUTPUT = 0, RC_SC_INPUT = 1, RC_SC_PROMPT = 2
 };
-
 #define RC_EXIT_UNKNOWN     (-1)
 #define RC_EXIT_UNPARSABLE  0x7FFFFFFF
-
 #define RC_SGR_STACK 10
 #define RC_SP_BOLD   0x01
 #define RC_SP_ITAL   0x02
@@ -210,7 +181,6 @@ enum RcSemanticContent
 #define RC_SP_BACK   0x40
 #define RC_SP_PARAMSED 0x80
 #define RC_XT_BITS 12
-
 typedef struct RcCarried
 {
   uint32_t palette[256];
@@ -231,8 +201,6 @@ typedef struct RcCarried
   uint8_t  gshift;
   uint16_t mouseModes;
   uint8_t  mouseFormat;
-  /* Enabled mouse encodings (RC_MF_UTF8..RC_MF_SGR_PX) oldest -> newest, so dropping the current
-     format falls back to the most recently enabled one still set rather than straight to X10. */
   uint8_t  mouseFormatOrder[4];
   uint8_t  mouseFormatOrderLen;
   uint32_t lastBtn;
@@ -251,7 +219,6 @@ typedef struct RcCarried
   int      tstackLen[RC_TITLE_STACK];
   int      nTStack;
 } RcCarried;
-
 typedef struct RcGrid
 {
   RcCarried carried;
@@ -269,10 +236,8 @@ typedef struct RcGrid
   RcCell *snap;
   uint8_t *snapProt;
   RcRowState snapState[RC_MAX_ROWS];
-
   uint8_t streamScrolls;
   uint32_t regionSerial;
-
   RcSgr   sgr;
   uint16_t attr;
   uint16_t defAttrSeed;
@@ -288,7 +253,6 @@ typedef struct RcGrid
   unsigned long nSyncNested;
   unsigned long nSyncHeld, nSyncTimeout, nSyncOverflow, nSyncDeclined;
   int    cursorShape;
-
   int    mode;
   int    priv;
   int    nArgs;
@@ -310,38 +274,29 @@ typedef struct RcGrid
   int    nClip;
   int    clipPending;
   uint32_t wantLow;
-
   RcReportItem report[RC_REPORT_MAX];
   int reportHead, reportLen;
-
   unsigned long nUnsupported[RC_UN_MAX];
   unsigned long nCells, nScrolls, nAstral;
   unsigned long nTitleSet, nTitleTrunc;
   unsigned long nClipSet, nClipBad, nClipSel, nClipRead;
   unsigned long nAltSwitch, nAltFail;
   unsigned long nPromptMark;
-
   unsigned long nReportOk, nReportFail, nReportFull;
   unsigned long nMouseRep, nFocusRep, nMouseQuiet;
   unsigned long nInjectOk, nInjectFail;
-
   unsigned long nArgTrunc;
-
   int pendingScrolls;
-
   int baseRow;
   int baseSet;
-
   uint16_t sgrEcho[RC_SGR_ECHO_MAX];
   int      nSgrEcho;
   int      nSgrDrop;
   uint16_t cap[RC_SGR_CAP_MAX];
   int      nCap, capLost;
-
   void (*onFlush)(void *ctx);
   void *flushCtx;
 } RcGrid;
-
 #define RC_PHYS(g, r)   ((g)->of[r])
 #define RC_CELLS(g, r)  ((g)->cells[RC_PHYS(g, r)])
 #define RC_PROT(g, r)   ((g)->cellProt[RC_PHYS(g, r)])
@@ -349,93 +304,59 @@ typedef struct RcGrid
 #define RC_DTY(g, r)    ((g)->rowDirty[RC_PHYS(g, r)])
 #define RC_LO(g, r)     ((g)->dirtyLo[RC_PHYS(g, r)])
 #define RC_HI(g, r)     ((g)->dirtyHi[RC_PHYS(g, r)])
-
 int rc_validate_grid(const RcGrid *g, char *msg, int len);
 void rc_tabs_widen(RcGrid *g, int from);
-
 #define RC_SYNC_TIMEOUT_MS 100
-
 enum
 {
   RC_GROUND = 0, RC_ESC, RC_ESC_INTERIM, RC_CSI, RC_OSC, RC_OSC_ESC
 };
-
 #ifdef __cplusplus
 extern "C" {
 #endif
-
 int  rc_reset(RcGrid *g, int cols, int rows, uint16_t defAttr);
-
 int  rc_reset_hist(RcGrid *g, int cols, int winRows, int histRows, uint16_t defAttr);
-
 void carried_readopt(RcGrid *g, int oldCols, int oldRows, int oldWinRows);
-
 int  rc_scroll_room(const RcGrid *g);
-
 void rc_feed(RcGrid *g, const uint16_t *units, int n);
-
 uint16_t rc_attr(const RcGrid *g, const RcSgr *s);
 int rc_sgr_decrqss(const RcGrid *g, char *out, int cap);
 int rc_sgr_decrqss_pen(const RcGrid *g, const RcSgr *s, char *out, int cap);
 int rc_decrqss_reply(const RcGrid *g, const struct RcReportItem *it, char *out, int cap);
-
 int rc_width(uint32_t cp);
-
 int  rc_row_dirty(const RcGrid *g, int row);
 void rc_clear_dirty(RcGrid *g);
 void rc_mark_all_dirty(RcGrid *g);
 void rc_adopt_clean(RcGrid *g);
-
 void rc_set_base(RcGrid *g, int row);
 void rc_drop_base(RcGrid *g);
 void rc_adopt_scrolled_view(RcGrid *g, int winT, int winB);
-
 int  rc_row_wrap(const RcGrid *g, int row);
 void rc_forget_row_state(RcGrid *g);
-
 int  rc_row_mark(const RcGrid *g, int row);
 int  rc_mark_col(const RcGrid *g, int row);
 int  rc_last_exit(const RcGrid *g);
 unsigned long rc_prompt_marks(const RcGrid *g);
-
 int  rc_model_suspect(const RcGrid *g);
 void rc_clear_model_suspect(RcGrid *g);
-
 int  rc_in_alt(const RcGrid *g);
-
 int  rc_sgr_pending(const RcGrid *g);
-
 int  rc_sgr_take(RcGrid *g, uint16_t *dst, int cap);
-
 void rc_sgr_clear(RcGrid *g);
-
 int  rc_title_pending(const RcGrid *g);
-
 int  rc_title_take(RcGrid *g, uint16_t *dst, int cap);
-
 int  rc_clip_pending(const RcGrid *g);
 int  rc_clip_take(RcGrid *g, uint8_t *dst, int cap);
-
 int  rc_report_pending(const RcGrid *g);
-
 int  rc_report_take(RcGrid *g, struct RcReportItem *out);
-
 int  rc_notify_geometry(RcGrid *g);
-
 int  rc_csi_t(char *out, int cap, int fn, int rows, int cols);
-
 void rc_report_result(RcGrid *g, int written);
-
 int rc_mouse_report(RcGrid *g, const struct RcMouseRec *m, uint16_t *out, int cap);
-
 int rc_mouse_tracking(const RcGrid *g);
-
 int rc_focus_report(RcGrid *g, int focused, uint16_t *out, int cap);
-
 void rc_report_counts(const RcGrid *g, unsigned long *out);
-
 #ifdef __cplusplus
 }
 #endif
-
 #endif
