@@ -3,6 +3,7 @@ import org.dbcli.ConEmuWriter;
 import org.jline.nativ.Kernel32;
 import java.io.*;
 import java.lang.reflect.Field;
+import java.util.Arrays;
 
 public class RenderWriter {
     static NativeRenderer renderer(ConEmuWriter writer) throws Exception {
@@ -24,6 +25,91 @@ public class RenderWriter {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < n; i++) b.append(RenderStreams.row(i, 200)).append('|');
         return b.toString();
+    }
+    static long[] snapshot(int rows) {
+        long[] cells = new long[rows * 200];
+        for (int y = 0; y < rows; y += 10) {
+            int n = Math.min(10, rows - y);
+            long[] chunk = Render.readCells(0, y, 200, n);
+            RenderStreams.check(chunk != null && chunk.length == 200 * n, "history snapshot row " + y);
+            System.arraycopy(chunk, 0, cells, y * 200, 200 * n);
+        }
+        return cells;
+    }
+    static long[] unsafePrefix(NativeRenderer r, OutputStream raw) throws Exception {
+        long h = handle(r);
+        StringBuilder rows = new StringBuilder("FIRST");
+        for (int i = 1; i <= 74; i++) rows.append("\r\nR").append(i);
+        RenderStreams.put(r, rows.toString());
+        raw.write('X');
+        RenderStreams.check(Render.consoleView()[6] == 74, "unsafe: expected cursor on row 74");
+        RenderStreams.check(Render.faultRead(h, 2) == 2, "unsafe: read fault injection");
+        RenderStreams.check(NativeRenderer.feed(h, new char[]{'B'}, 0, 1) == 0, "unsafe: feed must refuse");
+        RenderStreams.check(Render.setGeometry(200, 400, 100, 30, 7) != 0
+                && Render.setGeometry(200, 50, 100, 30, 7) != 0, "unsafe: shrink geometry");
+        RenderStreams.check(Render.consoleView()[3] == 50 && Render.consoleView()[6] == 0,
+                "unsafe: live row was not truncated");
+        long[] history = snapshot(50);
+        RenderStreams.check((history[0] & 0xFFFF) == 'F', "unsafe: history witness");
+        return history;
+    }
+    static void unsafeRecovery(PrintStream out, PrintStream err) throws Exception {
+        for (boolean paint : new boolean[]{true, false}) {
+            for (int path = 0; path < 3; path++) {
+                String tag = "unsafe(" + (paint ? "painted" : "raw") + ", "
+                        + (path == 0 ? "writer" : path == 1 ? "stdout" : "stderr") + ")";
+                RenderStreams.check(Render.setGeometry(200, 400, 100, 30, 7) != 0, tag + ": geometry");
+                try (ConEmuWriter writer = new ConEmuWriter(Kernel32.GetStdHandle(-11), false);
+                     OutputStream raw = new FileOutputStream("\\\\.\\CONOUT$")) {
+                    NativeRenderer r = renderer(writer);
+                    RenderStreams.check(r != null && r.captureStandardStreams()
+                            && System.out != out && System.err != err, tag + ": capture both streams");
+                    RenderStreams.clear(r);
+                    long[] history = unsafePrefix(r, raw);
+                    if (!paint) r.setPainting(false);
+                    PrintStream proxy = path == 1 ? System.out : path == 2 ? System.err : null;
+                    if (proxy == null) {
+                        boolean refused = false;
+                        try {
+                            writer.write("C");
+                        } catch (IOException expected) {
+                            refused = expected.getMessage() != null
+                                    && expected.getMessage().contains("safe console output position");
+                        }
+                        RenderStreams.check(refused, tag + ": writer must surface UNSAFE as IOException");
+                    } else {
+                        proxy.print("C");
+                        proxy.flush();
+                        RenderStreams.check(proxy.checkError(), tag + ": UNSAFE must set the stream error flag");
+                    }
+                    RenderStreams.check(Arrays.equals(history, snapshot(50)), tag + ": refused chunk changed history");
+                    RenderStreams.check(!writer.writeMouseMode(org.jline.terminal.Terminal.MouseTracking.Normal),
+                            tag + ": mouse enable must decline");
+                    RenderStreams.check(writer.armMouseMode(org.jline.terminal.Terminal.MouseTracking.Normal) == -1,
+                            tag + ": mouse arm must decline");
+                    RenderStreams.check(!writer.writeMouseDisable(ConEmuWriter.MOUSE_BIT_1000),
+                            tag + ": mouse disable must decline");
+                    RenderStreams.check(Arrays.equals(history, snapshot(50)), tag + ": mouse writes changed history");
+                    RenderStreams.check(Render.setGeometry(200, 400, 100, 30, 7) != 0, tag + ": restore geometry");
+                    if (proxy == null) writer.write("D");
+                    else {
+                        proxy.print("D");
+                        proxy.flush();
+                    }
+                    long[] tail = Render.readCells(4, 74, 2, 1);
+                    RenderStreams.check(tail != null && tail.length == 2 && (tail[0] & 0xFFFF) == 'D'
+                            && (tail[1] & 0xFFFF) == ' ', tag + ": same output did not continue after recovery");
+                    RenderStreams.check(Arrays.equals(history, snapshot(50)), tag + ": recovery changed history");
+                    if (paint) {
+                        RenderStreams.check(writer.writeMouseMode(org.jline.terminal.Terminal.MouseTracking.Normal),
+                                tag + ": mouse enable after recovery");
+                        RenderStreams.check(writer.writeMouseDisable(ConEmuWriter.MOUSE_BIT_1000),
+                                tag + ": mouse disable after recovery");
+                    }
+                }
+                RenderStreams.check(System.out == out && System.err == err, tag + ": close must restore both streams");
+            }
+        }
     }
     static NativeRenderer open(ConEmuWriter writer, PrintStream out, PrintStream err) throws Exception {
         NativeRenderer r = renderer(writer);
@@ -146,6 +232,7 @@ public class RenderWriter {
                     transientFault(out, err);
                     latePaintingOff(out, err);
                     proxyLock(out, err);
+                    unsafeRecovery(out, err);
                 }
                 log.println("PASS checks=" + RenderStreams.checks);
             } catch (Throwable t) {

@@ -194,7 +194,6 @@ public class WinSysTerminal extends AbstractWindowsTerminal<Long> {
         try {
             super.doClose();
         } finally {
-            // The parent can fail closing its reader before it reaches writer.close().
             if (consoleWriter != null) consoleWriter.close();
         }
     }

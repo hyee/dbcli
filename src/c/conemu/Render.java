@@ -2376,8 +2376,6 @@ public class Render {
                 "declines=" + (s1[2] - declines0) + ": a decline would send the bytes to conhost's own alt buffer");
     }
     private static void caseRealign() {
-        // The optional hook's DECSTBM case also writes to buffer row zero. Preserve the
-        // actual pre-resize row, not the contents left by casePlainText without that hook.
         final long[] before = row(0);
         gate("the pre-resize history row is readable", before != null && before.length == BUF_W, null);
         if (setGeometry(BUF_W, BUF_H, 80, 24, DEF) == 0) { gate("resize", false, "setGeometry"); return; }
@@ -2618,7 +2616,6 @@ public class Render {
     }
     private static void caseExternalOutput() {
         if (!standardGeometry("external writer")) return;
-        // The gate's own stdout is a pipe. Open CONOUT$ independently like a native library would.
         try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
             gate("production path starts the row", renderChunk(handle, "A".toCharArray()) == 1, null);
             long reads = stats(handle)[4];
@@ -2656,7 +2653,6 @@ public class Render {
             text("after an astral glyph the raw and rendered suffixes both survive", winT + 5, 2, "RST", DEF);
             gate("foreign write really re-read the astral row", stats(handle)[4] == ++reads, null);
             gridClean("readback of an astral pair after a foreign write");
-            // Adopting cells must not paint. Move the pair to observe what the model kept.
             renderChunk(handle, "\033[6;1H\033[@".toCharArray());
             if (pair != null && pair.length == 2 && (char)pair[0] == '\uD83D' && (char)pair[1] == '\uD83D') {
                 cell("lossy lead after repaint", winT + 5, 1, '\uFFFD', DEF | 0x0100);
@@ -2674,7 +2670,6 @@ public class Render {
             cell("renderer continued below the old window", bottom + 1, 0, 'M', DEF);
             gridClean("external writer");
 
-            // Cross the bottom again, this time without a readable copy of the new window.
             final String marked = "\033[2J\033[HROW1\033[2;1HROW2\033[" + WIN_H + ";1HBOTTOM";
             gate("mark the rows before the denied read", renderChunk(handle, marked.toCharArray()) == 1, null);
             final int top = (int)consoleView()[0], next = top + WIN_H;
@@ -2687,13 +2682,12 @@ public class Render {
             gate("render after the refused read",
                     renderChunk(handle, ("\033[" + (WIN_H - 1) + ";1HZ\033[" + WIN_H + ";2HM").toCharArray()) == 1, null);
             final long[] p = plan(handle);
-            final long anchor = p[9] + p[11] - p[12]; // model row zero + scroll gutter
+            final long anchor = p[9] + p[11] - p[12];
             gate("one denied read advances the claim by one row",
                     stats(handle)[4] == reads + 1 && anchor == top + 1 && consoleView()[0] == anchor,
                     "top=" + top + " anchor=" + anchor);
             text("adoption did not erase the raw marker", next, 0, "XM", DEF);
             text("the refused read left the row above intact", next - 1, 0, "ZOTTOM", DEF);
-            // X was never read. Replace it before asking ICH to repaint from the model.
             gate("ICH on the new bottom and top", renderChunk(handle, "\rN\r\033[@\033[H\033[@".toCharArray()) == 1, null);
             text("ICH moved the second row, not the history row", top + 1, 0, " ROW2", DEF);
             span("no stale top suffix", top + 1, 5, BUF_W - 1, ' ', DEF);
@@ -2725,7 +2719,6 @@ public class Render {
             text("retry preserves external text and consumes each fragment once", winT, 0, "AXBC ", DEF);
             gate("retry adopts once for the whole batch", stats(handle)[4] == before[4] + 1, null);
 
-            // Production render() instead asks the writer to replay raw and rebuilds on the next call.
             gate("start the render retry row", renderChunk(handle, "\033[2;1HA".toCharArray()) == 1, null);
             raw.write('X');
             before = stats(handle);

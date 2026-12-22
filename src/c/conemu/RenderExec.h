@@ -65,7 +65,6 @@ typedef struct RcHandle
   int    outSaved, outClaimed;
   int landedChunk;
   int paintUndone;
-  // Physical console position after a completed paint (not the possibly clipped model column).
   int observed;
   int alignPending;
   COORD lastCursor;
@@ -105,7 +104,6 @@ int console_window_is_pty(void);
 int clip_apply(const wchar_t *wide, int chars, DWORD *why);
 int view_of(HANDLE con, RcView *v, CONSOLE_SCREEN_BUFFER_INFO *csbi);
 int align_grid(RcHandle *h, int reshaped);
-// 1: aligned, 0: failed, -1: production pending history cannot be made safe.
 int check_external_output(RcHandle *h, int production);
 int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status);
 int readopt(RcHandle *h, int *status);

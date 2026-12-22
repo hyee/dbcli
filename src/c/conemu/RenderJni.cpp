@@ -541,8 +541,6 @@ static jobject verified_sink(JNIEnv *env, jobject stream, jobject descriptor, HA
   return handleField && (HANDLE)(intptr_t)env->GetLongField(descriptor, handleField) == out
       ? sink : NULL;
 }
-// Test the JVM's actual stream, not CONOUT$: a process can have a perfectly
-// good console while stdout or stderr goes to a file. Unknown JDK layouts opt out.
 JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_consoleSink0(
     JNIEnv *env, jclass cls, jobject stream, jobject descriptor, jboolean error)
 {

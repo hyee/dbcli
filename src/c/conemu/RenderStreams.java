@@ -37,7 +37,6 @@ public class RenderStreams {
         Thread worker = new Thread(task, name);
         worker.setDaemon(true);
         ThreadInfo blocked = null;
-        // Observe the dangerous edge without completing the cycle by calling a proxy ourselves.
         synchronized (err) {
             worker.start();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
@@ -52,7 +51,7 @@ public class RenderStreams {
                 worker.join(1);
             }
         }
-        task.get(3, TimeUnit.SECONDS); // Propagate failures; waiting on stderr outside the renderer is fine.
+        task.get(3, TimeUnit.SECONDS);
         if (blocked == null) return;
         for (MonitorInfo m : blocked.getLockedMonitors()) {
             if (holds(m, r))
@@ -76,7 +75,7 @@ public class RenderStreams {
             check(r.captureStandardStreams() && System.out != out, name + ": capture stdout");
             check(replace ? System.err != err : System.err == custom, name + ": unexpected stderr");
             if (replace) System.setErr(custom);
-            put(r, "A"); // report() is silent until a flush or decline.
+            put(r, "A");
             diagnostic(name, r, custom, r::report);
             check(bytes.toString("UTF-8").contains("native renderer:"), name + ": missing diagnostic");
         } finally {
@@ -122,8 +121,6 @@ public class RenderStreams {
                     System.out.write(0xE4); System.out.flush(); System.out.write(0xB8); System.out.flush();
                     System.out.write(0xAD); System.out.flush(); put(r, "B");
                     expect(0, "A\u4e2d\u4e2dB");
-                    // A logger may hold the saved PrintStream while it calls the proxy.
-                    // Removal must not wait on that public monitor under the renderer lock.
                     Thread restore = new Thread(r::restoreStandardStreams, "restore-test");
                     synchronized (rawOut) {
                         restore.start();

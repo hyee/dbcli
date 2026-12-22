@@ -752,8 +752,6 @@ void rc_adopt_external_denied(RcGrid *g, int base)
   g->exactDamage = 1;
   if (g->baseSet && base != g->baseRow)
   {
-    // The console already moved. Keep overlapping rows at their absolute Y,
-    // without scrolling the gutter or scheduling a second physical scroll.
     const int top = gutter(g), down = base < g->baseRow;
     const int64_t distance = down ? (int64_t)g->baseRow - base : (int64_t)base - g->baseRow;
     const int n = distance < g->winRows ? (int)distance : g->winRows;
@@ -763,7 +761,7 @@ void rc_adopt_external_denied(RcGrid *g, int base)
     {
       fill_row(g, r, 0, g->attr);
       row_reset_state(g, r);
-      RC_DTY(g, r) = 0; // Unknown cells are placeholders, not an erase request.
+      RC_DTY(g, r) = 0;
     }
   }
   rc_set_base(g, base);

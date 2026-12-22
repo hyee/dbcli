@@ -145,7 +145,7 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
             default:
                 return false;
         }
-        return nativeRenderer.write(seq.toCharArray(), seq.length());
+        return writeMouseSequence(seq);
     }
     public synchronized boolean writeMouseDisable(int mask) {
         if (mask == 0) {
@@ -173,8 +173,14 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         if (seq.length() == 0) {
             return true;
         }
-        final char[] chars = seq.toString().toCharArray();
-        return nativeRenderer.write(chars, chars.length);
+        return writeMouseSequence(seq.toString());
+    }
+    private boolean writeMouseSequence(String seq) {
+        try {
+            return nativeRenderer.write(seq.toCharArray(), seq.length());
+        } catch (UncheckedIOException unavailable) {
+            return false;
+        }
     }
     public synchronized boolean reassertMouse() {
         return nativeRenderer != null && nativeRenderer.reassertMouse() > 0;

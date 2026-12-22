@@ -735,7 +735,7 @@ void flush_now(void *ctx)
 {
   RcHandle *h = (RcHandle *)ctx;
   if (paint_flush(h) < 0) h->g->onFlush = NULL;
-  h->observed = 0; // mid-feed: the parser can still append damage before returning
+  h->observed = 0;
 }
 int build_model(RcHandle *h, int cols, int rows, int defAttr, int *status)
 {
@@ -838,9 +838,6 @@ void sync_region_host(RcHandle *h)
   }
   if (wasClaimed) claim_output(h, 1);
 }
-// CHAR_INFO has only one UTF-16 unit per cell. Some conhosts repeat a wide
-// glyph's high surrogate in both halves. The low unit is unrecoverable: choose
-// an explicit replacement pair instead of reusing stale model text as if exact.
 static void recover_astral(CHAR_INFO *pair)
 {
   const uint16_t high = CH_UNICODE(pair[0]);
@@ -882,8 +879,6 @@ static int align_grid_at(RcHandle *h, int reshaped, int external, int production
   if (v.bufW - v.winL != g->cols || v.winB - v.winT + 1 != g->winRows) return 0;
   int base = rc_anchor_adopt(h->prevSet, h->prevBase, h->prevRows, h->prevWinB, reshaped,
                              v.winT, v.winB, v.bufH, g->rows, g->winRows);
-  // A raw CRLF can carry the cursor past the old claim. A wheel scroll by itself
-  // must never re-anchor the model. Prefer the live window only if it contains the cursor.
   if (external && (v.curY < base + hist || v.curY >= base + g->rows))
   {
     if (v.curY >= v.winT && v.curY <= v.winB) base = v.winT - hist;
@@ -978,7 +973,6 @@ int align_grid(RcHandle *h, int reshaped)
 {
   return align_grid_at(h, reshaped, h != NULL && h->alignPending && !reshaped, 0);
 }
-// A raw write uses the physical cursor, unlike a cell paint at the live anchor.
 static bool safe_raw_position(RcHandle *h)
 {
   if (h->con == INVALID_HANDLE_VALUE) return false;
@@ -999,8 +993,6 @@ static bool safe_raw_position(RcHandle *h)
   }
   return true;
 }
-// Consume the witness once, before feeding any text. Only a completed paint can
-// arm the next one, so a second feed in the same batch cannot erase pending cells.
 int check_external_output(RcHandle *h, int production)
 {
   if (h->alignPending)
@@ -1017,13 +1009,10 @@ int check_external_output(RcHandle *h, int production)
       g->sync || g->pendingScrolls || !g->baseSet) return 1;
   CONSOLE_SCREEN_BUFFER_INFO now;
   if (!GetConsoleScreenBufferInfo(h->con, &now)) return 1;
-  // A host can reposition both viewport and cursor when showing scrollback.
-  // Never mistake a cursor parked in history for a new place to print a prompt.
   const int pageTop = g->baseRow + g->rows - g->winRows;
   if (now.srWindow.Bottom < h->prevWinB && now.dwCursorPosition.Y < pageTop) return 1;
   if (now.dwCursorPosition.X == h->lastCursor.X && now.dwCursorPosition.Y == h->lastCursor.Y &&
       now.wAttributes == h->lastAttr) return 1;
-  // A resize is already handled by the no-geometry retry, not a foreign write.
   if (now.dwSize.X - now.srWindow.Left != g->cols ||
       now.srWindow.Bottom - now.srWindow.Top + 1 != g->winRows) return 1;
   const int r = align_grid_at(h, 0, 1, production);

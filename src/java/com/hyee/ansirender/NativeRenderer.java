@@ -95,7 +95,6 @@ public final class NativeRenderer {
         }
         return false;
     }
-    // Captured writes take the PrintStream lock first. Snapshot under this monitor, then diagnose outside it.
     public void snapOnInput() {
         final String missing;
         synchronized (this) {
@@ -130,7 +129,6 @@ public final class NativeRenderer {
                 + " decline(s), " + s[3] + " console call(s) failed, " + s[16]
                 + " SGR capture overflow(s)" + unmodelled(s) + snapped(s));
     }
-    // Capture is opt-in for library clients. Only the actual Windows console streams qualify.
     static native java.io.OutputStream consoleSink0(java.io.PrintStream stream, java.io.FileDescriptor descriptor, boolean error);
     static native java.io.OutputStream diagnosticSink0(java.io.PrintStream stream, java.io.FileDescriptor descriptor);
     public synchronized boolean captureStandardStreams() {
@@ -138,7 +136,6 @@ public final class NativeRenderer {
         try {
             return enabled("ANSI_RENDER_STDIO") && StandardStreams.install(this);
         } catch (SecurityException | LinkageError unavailable) {
-            // Security policy, older renderer or an unknown JVM stream layout: keep the originals.
             return false;
         }
     }

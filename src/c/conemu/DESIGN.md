@@ -151,7 +151,10 @@ reconstructed when a later edit explicitly rewrites that span. No scroll is owed
 
 After a denied read the painter cannot safely widen a row's damaged interval to match its neighbour.
 It joins adjacent rows only for identical column bounds. The normal eight-run limit and bounding-box
-fallback are disabled until a successful read or reset. This can cost one write per damaged row.
+fallback stay disabled until a successful read adopts clean console cells (`rc_adopt_clean`) or the model
+is rebuilt from scratch (`rc_reset` / `rc_reset_hist`). Terminal resets such as RIS (`ESC c`) and DECSTR
+do not clear `exactDamage`; a later successful read or model rebuild is still required. This can cost one
+write per damaged row.
 Damage is still one interval per row (I22), not a set of individually tracked cells. The gutter is not
 a readable mirror of host history; a denied external re-anchor moves only the visible window's row map.
 

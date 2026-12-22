@@ -13,8 +13,6 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.util.concurrent.CompletableFuture;
 
-/** One JVM-wide lease. Installation and removal run under the owning renderer lock.
- * Never lock the replacement PrintStream from there: writers take those locks in reverse order. */
 final class StandardStreams {
     private static volatile StandardStreams active;
     private final NativeRenderer owner;
@@ -130,8 +128,6 @@ final class StandardStreams {
         Bridge(NativeRenderer owner, PrintStream original, OutputStream sink, Charset charset) throws UnsupportedEncodingException {
             this.owner = owner;
             this.original = original;
-            // Share the original byte buffer, NOT the externally lockable PrintStream monitor.
-            // Neither this private view nor the underlying descriptor is closed by the lease.
             fallback = new PrintStream(sink, true, charset.name());
             fallback.flush();
             decoder = charset.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
@@ -159,8 +155,6 @@ final class StandardStreams {
                     bytes.flip();
                     chars.clear();
                     decoder.decode(bytes, chars, false);
-                    // After flip(), position is precisely the number of source bytes consumed.
-                    // A RAW/GIVEUP replay must not re-encode a replacement character.
                     int consumed = bytes.position();
                     if (chars.position() > 0) {
                         final boolean painted;
@@ -174,7 +168,7 @@ final class StandardStreams {
                             fallback.write(bytes.array(), 0, consumed);
                         }
                     }
-                    bytes.compact(); // a partial multibyte character survives even an auto-flush
+                    bytes.compact();
                 }
             }
         }
@@ -183,7 +177,6 @@ final class StandardStreams {
             fallback.flush();
         }
 
-        // Cached references keep working after removal. Do not close the JVM's descriptors.
         void detach(boolean error) {
             detached = true;
             if (bytes.position() != 0) fallback.write(bytes.array(), 0, bytes.position());
@@ -192,7 +185,6 @@ final class StandardStreams {
                 if (error && System.err == proxy) System.setErr(original);
                 if (!error && System.out == proxy) System.setOut(original);
             } catch (SecurityException denied) {
-                // Policy changed since installation: the detached bridge is now a pass-through.
             }
         }
     }
