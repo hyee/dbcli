@@ -1,4 +1,5 @@
 #include "Paint.h"
+#include <stddef.h>
 #include <string.h>
 static int cursor_height(int style)
 {
@@ -21,7 +22,7 @@ int rc_cursor_shape_api(int available)
 }
 void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
 {
-  memset(p, 0, sizeof(*p));
+  memset(p, 0, offsetof(RcPlan, run));
   p->reason = RC_PLAN_OK;
   p->slideTo = -1;
   if (!g) { p->reason = RC_PLAN_NOGEOM; return; }
@@ -74,6 +75,7 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
     return;
   }
   const int skip = (p->row0 < 0) ? -p->row0 : 0;
+  const int exact = g->exactDamage ? 1 : 0;
   int first = -1, last = -1, capped = 0;
   int bandLo = 0, bandHi = -1;
   for (int r = skip; r < g->rows; r++)
@@ -85,14 +87,15 @@ void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p)
     if (lo < bandLo) bandLo = lo;
     last = r;
     if (capped) continue;
-    if (p->nRuns && p->run[p->nRuns - 1].top + p->run[p->nRuns - 1].nrows == r)
+    RcRun *prev = p->nRuns ? &p->run[p->nRuns - 1] : NULL;
+    const int adjacent = prev && prev->top + prev->nrows == r;
+    if (adjacent && (!exact || (prev->lo == lo && prev->hi == hi)))
     {
-      RcRun *prev = &p->run[p->nRuns - 1];
       if (lo < prev->lo) prev->lo = lo;
       if (hi > prev->hi) prev->hi = hi;
       prev->nrows++;
     }
-    else if (p->nRuns < RC_PLAN_MAX_RUNS)
+    else if (exact || p->nRuns < RC_PLAN_MAX_RUNS)
     {
       p->run[p->nRuns].top = r;
       p->run[p->nRuns].nrows = 1;

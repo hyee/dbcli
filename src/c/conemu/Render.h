@@ -229,6 +229,7 @@ typedef struct RcGrid
   int winRows;
   int cx, cy;
   uint8_t rowDirty[RC_MAX_ROWS];
+  uint8_t exactDamage;
   uint16_t dirtyLo[RC_MAX_ROWS], dirtyHi[RC_MAX_ROWS];
   RcRowState rowState[RC_MAX_ROWS];
   uint8_t modelSuspect;
@@ -330,6 +331,7 @@ void rc_mark_all_dirty(RcGrid *g);
 void rc_adopt_clean(RcGrid *g);
 void rc_set_base(RcGrid *g, int row);
 void rc_drop_base(RcGrid *g);
+void rc_adopt_external_denied(RcGrid *g, int base);
 void rc_adopt_scrolled_view(RcGrid *g, int winT, int winB);
 int  rc_row_wrap(const RcGrid *g, int row);
 void rc_forget_row_state(RcGrid *g);

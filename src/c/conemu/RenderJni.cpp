@@ -160,6 +160,7 @@ void release_all(RcHandle *h)
   h->palSaved = 0;
   h->syncHolding = 0;
   h->syncSince = 0;
+  h->alignPending = 0;
   h->faultRead = 0;
   drop_model(h);
   free(h->cells);
@@ -201,6 +202,20 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
   RcHandle *h = slot_of(ph);
   if (!h || len <= 0) return RENDER_RAW;
   if (!h->g) return RENDER_GIVEUP;
+  if (h->alignPending || h->adopt == RC_ADOPTED)
+  {
+    const int pending = h->alignPending;
+    const int ext = check_external_output(h, 1);
+    if (ext < 0) return RENDER_UNSAFE;
+    if (!ext)
+    {
+      h->alignPending = 0;
+      h->adopt = RC_REBUILD;
+      h->nDeclines++;
+      return RENDER_RAW;
+    }
+    if (pending) h->adopt = RC_ADOPTED;
+  }
   if (h->adopt != RC_ADOPTED)
   {
     const int cheap = (h->adopt == RC_ALIGN) && align_grid(h, 0);
@@ -211,12 +226,6 @@ extern "C" JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_render
       if (!readopt(h, &status)) return refuse(h, status);
       h->adopt = RC_ADOPTED;
     }
-  }
-  else if (!check_external_output(h))
-  {
-    h->adopt = RC_REBUILD;
-    h->nDeclines++;
-    return RENDER_RAW;
   }
   h->landedChunk = 0;
   uint16_t *units = NULL;
@@ -384,6 +393,7 @@ JNIEXPORT jlong JNICALL Java_com_hyee_ansirender_NativeRenderer_open(JNIEnv *env
   slot->syncHolding = 0;
   slot->syncSince = 0;
   slot->lastReason = 0;
+  slot->alignPending = 0;
   slot->lastError[0] = 0;
   if (!build_model(slot, cols, rows, defAttr, &hist_status))
   {
@@ -433,7 +443,12 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_feed(JNIEnv *env,
     snprintf(h->lastError, sizeof h->lastError, "feed: %s", bad);
     return 0;
   }
-  if (!check_external_output(h)) { free(units); return 0; }
+  if (!check_external_output(h, 0))
+  {
+    h->alignPending = 1;
+    free(units);
+    return 0;
+  }
   rc_feed(h->g, units, len);
   sync_mouse(h, rc_mouse_tracking(h->g));
   free(units);
@@ -444,6 +459,7 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_flush(JNIEnv *env
   (void)env; (void)cls;
   RcHandle *h = handle(ph);
   if (!h) return FLUSH_API;
+  if (h->alignPending) return FLUSH_NOTHING;
   return paint_and_check(h);
 }
 JNIEXPORT jcharArray JNICALL Java_com_hyee_ansirender_NativeRenderer_sgr(JNIEnv *env, jclass cls, jlong ph)
@@ -495,18 +511,19 @@ JNIEXPORT jint JNICALL Java_com_hyee_ansirender_NativeRenderer_snap(JNIEnv *env,
   h->nSnaps++;
   return (jint)r;
 }
-// Test the JVM's actual stream, not CONOUT$: a process can have a perfectly
-// good console while stdout or stderr goes to a file. Unknown JDK layouts opt out.
-JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_consoleSink0(
-    JNIEnv *env, jclass cls, jobject stream, jobject descriptor, jboolean error)
+static jobject verified_sink(JNIEnv *env, jobject stream, jobject descriptor, HANDLE out,
+                             int exactStream)
 {
-  HANDLE out = GetStdHandle(error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
-  CONSOLE_SCREEN_BUFFER_INFO info;
-  if (!stream || !descriptor || !GetConsoleScreenBufferInfo(out, &info)) return NULL;
+  if (!stream || !descriptor) return NULL;
   jclass filter = env->FindClass("java/io/FilterOutputStream");
   if (!filter) return NULL;
   jfieldID target = env->GetFieldID(filter, "out", "Ljava/io/OutputStream;");
   if (!target) return NULL;
+  if (exactStream)
+  {
+    jclass print = env->FindClass("java/io/PrintStream");
+    if (!print || !env->IsSameObject(env->GetObjectClass(stream), print)) return NULL;
+  }
   jobject sink = env->GetObjectField(stream, target);
   if (!sink) return NULL;
   jobject fileStream = sink;
@@ -523,6 +540,31 @@ JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_consoleSink0(
   jfieldID handleField = env->GetFieldID(desc, "handle", "J");
   return handleField && (HANDLE)(intptr_t)env->GetLongField(descriptor, handleField) == out
       ? sink : NULL;
+}
+// Test the JVM's actual stream, not CONOUT$: a process can have a perfectly
+// good console while stdout or stderr goes to a file. Unknown JDK layouts opt out.
+JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_consoleSink0(
+    JNIEnv *env, jclass cls, jobject stream, jobject descriptor, jboolean error)
+{
+  (void)cls;
+  HANDLE out = GetStdHandle(error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (!stream || !descriptor || !GetConsoleScreenBufferInfo(out, &info)) return NULL;
+  return verified_sink(env, stream, descriptor, out, 0);
+}
+JNIEXPORT jobject JNICALL Java_com_hyee_ansirender_NativeRenderer_diagnosticSink0(
+    JNIEnv *env, jclass cls, jobject stream, jobject descriptor)
+{
+  (void)cls;
+  HANDLE out = GetStdHandle(STD_ERROR_HANDLE);
+  if (!stream || !descriptor || out == NULL || out == INVALID_HANDLE_VALUE) return NULL;
+  SetLastError(0);
+  if (GetFileType(out) == FILE_TYPE_UNKNOWN && GetLastError() != NO_ERROR) return NULL;
+  jclass fdClass = env->FindClass("java/io/FileDescriptor");
+  if (!fdClass) return NULL;
+  jfieldID err = env->GetStaticFieldID(fdClass, "err", "Ljava/io/FileDescriptor;");
+  if (!err || !env->IsSameObject(env->GetStaticObjectField(fdClass, err), descriptor)) return NULL;
+  return verified_sink(env, stream, descriptor, out, 1);
 }
 JNIEXPORT jboolean JNICALL Java_com_hyee_ansirender_NativeRenderer_isPseudoConsole(JNIEnv *env, jclass cls)
 {
@@ -1000,7 +1042,7 @@ JNIEXPORT jint JNICALL Java_Render_faultRead(JNIEnv *env, jclass cls, jlong ph, 
   (void)env; (void)cls;
   RcHandle *h = slot_of(ph);
   if (!h) return -1;
-  h->faultRead = on ? 1 : 0;
+  h->faultRead = on == 2 ? 2 : (on ? 1 : 0);
   return h->faultRead;
 }
 JNIEXPORT jint JNICALL Java_Render_writeHk(JNIEnv *env, jclass cls, jcharArray text, jint len, jstring dll)

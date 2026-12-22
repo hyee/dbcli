@@ -797,6 +797,7 @@ int give_up(RcHandle *h, const char *why)
   drop_model(h);
   claim_output(h, 0);
   h->adopt = RC_ALIGN;
+  h->alignPending = 0;
   h->declines = 0;
   return RENDER_GIVEUP;
 }
@@ -847,7 +848,15 @@ static void recover_astral(CHAR_INFO *pair)
       (pair[1].Attributes & RC_LVB_TRAILING))
     CH_UNICODE(pair[0]) = CH_UNICODE(pair[1]) = 0xFFFD;
 }
-static int align_grid_at(RcHandle *h, int reshaped, int external)
+static int pending_in_history(const RcHandle *h, const RcView *v)
+{
+  if (!h->alignPending || !h->g || !h->g->baseSet) return 0;
+  const int liveTop = h->g->baseRow + h->g->rows - h->g->winRows;
+  if (v->winB < h->prevWinB && v->curY < liveTop) return 1;
+  const int savedTop = h->pendingInfo.srWindow.Top;
+  return v->curY < savedTop || v->winB < savedTop;
+}
+static int align_grid_at(RcHandle *h, int reshaped, int external, int production)
 {
   if (!h || !h->g) return 0;
   h->observed = 0;
@@ -856,6 +865,20 @@ static int align_grid_at(RcHandle *h, int reshaped, int external)
   RcView v;
   CONSOLE_SCREEN_BUFFER_INFO csbi;
   if (h->con == INVALID_HANDLE_VALUE || !view_of(h->con, &v, &csbi)) return 0;
+  if (pending_in_history(h, &v))
+  {
+    const CONSOLE_SCREEN_BUFFER_INFO *pv = &h->pendingInfo;
+    if (!production) return 0;
+    if (v.bufW != pv->dwSize.X || v.bufH != pv->dwSize.Y ||
+        v.winL != pv->srWindow.Left || v.winR != pv->srWindow.Right ||
+        v.winB - v.winT + 1 != g->winRows)
+      return 0;
+    v.curX = pv->dwCursorPosition.X;
+    v.curY = pv->dwCursorPosition.Y;
+    v.winT = pv->srWindow.Top;
+    v.winB = pv->srWindow.Bottom;
+    csbi.wAttributes = pv->wAttributes;
+  }
   if (v.bufW - v.winL != g->cols || v.winB - v.winT + 1 != g->winRows) return 0;
   int base = rc_anchor_adopt(h->prevSet, h->prevBase, h->prevRows, h->prevWinB, reshaped,
                              v.winT, v.winB, v.bufH, g->rows, g->winRows);
@@ -886,10 +909,10 @@ static int align_grid_at(RcHandle *h, int reshaped, int external)
   DWORD readErr;
   if (h->faultRead)
   {
+    readErr = h->faultRead == 2 ? ERROR_READ_FAULT : ERROR_ACCESS_DENIED;
     h->faultRead = 0;
-    SetLastError(ERROR_ACCESS_DENIED);
+    SetLastError(readErr);
     ok = FALSE;
-    readErr = ERROR_ACCESS_DENIED;
   }
   else
   {
@@ -929,7 +952,12 @@ static int align_grid_at(RcHandle *h, int reshaped, int external)
   g->cx = (v.curX >= v.winL && v.curX < v.bufW) ? v.curX - v.winL : 0;
   g->cy = (v.curY >= readTop && v.curY <= readTop + g->winRows - 1) ? v.curY - base : hist;
   if (ok) g->pendingScrolls = 0;
-  rc_set_base(g, base);
+  if (external && !ok) rc_adopt_external_denied(g, base);
+  else
+  {
+    if (!ok) g->exactDamage = 1;
+    rc_set_base(g, base);
+  }
   h->prevSet = g->baseSet;
   h->prevBase = g->baseRow;
   h->prevRows = g->rows;
@@ -943,16 +971,45 @@ static int align_grid_at(RcHandle *h, int reshaped, int external)
     rc_clear_model_suspect(g);
     rc_adopt_clean(g);
   }
+  h->alignPending = 0;
   return 1;
 }
 int align_grid(RcHandle *h, int reshaped)
 {
-  return align_grid_at(h, reshaped, 0);
+  return align_grid_at(h, reshaped, h != NULL && h->alignPending && !reshaped, 0);
+}
+// A raw write uses the physical cursor, unlike a cell paint at the live anchor.
+static bool safe_raw_position(RcHandle *h)
+{
+  if (h->con == INVALID_HANDLE_VALUE) return false;
+  RcView v;
+  CONSOLE_SCREEN_BUFFER_INFO csbi;
+  if (!view_of(h->con, &v, &csbi)) return false;
+  if (!pending_in_history(h, &v)) return true;
+  const int x = h->pendingInfo.dwCursorPosition.X;
+  const int y = h->pendingInfo.dwCursorPosition.Y;
+  if (x < 0 || x >= v.bufW || y < 0 || y >= v.bufH) return false;
+  if (x == v.curX && y == v.curY) return true;
+  const LONG error = park_cursor(h->con, x, y);
+  if (error)
+  {
+    snprintf(h->lastError, sizeof h->lastError, "protect=%lu", (unsigned long)error);
+    h->nApiErrors++;
+    return false;
+  }
+  return true;
 }
 // Consume the witness once, before feeding any text. Only a completed paint can
 // arm the next one, so a second feed in the same batch cannot erase pending cells.
-int check_external_output(RcHandle *h)
+int check_external_output(RcHandle *h, int production)
 {
+  if (h->alignPending)
+  {
+    if (production && !h->painting && !safe_raw_position(h)) return -1;
+    const int r = align_grid_at(h, 0, 1, production);
+    if (production && !r && !safe_raw_position(h)) return -1;
+    return r;
+  }
   if (!h->observed) return 1;
   h->observed = 0;
   const RcGrid *g = h->g;
@@ -969,5 +1026,7 @@ int check_external_output(RcHandle *h)
   // A resize is already handled by the no-geometry retry, not a foreign write.
   if (now.dwSize.X - now.srWindow.Left != g->cols ||
       now.srWindow.Bottom - now.srWindow.Top + 1 != g->winRows) return 1;
-  return align_grid_at(h, 0, 1);
+  const int r = align_grid_at(h, 0, 1, production);
+  if (!r && !production) h->pendingInfo = now;
+  return r;
 }

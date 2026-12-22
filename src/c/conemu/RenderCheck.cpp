@@ -5689,6 +5689,125 @@ static void plan_scrolled_view(void)
     eq_u("scrolled past: snap targets the prompt row", (unsigned)snapRow, 399, "");
   }
 }
+static void plan_external_denied(void)
+{
+  static RcGrid g;
+  rc_reset_hist(&g, 8, 4, 2, 0x07);
+  putraw(&g, "HIST\r\nROW1\r\nROW2\r\nROW3\r\nROW4");
+  g.pendingScrolls = 0;
+  rc_adopt_clean(&g);
+  putraw(&g, "\033[1;1H\033]133;P\007\033[1\"qR\033[2;4H2\033]133;P\007\033[2\"q");
+  g.attr = 0x1e;
+  rc_adopt_external_denied(&g, -2);
+  rc_adopt_external_denied(&g, -2);
+  eq_span(&g, 3, 3, 3, "denied: no previous claim or no move preserves damage");
+  rc_adopt_external_denied(&g, -1);
+  eq_span(&g, 2, 3, 3, "denied: ROW2 stays on buffer row 1, damage included");
+  eq_u("denied: protection follows ROW2", RC_PROT(&g, 2)[3], 1, "");
+  eq_u("denied: prompt column follows ROW2", rc_mark_col(&g, 2), 4, "");
+  eq_text(&g, 4, 8, "ROW4", "denied: last overlapping row");
+  eq_u("denied: clean overlap stays clean", rc_row_dirty(&g, 4), 0, "");
+  eq_u("denied: no write to the unknown tail", rc_row_dirty(&g, 5), 0, "");
+  eq_u("denied: tail uses the console attribute", RC_CELLS(&g, 5)[7].attr, 0x1e, "");
+  eq_u("denied: no recycled protection", RC_PROT(&g, 5)[0], 0, "");
+  eq_u("denied: no recycled prompt", rc_row_mark(&g, 5), RC_PM_NONE, "");
+  putraw(&g, "\033[4;1HM\033[1;1H\033[@\033[4;1H\033[@");
+  eq_text(&g, 2, 8, " ROW2", "denied: ICH must not resurrect ROW1");
+  eq_text(&g, 5, 8, " M", "denied: no stale ROW4 suffix");
+  rc_adopt_external_denied(&g, -2);
+  eq_text(&g, 2, 8, "", "denied: moving back reveals a blank, not history");
+  eq_u("denied: unknown head is clean", rc_row_dirty(&g, 2), 0, "");
+  eq_text(&g, 3, 8, " ROW2", "denied: negative shift keeps the same buffer row");
+  const int bases[] = { 2, 9, -2 };
+  for (int base : bases)
+  {
+    putraw(&g, "\033[1;1H1\r\n2\r\n3\r\n4");
+    rc_adopt_external_denied(&g, base);
+    for (int r = 2; r < 6; r++)
+    {
+      eq_text(&g, r, 8, "", "denied: no overlap at or beyond one screen");
+      eq_u("denied: disjoint view is clean", rc_row_dirty(&g, r), 0, "");
+    }
+  }
+  eq_text(&g, 1, 8, "HIST", "denied: gutter never rotates");
+  eq_span(&g, 1, 0, 3, "denied: gutter damage unchanged");
+  eq_u("denied: no extra scroll", g.pendingScrolls, 0, "");
+  grid_ok(&g, "external read denied");
+}
+static void put_nine_disjoint(RcGrid *g)
+{
+  for (int i = 0; i < 9; i++)
+  {
+    char s[32];
+    snprintf(s, sizeof s, "\033[%d;%dHX", i * 3 + 1, 10 + i);
+    putraw(g, s);
+  }
+}
+static void plan_external_denied_exact(void)
+{
+  static RcGrid g; RcPlan p; RcView v;
+  rc_reset(&g, 120, 36, 0x07);
+  rc_clear_dirty(&g);
+  rc_set_base(&g, 0);
+  rc_adopt_external_denied(&g, 0);
+  view36(&v, 0);
+  putraw(&g, "\033[1;11Ha\033[2;91Hb");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: different spans are two runs", (unsigned)p.nRuns, 2, "");
+  if (p.nRuns == 2)
+  {
+    eq_u("denied exact: run 0 left", (unsigned)p.run[0].lo, 10, "");
+    eq_u("denied exact: run 0 right", (unsigned)p.run[0].hi, 10, "");
+    eq_u("denied exact: run 1 left", (unsigned)p.run[1].lo, 90, "");
+    eq_u("denied exact: run 1 right", (unsigned)p.run[1].hi, 90, "");
+  }
+  eq_u("denied exact: two cells", (unsigned long)p.cells, 2ul, "");
+  rc_paint_done(&g);
+  putraw(&g, "\033[1;11Ha\033[2;11Hb");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: same span merges", (unsigned)p.nRuns, 1, "");
+  eq_u("denied exact: same span rows", (unsigned)p.run[0].nrows, 2, "");
+  eq_u("denied exact: same span left", (unsigned)p.run[0].lo, 10, "");
+  eq_u("denied exact: same span right", (unsigned)p.run[0].hi, 10, "");
+  eq_u("denied exact: same span cells", (unsigned long)p.cells, 2ul, "");
+  rc_paint_done(&g);
+  put_nine_disjoint(&g);
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: nine disjoint runs stay nine", (unsigned)p.nRuns, 9, "");
+  if (p.nRuns > 0)
+  {
+    const int last = p.nRuns - 1;
+    eq_u("denied exact: last run left", (unsigned)p.run[last].lo, 17, "");
+    eq_u("denied exact: last run right", (unsigned)p.run[last].hi, 17, "");
+  }
+  eq_u("denied exact: nine cells", (unsigned long)p.cells, 9ul, "");
+  rc_paint_done(&g);
+  putraw(&g, "\033[1;1Ha");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: first batch one cell", (unsigned long)p.cells, 1ul, "");
+  rc_paint_done(&g);
+  putraw(&g, "\033[1;1Hb\033[2;11Hc");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: next batch still two runs", (unsigned)p.nRuns, 2, "");
+  eq_u("denied exact: next batch cells", (unsigned long)p.cells, 2ul, "");
+  rc_adopt_clean(&g);
+  putraw(&g, "\033[1;11Ha\033[2;91Hb");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: successful read restores merge", (unsigned)p.nRuns, 1, "");
+  eq_u("denied exact: merged union left", (unsigned)p.run[0].lo, 10, "");
+  eq_u("denied exact: merged union right", (unsigned)p.run[0].hi, 90, "");
+  eq_u("denied exact: merged cells", (unsigned long)p.cells, 162ul, "");
+  rc_paint_done(&g);
+  put_nine_disjoint(&g);
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: clean read restores band", (unsigned)p.nRuns, 1, "");
+  eq_u("denied exact: clean band rows", (unsigned)p.run[0].nrows, 25, "");
+  eq_u("denied exact: clean band cells", (unsigned long)p.cells, 225ul, "");
+  rc_reset(&g, 120, 36, 0x07);
+  putraw(&g, "\033[1;11Ha\033[2;91Hb");
+  rc_plan_paint(&g, &v, &p);
+  eq_u("denied exact: reset restores merge", (unsigned)p.nRuns, 1, "");
+}
 static void plan_scroll_band(void)
 {
   static RcGrid g; RcPlan p; RcView v;
@@ -6646,6 +6765,8 @@ int main(int argc, char **argv)
   plan_gutter();
   plan_anchor();
   plan_scrolled_view();
+  plan_external_denied();
+  plan_external_denied_exact();
   plan_scroll_band();
   plan_snap();
   plan_cursor_shape();

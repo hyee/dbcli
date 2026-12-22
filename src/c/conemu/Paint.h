@@ -36,7 +36,6 @@ typedef struct RcPlan
   int  drop;
   int  paintCols;
   int  nRuns;
-  RcRun run[RC_PLAN_MAX_RUNS];
   int curX, curY;
   int curTX, curTY;
   int cursorMoved;
@@ -47,6 +46,7 @@ typedef struct RcPlan
   int  shapeHeight, setShape;
   int  shapeStyle, setStyle;
   unsigned long cells;
+  RcRun run[RC_MAX_ROWS];
 } RcPlan;
 void rc_plan_paint(const RcGrid *g, const RcView *v, RcPlan *p);
 #define RC_CURSOR_STYLE_BLOCK 1

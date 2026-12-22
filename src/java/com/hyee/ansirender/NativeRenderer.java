@@ -1,6 +1,6 @@
 package com.hyee.ansirender;
 public final class NativeRenderer {
-    private static final int GIVEUP = -1, RAW = 0, PAINTED = 1;
+    private static final int GIVEUP = -1, RAW = 0, PAINTED = 1, UNSAFE = -2;
     private static final int SLOT_UNSUPPORTED = 17;
     private static final int SLOT_TITLES = 30;
     private static final int SLOT_TITLES_TRUNC = 31;
@@ -86,29 +86,42 @@ public final class NativeRenderer {
         if (r == PAINTED) {
             return true;
         }
+        if (r == UNSAFE) {
+            throw new java.io.UncheckedIOException(new java.io.IOException(
+                    "Cannot restore a safe console output position; this chunk was not written"));
+        }
         if (r == GIVEUP) {
             stopped = stopReason(h);
         }
         return false;
     }
-    public synchronized void snapOnInput() {
-        if (h == 0 || stopped != null || snapMissing) {
-            return;
+    // Captured writes take the PrintStream lock first. Snapshot under this monitor, then diagnose outside it.
+    public void snapOnInput() {
+        final String missing;
+        synchronized (this) {
+            if (h == 0 || stopped != null || snapMissing) {
+                return;
+            }
+            try {
+                snap(h);
+                return;
+            } catch (UnsatisfiedLinkError e) {
+                snapMissing = true;
+                missing = e.getMessage();
+            }
         }
-        try {
-            snap(h);
-        } catch (UnsatisfiedLinkError e) {
-            snapMissing = true;
-            StandardStreams.diagnostics().println("native renderer: no snap-on-input -- " + e.getMessage()
-                    + " (the library is older than the jar that loaded it; repaints are unaffected)");
-        }
+        StandardStreams.diagnostics().println("native renderer: no snap-on-input -- " + missing
+                + " (the library is older than the jar that loaded it; repaints are unaffected)");
     }
     private boolean snapMissing;
-    public synchronized void report() {
-        if (h == 0) {
-            return;
+    public void report() {
+        final long[] s;
+        synchronized (this) {
+            if (h == 0) {
+                return;
+            }
+            s = stats(h);
         }
-        long[] s = stats(h);
         if (s[0] == 0 && s[2] == 0) {
             return;
         }
@@ -119,6 +132,7 @@ public final class NativeRenderer {
     }
     // Capture is opt-in for library clients. Only the actual Windows console streams qualify.
     static native java.io.OutputStream consoleSink0(java.io.PrintStream stream, java.io.FileDescriptor descriptor, boolean error);
+    static native java.io.OutputStream diagnosticSink0(java.io.PrintStream stream, java.io.FileDescriptor descriptor);
     public synchronized boolean captureStandardStreams() {
         if (h == 0 || stopped != null) return false;
         try {
@@ -155,6 +169,9 @@ public final class NativeRenderer {
             return null;
         }
         return "native renderer refused the console: " + openReason();
+    }
+    public static void reportFallbackDiagnostic(String message) {
+        StandardStreams.fallbackDiagnostic(message);
     }
     public static native long open(long console, int cols, int rows, int defAttr);
     private static synchronized long openClaimed(long console, int cols, int rows, int defAttr) {
@@ -207,24 +224,28 @@ public final class NativeRenderer {
     public static native int snap(long h);
     public static native int openStatus();
     public static native void setPainting(long h, boolean on);
-    public synchronized int encodeMouse(int x, int y, int px, int py,
+    public int encodeMouse(int x, int y, int px, int py,
                            int buttonState, int eventFlags, int ctrlKeyState, char[] out) {
-        if (h == 0 || stopped != null) {
-            return -2;
-        }
         try {
-            return encodeMouse0(h, x, y, px, py, buttonState, eventFlags, ctrlKeyState, out);
+            synchronized (this) {
+                if (h == 0 || stopped != null) {
+                    return -2;
+                }
+                return encodeMouse0(h, x, y, px, py, buttonState, eventFlags, ctrlKeyState, out);
+            }
         } catch (UnsatisfiedLinkError e) {
             reportMissingEncode(e);
             return -2;
         }
     }
-    public synchronized int encodeFocus(boolean focused, char[] out) {
-        if (h == 0 || stopped != null) {
-            return -2;
-        }
+    public int encodeFocus(boolean focused, char[] out) {
         try {
-            return encodeFocus0(h, focused ? 1 : 0, out);
+            synchronized (this) {
+                if (h == 0 || stopped != null) {
+                    return -2;
+                }
+                return encodeFocus0(h, focused ? 1 : 0, out);
+            }
         } catch (UnsatisfiedLinkError e) {
             reportMissingEncode(e);
             return -2;
@@ -261,6 +282,7 @@ public final class NativeRenderer {
     private final long console;
     private long h;
     private String stopped;
+    private boolean paintingOff;
     public NativeRenderer(long console) {
         this.console = console;
         if (!loadLibrary()) {
@@ -279,7 +301,11 @@ public final class NativeRenderer {
     public synchronized void setPainting(boolean on) {
         if (h != 0) {
             setPainting(h, on);
+            paintingOff = !on;
         }
+    }
+    public synchronized boolean isPaintingOff() {
+        return h != 0 && paintingOff;
     }
     private static String unmodelled(long[] s) {
         StringBuilder b = new StringBuilder();

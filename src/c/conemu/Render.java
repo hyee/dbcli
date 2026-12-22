@@ -108,6 +108,9 @@ public class Render {
         caseAdoptReadOnly();
         caseAdoptDenied();
         caseExternalOutput();
+        caseFeedRefusalRetry();
+        casePaintingRefusalRetry();
+        caseHistoryRefusalRender();
         caseNogeomRetry();
         caseChunkRefusal();
         caseReadCellsBounds();
@@ -2658,6 +2661,8 @@ public class Render {
             if (pair != null && pair.length == 2 && (char)pair[0] == '\uD83D' && (char)pair[1] == '\uD83D') {
                 cell("lossy lead after repaint", winT + 5, 1, '\uFFFD', DEF | 0x0100);
                 cell("lossy trail after repaint", winT + 5, 2, '\uFFFD', DEF | 0x0200);
+            } else {
+                noteSkip("lossy astral repaint: this console did not return two copies of the high surrogate");
             }
             text("repaint keeps both suffixes", winT + 5, 3, "RST", DEF);
             renderChunk(handle, ("\033[" + WIN_H + ";1HK").toCharArray());
@@ -2668,10 +2673,270 @@ public class Render {
             text("raw tail survives an anchor change", bottom, 0, "KL", DEF);
             cell("renderer continued below the old window", bottom + 1, 0, 'M', DEF);
             gridClean("external writer");
+
+            // Cross the bottom again, this time without a readable copy of the new window.
+            final String marked = "\033[2J\033[HROW1\033[2;1HROW2\033[" + WIN_H + ";1HBOTTOM";
+            gate("mark the rows before the denied read", renderChunk(handle, marked.toCharArray()) == 1, null);
+            final int top = (int)consoleView()[0], next = top + WIN_H;
+            text("the row about to enter history", top, 0, "ROW1", DEF);
+            final long[] history = row(top);
+            reads = stats(handle)[4];
+            raw.write(new byte[] {'\r', '\n', 'X'});
+            gate("raw CRLF crossed the marked window", consoleView()[6] == next, null);
+            gate("arm the refused read at the new anchor", faultRead(handle, 1) == 1, null);
+            gate("render after the refused read",
+                    renderChunk(handle, ("\033[" + (WIN_H - 1) + ";1HZ\033[" + WIN_H + ";2HM").toCharArray()) == 1, null);
+            final long[] p = plan(handle);
+            final long anchor = p[9] + p[11] - p[12]; // model row zero + scroll gutter
+            gate("one denied read advances the claim by one row",
+                    stats(handle)[4] == reads + 1 && anchor == top + 1 && consoleView()[0] == anchor,
+                    "top=" + top + " anchor=" + anchor);
+            text("adoption did not erase the raw marker", next, 0, "XM", DEF);
+            text("the refused read left the row above intact", next - 1, 0, "ZOTTOM", DEF);
+            // X was never read. Replace it before asking ICH to repaint from the model.
+            gate("ICH on the new bottom and top", renderChunk(handle, "\rN\r\033[@\033[H\033[@".toCharArray()) == 1, null);
+            text("ICH moved the second row, not the history row", top + 1, 0, " ROW2", DEF);
+            span("no stale top suffix", top + 1, 5, BUF_W - 1, ' ', DEF);
+            text("ICH moved only the new text", next, 0, " NM", DEF);
+            span("no stale bottom suffix", next, 3, BUF_W - 1, ' ', DEF);
+            text("the old bottom stayed in place", next - 1, 0, "ZOTTOM", DEF);
+            same("the row in history was untouched", top, history);
+            gridClean("external writer after denied read");
         } catch (java.io.IOException e) {
             gate("independent CONOUT$ writer", false, e.toString());
         }
         standardGeometry("after external writer");
+    }
+    private static void caseFeedRefusalRetry() {
+        if (!standardGeometry("external read failure")) return;
+        try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
+            gate("start the feed retry row", renderChunk(handle, "A".toCharArray()) == 1, null);
+            raw.write('X');
+            long[] before = stats(handle);
+            final char[] b = {'B'};
+            gate("arm a one-shot read error, not access denied", faultRead(handle, 2) == 2, null);
+            gate("failed adoption refuses the fragment", feed(handle, b, 0, 1) == 0, null);
+            text("refusal leaves the foreign byte alone", winT, 0, "AX ", DEF);
+            gate("refusal has not adopted the console", stats(handle)[4] == before[4], null);
+            gate("the same fragment can be retried", feed(handle, b, 0, 1) == 1, null);
+            gate("a second fragment joins the batch", feed(handle, new char[] {'C'}, 0, 1) == 1, null);
+            gate("the retried batch paints", flush(handle) == 0, null);
+            drainSgr();
+            text("retry preserves external text and consumes each fragment once", winT, 0, "AXBC ", DEF);
+            gate("retry adopts once for the whole batch", stats(handle)[4] == before[4] + 1, null);
+
+            // Production render() instead asks the writer to replay raw and rebuilds on the next call.
+            gate("start the render retry row", renderChunk(handle, "\033[2;1HA".toCharArray()) == 1, null);
+            raw.write('X');
+            before = stats(handle);
+            gate("arm the same read error for render", faultRead(handle, 2) == 2, null);
+            gate("render declines to raw exactly once", renderChunk(handle, b) == 0 && stats(handle)[2] == before[2] + 1, null);
+            text("render did not already paint the declined fragment", winT + 1, 0, "AX ", DEF);
+            raw.write('B');
+            gate("render rebuilds after fallback", renderChunk(handle, "C".toCharArray()) == 1, null);
+            text("rebuild keeps the external byte and raw fallback", winT + 1, 0, "AXBC ", DEF);
+            gate("rebuild re-reads once", stats(handle)[4] == before[4] + 1, null);
+
+            gate("start the empty-flush retry row", renderChunk(handle, "\033[3;1HA".toCharArray()) == 1, null);
+            raw.write('X');
+            before = stats(handle);
+            gate("arm the read error before the empty flush", faultRead(handle, 2) == 2, null);
+            gate("the refused feed consumes nothing", feed(handle, b, 0, 1) == 0, null);
+            final int empty = flush(handle);
+            gate("the empty flush reports FLUSH_NOTHING", empty == 1, "flush=" + empty);
+            final long[] cv = consoleView();
+            gate("the empty flush leaves the cursor where the foreign write put it",
+                    cv[5] == 2 && cv[6] == winT + 2, "cursor=" + cv[5] + "," + cv[6]);
+            text("the empty flush left the row alone", winT + 2, 0, "AX ", DEF);
+            gate("the empty flush adopted nothing", stats(handle)[4] == before[4], null);
+            gate("repeat the read error after the empty flush", faultRead(handle, 2) == 2, null);
+            gate("the repeated read error still refuses the fragment", feed(handle, b, 0, 1) == 0, null);
+            gate("the retried fragment joins the batch", feed(handle, b, 0, 1) == 1, null);
+            gate("a second fragment joins the batch", feed(handle, new char[] {'C'}, 0, 1) == 1, null);
+            gate("the retried batch paints", flush(handle) == 0, null);
+            drainSgr();
+            text("the empty flush kept the external byte", winT + 2, 0, "AXBC ", DEF);
+            gate("the retry adopts once for the whole batch", stats(handle)[4] == before[4] + 1, null);
+
+            gate("start the geometry retry row",
+                    renderChunk(handle, "\033[1;1H\033[2KA".toCharArray()) == 1, null);
+            raw.write('X');
+            before = stats(handle);
+            gate("arm the read error before the shape change", faultRead(handle, 2) == 2, null);
+            gate("the refused feed before the shape change consumes nothing",
+                    feed(handle, b, 0, 1) == 0, null);
+            if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H - 4, DEF) == 0) {
+                gate("the shorter window for the geometry retry", false, "setGeometry");
+            } else {
+                gate("a feed at the wrong height is refused", feed(handle, b, 0, 1) == 0, null);
+                gate("an empty flush still does not paint at the wrong height", flush(handle) == 1, null);
+                text("the shape refusal left the external byte alone", winT, 0, "AX ", DEF);
+                if (setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) == 0) {
+                    gate("the window goes back to its height", false, "setGeometry");
+                } else {
+                    raw.write('A');
+                    raw.write('X');
+                    gate("the retry after the shape returns", feed(handle, b, 0, 1) == 1, null);
+                    gate("the second fragment joins it", feed(handle, new char[] {'C'}, 0, 1) == 1, null);
+                    gate("the geometry batch paints", flush(handle) == 0, null);
+                    drainSgr();
+                    text("the refused shape cost no input", winT, 0, "AXBC ", DEF);
+                    gate("the geometry retry adopts once for the whole batch",
+                            stats(handle)[4] == before[4] + 1, null);
+                }
+            }
+        } catch (java.io.IOException e) {
+            gate("independent CONOUT$ writer for retry", false, e.toString());
+        }
+        standardGeometry("after external read failure");
+    }
+    private static void casePaintingRefusalRetry() {
+        if (!standardGeometry("painting refusal")) return;
+        try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
+            gate("start the painting retry row", renderChunk(handle, "A".toCharArray()) == 1, null);
+            raw.write('X');
+            long[] before = stats(handle);
+            final char[] b = {'B'};
+            gate("arm a one-shot read error before the painting toggle", faultRead(handle, 2) == 2, null);
+            gate("the refused feed consumes nothing", feed(handle, b, 0, 1) == 0, null);
+            NativeRenderer.setPainting(handle, false);
+            NativeRenderer.setPainting(handle, true);
+            final int empty = flush(handle);
+            gate("the empty flush after the painting toggle reports FLUSH_NOTHING", empty == 1,
+                    "flush=" + empty);
+            final long[] cv = consoleView();
+            gate("the painting toggle and empty flush leave the foreign cursor",
+                    cv[5] == 2 && cv[6] == winT, "cursor=" + cv[5] + "," + cv[6]);
+            text("the painting toggle left the foreign byte alone", winT, 0, "AX ", DEF);
+            gate("the retried fragment joins the batch", feed(handle, b, 0, 1) == 1, null);
+            gate("a second fragment joins the batch", feed(handle, new char[] {'C'}, 0, 1) == 1, null);
+            gate("the retried batch paints", flush(handle) == 0, null);
+            drainSgr();
+            text("the painting retry keeps the external byte and consumes each fragment once",
+                    winT, 0, "AXBC ", DEF);
+            gate("the painting retry adopts once for the whole batch", stats(handle)[4] == before[4] + 1,
+                    "aligns=" + stats(handle)[4] + " before=" + before[4]);
+        } catch (java.io.IOException e) {
+            gate("independent CONOUT$ writer for the painting retry", false, e.toString());
+        }
+        standardGeometry("after painting refusal");
+    }
+    private static void caseHistoryRefusalRender() {
+        historyRefusalLeg("history refusal", true);
+        historyRefusalLeg("history direct render", false);
+        caseHistoryShrinkRefusal();
+    }
+    private static boolean prepareHistoryRefusal(String tag, java.io.OutputStream raw) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder("\033[1;1HFIRST");
+        for (int i = 1; i <= 74; i++) sb.append("\r\nR").append(i);
+        gate(tag + ": paint 75 marked rows", renderChunk(handle, sb.toString().toCharArray()) == 1, null);
+        raw.write('X');
+        final long[] old = consoleView();
+        boolean marked = old[0] > WIN_H && old[6] == 74 && findRow("FIRST", 0, 1) == 0
+                && findRow("R74X", 74, 75) == 74;
+        gate(tag + ": external byte after the last marker", marked, "winT=" + old[0] + " cursorY=" + old[6]);
+        if (!marked) return false;
+        gate(tag + ": arm the one-shot read error", faultRead(handle, 2) == 2, null);
+        gate(tag + ": refuse B without consuming it", feed(handle, new char[] {'B'}, 0, 1) == 0, null);
+        boolean home = setGeometry(BUF_W, BUF_H, WIN_W, WIN_H, DEF) != 0;
+        final long[] v = consoleView();
+        home = home && v[0] == 0 && v[5] == 0 && v[6] == 0 && findRow("FIRST", 0, 1) == 0;
+        gate(tag + ": cursor parked in history", home, "winT=" + v[0] + " cursor=" + v[5] + "," + v[6]);
+        return home;
+    }
+    private static long[][] historySnapshot(String tag, int rows) {
+        long[][] was = new long[rows][];
+        for (int r = 0; r < rows; r++) {
+            was[r] = row(r);
+            if (was[r] == null) {
+                gate(tag + ": history snapshot", false, "unreadable row=" + r);
+                return null;
+            }
+        }
+        return was;
+    }
+    private static void historyRefusalLeg(String tag, boolean lowTrial) {
+        if (!standardGeometry(tag)) return;
+        try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
+            if (!prepareHistoryRefusal(tag, raw)) return;
+            final int row74 = 74;
+            final long[][] was = historySnapshot(tag, row74);
+            if (was == null) return;
+            final long[] v = consoleView();
+            if (lowTrial) {
+                gate(tag + ": low-level feed still refuses in history", feed(handle, new char[] {'B'}, 0, 1) == 0, null);
+                final int empty = flush(handle);
+                gate(tag + ": the low-level flush still reports FLUSH_NOTHING", empty == 1, "flush=" + empty);
+                StringBuilder why = new StringBuilder();
+                final int changed = diffRows(was, 0, row74, why);
+                gate(tag + ": the refused low-level batch left history untouched", changed == 0, why.toString());
+            }
+            gate(tag + ": production render accepts new input without replaying B",
+                    renderChunk(handle, new char[] {'C'}) == 1, null);
+            gate(tag + ": the painted row reads R74XC", findRow("R74XC", row74, row74 + 1) == row74,
+                    "row=" + rowHead(row74));
+            StringBuilder why = new StringBuilder();
+            gate(tag + ": history stayed untouched across the production paint",
+                    diffRows(was, 0, row74, why) == 0, why.toString());
+            gate(tag + ": the next production fragment appends",
+                    renderChunk(handle, new char[] {'D'}) == 1, null);
+            final long[] rw = row(row74);
+            gate(tag + ": the row reads R74XCD with no lost or repeated byte",
+                    findRow("R74XCD", row74, row74 + 1) == row74 && rw != null
+                            && (int) (rw[6] & 0xFFFF) == ' ',
+                    "row=" + rowHead(row74));
+            why.setLength(0);
+            gate(tag + ": history is still untouched after the append",
+                    diffRows(was, 0, row74, why) == 0, why.toString());
+            final long[] after = consoleView();
+            gate(tag + ": painting off screen preserves the reader's viewport and cursor",
+                    after[0] == v[0] && after[5] == v[5] && after[6] == v[6],
+                    "winT=" + after[0] + " cursor=" + after[5] + "," + after[6]);
+        } catch (java.io.IOException e) {
+            gate(tag + ": independent CONOUT$ writer", false, e.toString());
+        } finally {
+            standardGeometry("after " + tag);
+        }
+    }
+    private static void caseHistoryShrinkRefusal() {
+        final String tag = "history shrink";
+        if (!standardGeometry(tag)) return;
+        try (java.io.OutputStream raw = new java.io.FileOutputStream("\\\\.\\CONOUT$")) {
+            if (!prepareHistoryRefusal(tag, raw)) return;
+            if (setGeometry(BUF_W, 50, WIN_W, WIN_H, DEF) == 0) {
+                gate(tag + ": the truncated geometry", false, "setGeometry");
+                return;
+            }
+            final long[] v = consoleView();
+            gate(tag + ": the shrink keeps FIRST on the top row and truncates the buffer",
+                    v[0] == 0 && v[2] == BUF_W && v[3] == 50 && v[5] == 0 && v[6] == 0
+                            && v[8] == WIN_H - 1 && findRow("FIRST", 0, 1) == 0,
+                    "view=[" + v[0] + "," + v[1] + "," + v[2] + "," + v[3] + "," + v[5] + ","
+                            + v[6] + "," + v[8] + "]");
+            final int rows = 50;
+            final long[][] was = historySnapshot(tag, rows);
+            if (was == null) return;
+            final char[] c = {'C'};
+            for (int k = 0; k < 2; k++) {
+                final int r = renderChunk(handle, c);
+                gate(tag + ": production render reports the internal failure",
+                        r == -2, "render=" + r + " (must not be RAW/GIVEUP/PAINTED)");
+                gate(tag + ": the low-level feed still refuses", feed(handle, c, 0, 1) == 0, null);
+                final int empty = flush(handle);
+                gate(tag + ": the low-level flush still reports FLUSH_NOTHING", empty == 1, "flush=" + empty);
+            }
+            StringBuilder why = new StringBuilder();
+            gate(tag + ": the failed alignments did not consume or edit history",
+                    diffRows(was, 0, rows, why) == 0, why.toString());
+            final long[] after = consoleView();
+            gate(tag + ": the failed alignments leave the viewport and cursor at the history top",
+                    after[0] == 0 && after[5] == 0 && after[6] == 0,
+                    "winT=" + after[0] + " cursor=" + after[5] + "," + after[6]);
+        } catch (java.io.IOException e) {
+            gate(tag + ": independent CONOUT$ writer", false, e.toString());
+        } finally {
+            standardGeometry("after " + tag);
+        }
     }
     private static void caseAdoptReadOnly() {
         if (!standardGeometry("the adopt-reads-only leg")) return;

@@ -128,6 +128,7 @@ void rc_mark_all_dirty(RcGrid *g)
 }
 void rc_adopt_clean(RcGrid *g)
 {
+  g->exactDamage = 0;
   for (int r = gutter(g); r < g->rows; r++) RC_DTY(g, r) = 0;
 }
 void rc_set_base(RcGrid *g, int row)
@@ -745,6 +746,27 @@ static void scroll_up(RcGrid *g, int n)
   }
   const int room = g->streamScrolls ? 1 : rc_scroll_room(g);
   if (g->onFlush && room > 0 && g->pendingScrolls >= room) g->onFlush(g->flushCtx);
+}
+void rc_adopt_external_denied(RcGrid *g, int base)
+{
+  g->exactDamage = 1;
+  if (g->baseSet && base != g->baseRow)
+  {
+    // The console already moved. Keep overlapping rows at their absolute Y,
+    // without scrolling the gutter or scheduling a second physical scroll.
+    const int top = gutter(g), down = base < g->baseRow;
+    const int64_t distance = down ? (int64_t)g->baseRow - base : (int64_t)base - g->baseRow;
+    const int n = distance < g->winRows ? (int)distance : g->winRows;
+    if (n < g->winRows) rotate_span(g, top, g->winRows, n, down);
+    const int first = down ? top : g->rows - n;
+    for (int r = first; r < first + n; r++)
+    {
+      fill_row(g, r, 0, g->attr);
+      row_reset_state(g, r);
+      RC_DTY(g, r) = 0; // Unknown cells are placeholders, not an erase request.
+    }
+  }
+  rc_set_base(g, base);
 }
 void rc_adopt_scrolled_view(RcGrid *g, int winT, int winB)
 {

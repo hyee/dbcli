@@ -1,5 +1,7 @@
 import com.hyee.ansirender.NativeRenderer;
 import java.io.*;
+import java.lang.management.*;
+import java.util.concurrent.*;
 
 public class RenderStreams {
     static int checks;
@@ -25,17 +27,83 @@ public class RenderStreams {
     static void mix(NativeRenderer r, PrintStream p, String x) {
         clear(r); put(r, "A"); p.print(x); p.flush(); put(r, "B"); expect(0, "A" + x + "B");
     }
+    interface Diagnostic { void run() throws Exception; }
+    static void diagnostic(String name, NativeRenderer r, PrintStream err, Diagnostic emit) throws Exception {
+        diagnostic(name, r, null, err, emit);
+    }
+    static void diagnostic(String name, NativeRenderer r, Object guarded, PrintStream err, Diagnostic emit) throws Exception {
+        ThreadMXBean mx = ManagementFactory.getThreadMXBean();
+        FutureTask<Void> task = new FutureTask<>(() -> { emit.run(); return null; });
+        Thread worker = new Thread(task, name);
+        worker.setDaemon(true);
+        ThreadInfo blocked = null;
+        // Observe the dangerous edge without completing the cycle by calling a proxy ourselves.
+        synchronized (err) {
+            worker.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (!task.isDone()) {
+                if (System.nanoTime() - deadline >= 0) throw new AssertionError(name + ": stalled before stderr");
+                ThreadInfo t = mx.getThreadInfo(new long[]{worker.getId()}, true, false)[0];
+                if (t != null && t.getThreadState() == Thread.State.BLOCKED && t.getLockOwnerId() == Thread.currentThread().getId()
+                        && t.getLockInfo().getIdentityHashCode() == System.identityHashCode(err)) {
+                    blocked = t;
+                    break;
+                }
+                worker.join(1);
+            }
+        }
+        task.get(3, TimeUnit.SECONDS); // Propagate failures; waiting on stderr outside the renderer is fine.
+        if (blocked == null) return;
+        for (MonitorInfo m : blocked.getLockedMonitors()) {
+            if (holds(m, r))
+                throw new AssertionError(name + ": held renderer while waiting for stderr\n" + blocked);
+            if (holds(m, guarded))
+                throw new AssertionError(name + ": held writer while waiting for stderr\n" + blocked);
+        }
+    }
+    static boolean holds(MonitorInfo m, Object owner) {
+        return owner != null && m.getClassName().equals(owner.getClass().getName())
+                && m.getIdentityHashCode() == System.identityHashCode(owner);
+    }
+    static void reportLock(boolean replace) throws Exception {
+        String name = replace ? "report (replaced stderr)" : "report (stdout only)";
+        PrintStream out = System.out, err = System.err;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream custom = new PrintStream(bytes, true, "UTF-8");
+        NativeRenderer r = new NativeRenderer(0);
+        try {
+            if (!replace) System.setErr(custom);
+            check(r.captureStandardStreams() && System.out != out, name + ": capture stdout");
+            check(replace ? System.err != err : System.err == custom, name + ": unexpected stderr");
+            if (replace) System.setErr(custom);
+            put(r, "A"); // report() is silent until a flush or decline.
+            diagnostic(name, r, custom, r::report);
+            check(bytes.toString("UTF-8").contains("native renderer:"), name + ": missing diagnostic");
+        } finally {
+            r.close();
+            System.setErr(err);
+        }
+    }
     public static void main(String[] args) throws Throwable {
         try (PrintWriter log = new PrintWriter(args[0], "UTF-8")) {
             try {
                 if (NativeRenderer.isPseudoConsole() || Render.setGeometry(160, 300, 100, 25, 7) == 0)
                     throw new AssertionError("need an independent classic conhost");
                 PrintStream rawOut = System.out, rawErr = System.err;
+                NativeRenderer previous = new NativeRenderer(0);
+                try {
+                    check(previous.captureStandardStreams() && System.out != rawOut && System.err != rawErr, "capture before close");
+                } finally {
+                    previous.close();
+                }
+                check(!previous.isAvailable() && System.out == rawOut && System.err == rawErr, "close restores both streams");
                 NativeRenderer r = new NativeRenderer(0);
                 try {
                     check(r.captureStandardStreams(), "capture standard streams");
                     PrintStream capOut = System.out, capErr = System.err;
                     check(capOut != rawOut && capErr != rawErr, "both streams captured");
+                    previous.close();
+                    check(System.out == capOut && System.err == capErr, "repeated close leaves the next capture intact");
                     check(r.captureStandardStreams() && System.out == capOut && System.err == capErr, "repeated capture");
                     mix(r, System.out, "X");
                     mix(r, System.err, "X");
@@ -102,6 +170,8 @@ public class RenderStreams {
                 } finally {
                     r.close();
                 }
+                reportLock(false);
+                reportLock(true);
                 log.println("PASS checks=" + checks);
             } catch (Throwable t) {
                 log.println("FAIL after " + checks + " checks");

@@ -1,14 +1,17 @@
 package com.hyee.ansirender;
 
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
+import java.util.concurrent.CompletableFuture;
 
 /** One JVM-wide lease. Installation and removal run under the owning renderer lock.
  * Never lock the replacement PrintStream from there: writers take those locks in reverse order. */
@@ -67,6 +70,55 @@ final class StandardStreams {
         return lease != null && lease.err != null && stream == lease.err.proxy ? lease.err.fallback : stream;
     }
 
+    static void fallbackDiagnostic(String message) {
+        PrintStream target = System.err;
+        if (target == null) return;
+        PrintStream stream = privateError(target);
+        if (stream != null) {
+            stream.println(message);
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            target.println(message);
+            target.flush();
+        });
+    }
+
+    private static PrintStream privateError(PrintStream current) {
+        StandardStreams lease = active;
+        if (lease != null && lease.err != null && current == lease.err.proxy) {
+            return lease.err.fallback;
+        }
+        if (current.getClass() != PrintStream.class) return null;
+        try {
+            OutputStream sink;
+            try {
+                sink = NativeRenderer.diagnosticSink0(current, FileDescriptor.err);
+            } catch (UnsatisfiedLinkError older) {
+                sink = NativeRenderer.consoleSink0(current, FileDescriptor.err, true);
+            }
+            if (sink == null) return null;
+            return new PrintStream(sink, true, diagnosticEncoding().name());
+        } catch (LinkageError | SecurityException | IllegalArgumentException | UnsupportedEncodingException unavailable) {
+            return null;
+        }
+    }
+
+    private static Charset diagnosticEncoding() {
+        String key = "stderr.encoding";
+        String name = System.getProperty(key, System.getProperty("sun." + key));
+        if (name != null) {
+            try {
+                return Charset.forName(name);
+            } catch (IllegalArgumentException unsupported) {
+            }
+            if ("cp65001".equalsIgnoreCase(name) || "65001".equals(name)) {
+                return Charset.forName("UTF-8");
+            }
+        }
+        return Charset.defaultCharset();
+    }
+
     private static final class Bridge extends OutputStream {
         private final PrintStream original, proxy, fallback;
         private final CharsetDecoder decoder;
@@ -88,11 +140,11 @@ final class StandardStreams {
             proxy = new PrintStream(this, true, charset.name());
         }
 
-        @Override public void write(int b) {
+        @Override public void write(int b) throws IOException {
             write(new byte[] { (byte)b }, 0, 1);
         }
 
-        @Override public void write(byte[] data, int off, int len) {
+        @Override public void write(byte[] data, int off, int len) throws IOException {
             if (off < 0 || len < 0 || off > data.length - len) throw new IndexOutOfBoundsException();
             synchronized (owner) {
                 if (detached) {
@@ -110,8 +162,17 @@ final class StandardStreams {
                     // After flip(), position is precisely the number of source bytes consumed.
                     // A RAW/GIVEUP replay must not re-encode a replacement character.
                     int consumed = bytes.position();
-                    if (chars.position() > 0 && !owner.write(chars.array(), chars.position())) {
-                        fallback.write(bytes.array(), 0, consumed);
+                    if (chars.position() > 0) {
+                        final boolean painted;
+                        try {
+                            painted = owner.write(chars.array(), chars.position());
+                        } catch (UncheckedIOException unsafe) {
+                            bytes.clear();
+                            throw unsafe.getCause();
+                        }
+                        if (!painted) {
+                            fallback.write(bytes.array(), 0, consumed);
+                        }
                     }
                     bytes.compact(); // a partial multibyte character survives even an auto-flush
                 }

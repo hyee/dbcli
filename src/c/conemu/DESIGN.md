@@ -40,9 +40,10 @@ with no terminal at all.
 
 ### 2.2 The JNI surface
 
-Production methods: `open`, `render`, `openReason`, `stopReason`, `stats`, `close`, `build`, `snap`,
-`isPseudoConsole`, plus the mouse/focus encoders and the clipboard policy. Every other export is gate
-scaffolding: `readInput` (the only witness to what a reply *said*), `readopt` (exercises a rebuild on the
+Production methods include `open`, `render`, `openReason`, `stopReason`, `stats`, `close`, `build`, `snap`,
+`isPseudoConsole`, the stream sink checks, mouse/focus encoders and clipboard policy. The low-level
+`feed` and `flush` contract is described in §2.6. Gate-only helpers include `readInput` (the only
+witness to what a reply *said*), `readopt` (exercises a rebuild on the
 handle a case already holds), `plan` (returns the last executed plan — the only eye on painter intent,
 because cells show where the console is, never why the painter went there), and the one-shot `faultRect` /
 `faultScratch` / `faultInputDisable` injections (each disarms after one injected failure when its trigger is
@@ -51,9 +52,13 @@ witnessed without a production switch; any local gate that declares the native c
 exports from the Java `native` declarations and fails on any name the DLL does not export, in both
 bitnesses.
 
-`render()` returns three values: `PAINTED` (the chunk is accepted and must never be replayed — it may be held
+`render()` normally returns `PAINTED` (the chunk is accepted and must never be replayed — it may be held
 for synchronized output or repainted by the library after a partial failure), `RAW` (declined — the caller
 writes the same bytes raw, once), `GIVEUP` (model gone for good — ask `stopReason()` and write raw from here on).
+`UNSAFE` (-2) is different: the chunk was not accepted and raw replay could overwrite history.
+`NativeRenderer.write` raises `UncheckedIOException`; the writer and captured streams surface an I/O
+error (`checkError()` on `PrintWriter` / `PrintStream`). Restore a usable live position before retrying.
+Ship the JAR and DLLs together: an older `write` wrapper can mistake this new result for `RAW`.
 
 `snap` re-parks the window on the cursor row after a keystroke (VTP consoles do it themselves; this library
 exists for the mode where they do not). The executor also adopts a scrolled-down view before each plan when
@@ -111,9 +116,20 @@ leaves the JVM streams alone. Only one renderer can capture at a time. Each stre
 match its JVM descriptor and live console handle; pipes, files, unrelated Java streams and unknown
 JDK layouts are left alone. Old DLLs simply decline capture. Separate incremental decoders keep partial
 characters across flushes and feed the same synchronized renderer. RAW/GIVEUP passes the consumed bytes
-once to the saved stream, never through the proxy. `restoreStandardStreams()` and `close()` restore only
-streams that still belong to the renderer. Cached proxy references then forward to the originals.
-Renderer diagnostics bypass the proxies to avoid recursion and inverted lock ordering.
+once to the original byte sink, never through the proxy. `restoreStandardStreams()` and `close()` restore
+only streams that still belong to the renderer. Cached proxies then forward to their original byte sinks.
+Renderer diagnostics bypass the proxies. The writer keeps the render attempt and its raw or stripped
+fallback under one renderer lock so captured writes cannot interleave. A single `RAW` decline from a
+healthy renderer is not a shutdown: replay the text once without announcing a permanent downgrade.
+When plain output is required from the start, warn once at column zero before the first prompt. For a
+mid-line stop or explicit disable, defer until a fallback write ends with LF at column zero. A bare CR
+can return to the start of an occupied row. Resuming normal painting cancels the deferred warning.
+A logger may hold stderr and call the same writer:
+neither the writer nor the renderer may wait on the public stream monitor. For diagnostics only, reuse
+the private stderr sink or verify the JVM stderr descriptor and handle, including a redirected file or
+pipe. This does not qualify a redirected stream for capture. A custom Java stream or unrecognized layout
+gets a best-effort asynchronous notification; ordering and delivery before process exit are not guaranteed.
+The library still prints statistics and optional-interface warnings after releasing the renderer lock.
 
 The fallback uses a private `PrintStream` over the verified JVM byte sink, never the publicly lockable
 original stream under the renderer lock. A flush keeps an incomplete character pending; detach forwards
@@ -127,6 +143,30 @@ or partially applied frame, follow a cursor parked in scrollback, or treat a cli
 the model column. If a raw newline passes the old claim, include its new cursor row in the read. The
 probe cannot see an overwrite returning to the same cursor and attribute. It is disabled for ConPTY:
 its shadow buffer is not the terminal's display. Java capture does not require this fallback.
+
+If an external write moves the anchor and the console denies the read, keep the overlapping rows at
+their absolute buffer coordinates. Newly exposed rows have no readable contents: keep clean blanks
+in the model, never paint those blanks as a side effect of adoption. Unseen foreign text cannot be
+reconstructed when a later edit explicitly rewrites that span. No scroll is owed to the host.
+
+After a denied read the painter cannot safely widen a row's damaged interval to match its neighbour.
+It joins adjacent rows only for identical column bounds. The normal eight-run limit and bounding-box
+fallback are disabled until a successful read or reset. This can cost one write per damaged row.
+Damage is still one interval per row (I22), not a set of individually tracked cells. The gutter is not
+a readable mirror of host history; a denied external re-anchor moves only the visible window's row map.
+
+The low-level `feed` API returns 1 for accepted input and 0 for refusal, not a request for automatic
+raw replay. A failed drift read consumes no input. Until that alignment succeeds, `flush` returns
+`FLUSH_NOTHING` without parking the cursor. `feed` refuses input while readback fails, the dimensions
+disagree or the cursor is parked in history. Access denied remains a successful blind adoption.
+Retain the refused fragment and retry it after restoring compatible geometry or rebuilding. Turning
+painting off and back on is not an acknowledgement of that fragment and does not cancel alignment.
+Once accepted, further fragments before `flush` share the batch. The renderer retains the foreign
+cursor and geometry, not the refused text. If the user scrolls into history during the retry, a new
+production write can paint at that saved live position without moving the viewport. Newer live output
+takes precedence over the snapshot. If a raw fallback is necessary, position it safely first; never
+replay at a history cursor when the original live row has been truncated. A safe `RAW` decline still
+requires a rebuild on the next production call.
 
 Reference points in `D:/Green/github/` (the file/line references here are to the external implementations):
 
@@ -142,11 +182,35 @@ Reference points in `D:/Green/github/` (the file/line references here are to the
 - `ghostty/src/terminal/page.zig:522-541`, `wezterm/term/src/terminalstate/performer.rs:223-230` and
   `pebrel/pebrel_terminal/src/term/input.rs:164-174` associate a wide glyph with its full column span.
   Preserve both LVB halves even when the scalar cannot be reconstructed.
+- `ghostty/src/terminal/Terminal.zig:2392-2412` and `wezterm/term/src/terminalstate/mod.rs:1228-1235`
+  distinguish scrolling from a cursor step. `msfterm/src/host/_stream.cpp:123-150` rotates the buffer
+  on physical overflow. `pebrel/pebrel_terminal/src/term/mod.rs:787-815` realigns the grid in either
+  direction. Unlike pebrel's ConPTY realignment, a displacement of a full screen or more invalidates
+  the entire visible model here. The classic host has already advanced: never request another scroll
+  or repaint its newly exposed rows just to re-anchor.
+- `pebrel/pebrel_terminal/src/term/damage.rs:8-40,65-71` tracks left and right damage per row.
+  `ghostty/src/terminal/page.zig:2067-2078` allows false positives, `wezterm/term/src/screen.rs:910-929`
+  selects changed rows and `msfterm/src/renderer/atlas/AtlasEngine.cpp:119-124` invalidates full rows.
+  We deliberately avoid that widening after a denied read: the host, not the renderer, owns unknown cells.
+- `pebrel/pebrel_terminal/src/event_loop.rs:595-617` rejects a cursor sample from the wrong height;
+  `msfterm/src/host/screenInfo.cpp:1414-1447` records a cursor needing synchronization. Geometry is
+  validated before mutation in `ghostty/src/terminal/Terminal.zig:4040-4054`; `wezterm/term/src/terminalstate/mod.rs:972-1008`
+  resizes the screen together with its cursor. These are precedents for deferring an unsafe alignment,
+  not a change to which hosts perform physical readback. In particular, the snap described in
+  `msfterm/src/host/getset.cpp:752-775` is why the normal history path uses absolute cell writes
+  rather than moving the user's physical cursor to the saved output position.
 
 `Render.caseExternalOutput()` uses an independent `CONOUT$` stream. Run `RenderStreams <report-path>`
 with `Render` on the classpath, UTF-8 stdout (`-Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8`),
 and a separate classic console with neither standard stream redirected. It checks actual cells and
 attributes, stream identity, split bytes and lifetime rather than parsing printed test output.
+`RenderWriter <report-path>` adds the dbcli writer's first stripped fallback, transient decline and
+mid-prompt disable under the same conditions;
+include `RenderStreams`, dbcli and JLine (with its matching native library). Run it once with rendering
+enabled and once with `ANSI_RENDER=off`. The lock tests hold the original or captured stderr monitor
+and check the renderer and writer. They also verify the one-time warning, prompt and echo on screen.
+`Render.casePaintingRefusalRetry()` and `Render.caseHistoryRefusalRender()` exercise the difference
+between refusing low-level input and routing a new production write while history is on screen.
 
 ## 3 Invariants
 

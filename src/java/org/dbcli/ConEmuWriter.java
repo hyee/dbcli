@@ -2,22 +2,23 @@ package org.dbcli;
 import com.hyee.ansirender.NativeRenderer;
 import org.jline.nativ.Kernel32;
 import org.jline.terminal.impl.AbstractWindowsConsoleWriter;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
     private final long console;
     private final NativeRenderer nativeRenderer;
     private final boolean hostParses;
-    private final java.io.PrintStream diagnostics = System.err;
-    private final AtomicBoolean reported = new AtomicBoolean(false);
-    private final AtomicBoolean stoppedReported = new AtomicBoolean(false);
-    private final AtomicBoolean strippedReported = new AtomicBoolean(false);
+    private boolean stoppedReported;
+    private boolean strippedReported;
+    private boolean warningDeferred;
     public ConEmuWriter(long console, boolean hostParses) {
         super();
         this.console = console;
         this.hostParses = hostParses;
         NativeRenderer r = NativeRenderer.isEnabled() ? new NativeRenderer(console) : null;
         if (r != null && !r.isAvailable()) {
-            report(r.unavailableReason());
+            java.io.PrintStream err = System.err;
+            if (err != null) err.println(r.unavailableReason());
             r = null;
         }
         this.nativeRenderer = r;
@@ -26,7 +27,7 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         if (nativeRenderer != null) nativeRenderer.captureStandardStreams();
     }
     @Override
-    protected synchronized void writeConsole(char[] text, int len) {
+    protected synchronized void writeConsole(char[] text, int len) throws IOException {
         if (len <= 0) {
             return;
         }
@@ -35,17 +36,53 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
             return;
         }
         synchronized (nativeRenderer) {
-            if (nativeRenderer.write(text, len)) return;
-            reportStopped();
-            fallback(text, len);
+            final boolean painted;
+            try {
+                painted = nativeRenderer.write(text, len);
+            } catch (UncheckedIOException unsafe) {
+                throw unsafe.getCause();
+            }
+            if (painted) {
+                warningDeferred = false;
+            } else {
+                fallback(text, len);
+            }
         }
     }
     private void fallback(char[] text, int len) {
-        if (hostParses) {
-            writeRaw(text, 0, len);
-            return;
+        final NativeRenderer r = nativeRenderer;
+        final String reason = r == null || stoppedReported ? null : r.unavailableReason();
+        final boolean wantStripped = !hostParses && !strippedReported
+                && (r == null || reason != null || r.isPaintingOff());
+        if (reason == null && !wantStripped) {
+            warningDeferred = false;
+        } else if (!warningDeferred && atLineStart()) {
+            emitFallbackWarning(reason, wantStripped);
+        } else {
+            warningDeferred = true;
         }
-        writeStripped(text, len);
+        final int n = hostParses ? len : stripSequences(text, len);
+        writeRaw(text, 0, n);
+        if (warningDeferred && n > 0 && text[n - 1] == '\n' && atLineStart()) {
+            emitFallbackWarning(reason, wantStripped);
+        }
+    }
+    private void emitFallbackWarning(String reason, boolean wantStripped) {
+        warningDeferred = false;
+        if (reason != null) stoppedReported = true;
+        if (wantStripped) {
+            strippedReported = true;
+            reason = reason == null ? strippedMessage() : reason + System.lineSeparator() + strippedMessage();
+        }
+        NativeRenderer.reportFallbackDiagnostic(reason);
+    }
+    private boolean atLineStart() {
+        try {
+            Kernel32.CONSOLE_SCREEN_BUFFER_INFO info = new Kernel32.CONSOLE_SCREEN_BUFFER_INFO();
+            return Kernel32.GetConsoleScreenBufferInfo(console, info) != 0 && info.cursorPosition.x == 0;
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
     }
     public void snapOnInput() {
         if (nativeRenderer != null) {
@@ -230,17 +267,11 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
         }
         return out;
     }
-    private void writeStripped(char[] text, int len) {
-        reportStrippedOnce();
-        writeRaw(text, 0, stripSequences(text, len));
-    }
-    private void reportStrippedOnce() {
-        if (strippedReported.compareAndSet(false, true)) {
-            diagnostics.println("output is plain text: this console parses no escape sequences and "
-                    + "render.dll is not painting (ANSI_RENDER=" + System.getenv("ANSI_RENDER")
-                    + ", ANSICON_DEF=" + System.getenv("ANSICON_DEF")
-                    + "); colour and cursor positioning are unavailable here");
-        }
+    private static String strippedMessage() {
+        return "output is plain text: this console parses no escape sequences and "
+                + "render.dll is not painting (ANSI_RENDER=" + System.getenv("ANSI_RENDER")
+                + ", ANSICON_DEF=" + System.getenv("ANSICON_DEF")
+                + "); colour and cursor positioning are unavailable here";
     }
     private void writeRaw(char[] text, int off, int len) {
         if (len <= 0) {
@@ -254,17 +285,6 @@ public final class ConEmuWriter extends AbstractWindowsConsoleWriter {
             }
             Kernel32.WriteConsoleW(console, rest, len, new int[1], 0L);
         } catch (Throwable ignored) {
-        }
-    }
-    private void report(String message) {
-        if (reported.compareAndSet(false, true)) {
-            diagnostics.println(message);
-        }
-    }
-    private void reportStopped() {
-        String why = nativeRenderer.unavailableReason();
-        if (why != null && stoppedReported.compareAndSet(false, true)) {
-            diagnostics.println(why);
         }
     }
     @Override
