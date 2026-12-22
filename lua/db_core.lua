@@ -85,19 +85,39 @@ local number_types={
         NUMERIC  = 1,
         NUMBER   = 1
     }
---
+
+-- A JDBC decimal is text, not a binary float. Never use the absence of an
+-- exponent as proof of precision: 9999999999999.9999 rounds to an integer.
+local function numeric_value(value)
+    if type(value) ~= 'string' then return value end
+    local n = tonumber(value)
+    if not n or n ~= n or math.abs(n) >= 9007199254740992 then return value end
+    local rendered = tostring(n)
+    if rendered == value and not rendered:find('[eE]') then return n end
+
+    -- Compare ordinary decimals without padding, never round a second time.
+    local sign, whole, fraction = value:match('^([+-]?)(%d*)%.?(%d*)$')
+    if not sign then return value end
+    whole = whole:gsub('^0+', '')
+    fraction = fraction:gsub('0+$', '')
+    if whole == '' then whole = '0' end
+    if sign == '-' and n ~= 0 then whole = '-' .. whole end
+    if fraction == '' then
+        -- LuaJIT tostring switches to exponent notation before the last safe integer.
+        if n == 0 or string.format('%.0f', n) == whole then return n end
+    elseif rendered == whole .. '.' .. fraction then
+        return n
+    end
+    return value
+end
+
 function db_Types:load_sql_types(className)
     local typ=java.require(className)
     local m2={
         [1]={getter="getBoolean",setter="setBoolean"},
         [2]={getter="getString",setter="setDouble",
             handler=function(result,action,conn)
-                if action=='get' then
-                    local num=tonumber(result)
-                    if num and not tostring(num):find("[eE]") then
-                        return num
-                    end
-                end
+                if action == 'get' then return numeric_value(result) end
                 return result
             end},
         [3]={getter="getArray",setter='setArray',
@@ -329,10 +349,7 @@ function ResultSet:rows(rs,count,null_value,is_close)
                         --kept in Lua: the untruncated text above is what the cache write needs
                         row[j]=tostring(v):sub(1,256)
                     elseif isnum[j] and type(v)~="number" then
-                        --exactness guard: only a string that round-trips through tostring()
-                        --becomes a number, so >2^53 integer digits are preserved verbatim
-                        local int=tonumber(v)
-                        row[j]=tostring(int)==v and int or v
+                        row[j] = numeric_value(v)
                     end
                 elseif isnum[j] then
                     row[j]=''

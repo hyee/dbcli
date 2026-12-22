@@ -312,6 +312,10 @@ function grid.line_wrap(text,width)
     return lines,usize,csize
 end
 
+local function keep_precision()
+    return grid.digits == 38 and grid.sep4k ~= "on"
+end
+
 -- Display pivot view of grid data
 -- @param rows table Grid data to display
 -- @param col_del string Column delimiter (optional)
@@ -351,7 +355,10 @@ function grid.show_pivot(rows, col_del, pivotsort)
     -- Get formatted value for a cell
     local function get_value(title, row_idx, col_idx)
         if not colinfo[col_idx] then colinfo[col_idx] = {column_name = title} end
-        _, value = grid.format_column(true, type(title) == "table" and title or colinfo[col_idx], tonumber(rows[row_idx][col_idx]) or rows[row_idx][col_idx], row_idx - 1)
+        local cell = rows[row_idx][col_idx]
+        -- A decimal string may carry more digits than a double, even in a numeric column.
+        if not keep_precision() then cell = tonumber(cell) or cell end
+        _, value = grid.format_column(true, type(title) == "table" and title or colinfo[col_idx], cell, row_idx - 1)
         byte_len, print_len, new_val = ansi_cut(tostring(value or null_val):trim(),max_col_size)
         if wrap_width > 0 and print_len > wrap_width and not new_val:sub(1, 1024):find('\n', 1, true) then
             value, byte_len, print_len = grid.line_wrap(new_val, wrap_width)
@@ -497,6 +504,29 @@ local java_cast=java.cast
 local String=String
 local string_format=String.format
 
+local function display_number(value)
+    local text = tostring(value)
+    if value ~= value or math.abs(value) == math.huge then return text end
+    -- LuaJIT's 14 significant digits are usually enough. Add only those needed to round-trip.
+    if tonumber(text) ~= value then
+        for precision = 15, 17 do
+            text = string.format("%." .. precision .. "g", value)
+            if tonumber(text) == value then break end
+        end
+    end
+
+    -- Keep the grid's fixed-point range, but move the decimal point in the chosen
+    -- text: formatting the double again with %.38f would expose binary rounding noise.
+    if text:find('e', 1, true) and math.abs(value) >= 1e-22 then
+        local sign, first, rest, exponent = text:match('^(%-?)(%d)%.?(%d*)e([+-]?%d+)$')
+        exponent = tonumber(exponent)
+        if exponent < 0 then
+            return sign .. '0.' .. reps('0', -exponent - 1) .. first .. rest
+        end
+        return sign .. first .. rest .. reps('0', exponent - #rest)
+    end
+    return text
+end
 
 function grid.format_column(include_head, colinfo, value, rownum,instance,rowind,row)
     if include_head then
@@ -506,6 +536,9 @@ function grid.format_column(include_head, colinfo, value, rownum,instance,rowind
     
     if rownum > 0 and (type(value) == "number" or include_head and colinfo.is_number) then
         if value == nil then return true, '' end
+        if keep_precision() then
+            return true, type(value) == "number" and display_number(value) or value
+        end
         local v1, v2 = tonumber(type(value)=='string' and (value:gsub(',','')) or value)
         local is_same=type(value)=='number' or tostring(v1)==value
         if not v1 then return true,value end

@@ -1,14 +1,3 @@
-/*
- * $Id: jnlua.c 155 2012-10-05 22:12:54Z andre@naef.com $
- * See LICENSE.txt for license terms.
- *
- * JNLua - Java Native Interface for Lua
- * This file implements the native side of the JNLua bridge,
- * providing bi-directional communication between Java and Lua.
- * It integrates with the Java code in com.naef.jnlua package,
- * particularly LuaState.java which provides the main Java API.
- */
-
 #include <stdlib.h>
 #include <string.h>
 #include <jni.h>
@@ -16,8 +5,8 @@
 #include <lauxlib.h>
 #include <lualib.h>
 #include <stdbool.h>
+#include "javavm.h"
 
-/* Include uintptr_t */
 #ifdef LUA_WIN
 #include <stddef.h>
 #if __STDC_VERSION__ >= 201112 && !defined __STDC_NO_THREADS__
@@ -33,13 +22,9 @@
 #endif
 
 #if !defined(LUA_ERRGCMM)
-/* Use + 2 because in some versions of Lua (Lua 5.1)
- * LUA_ERRFILE is defined as (LUA_ERRERR+1)
- * so we need to avoid it (LuaJIT might have something at this
- * integer value too)
- */
+
 #define LUA_ERRGCMM (LUA_ERRERR + 2)
-#endif /* LUA_ERRGCMM define */
+#endif
 
 #ifdef LUA_USE_POSIX
 #include <stdint.h>
@@ -63,50 +48,36 @@ static void time_stop(int type, const char *func, const char *key)
         println("[%s] %s(%s) => %ld us\n", type == 0 ? "JNI" : "JVM", func, key == NULL ? "" : key, cost);
 }
 
-/* ---- Core Definitions ---- */
-#define JNLUA_APIVERSION 2              /* JNLua API version */
-#define JNLUA_JNIVERSION JNI_VERSION_1_8 /* JNI version used */
-#define LUA_TJAVAFUNCTION LUA_TFUNCTION + 3 /* Lua type for Java functions */
-#define LUA_TJAVAOBJECT LUA_TUSERDATA + 3 /* Lua type for Java objects */
-#define JNLUA_JAVASTATE "jnlua.JavaState" /* Registry key for Java state */
-#define JNLUA_PAIRS "JNLUA.Pairs" /* Registry key for table pairs */
-#define JNLUA_ARGS "JNLUA.Args" /* Registry key for function arguments */
-#define JNLUA_OBJECT "jnlua.Object"       /* Metatable name for Java objects */
-#define JNLUA_OBJECT_INDEX "jnlua.Object.Index" /* Registry key for object index function */
-#define JNLUA_OBJECT_META "jnlua.Object.Meta" /* Registry key for object metadata */
-#define JNLUA_OBJECT_REF "jnlua.Object.Refs" /* Registry key for object references */
-#define JNLUA_NEGATIVE_CACHE "jnlua.NegativeCache" /* [Optimization #1] Marker for non-existent members (negative cache) */
-#define JNLUA_MINSTACK LUA_MINSTACK       /* Minimum stack size for operations */
+#define JNLUA_APIVERSION 2
+#define JNLUA_JNIVERSION JNI_VERSION_1_8
+#define LUA_TJAVAFUNCTION LUA_TFUNCTION + 3
+#define LUA_TJAVAOBJECT LUA_TUSERDATA + 3
+#define JNLUA_JAVASTATE "jnlua.JavaState"
+#define JNLUA_PAIRS "JNLUA.Pairs"
+#define JNLUA_ARGS "JNLUA.Args"
+#define JNLUA_OBJECT "jnlua.Object"
+#define JNLUA_OBJECT_INDEX "jnlua.Object.Index"
+#define JNLUA_OBJECT_META "jnlua.Object.Meta"
+#define JNLUA_OBJECT_REF "jnlua.Object.Refs"
+#define JNLUA_NEGATIVE_CACHE "jnlua.NegativeCache"
+#define JNLUA_MINSTACK LUA_MINSTACK
 
-/* LocalFrame capacity constants for memory management */
-#define LOCALFRAME_SMALL    32   /* For simple operations */
-#define LOCALFRAME_MEDIUM   64   /* For moderate complexity */
-#define LOCALFRAME_LARGE    256  /* For batch operations */
-#define LOCALFRAME_HUGE     512  /* For array/collection processing */
+#define LOCALFRAME_SMALL    32
+#define LOCALFRAME_MEDIUM   64
+#define LOCALFRAME_LARGE    256
+#define LOCALFRAME_HUGE     512
 
+static JavaVM *java_vm = NULL;
+JNLUA_THREADLOCAL int JNLUA_CONTROL = 0;
+JNLUA_THREADLOCAL JNIEnv *thread_env = NULL;
 
-static JavaVM *java_vm = NULL;            /* Global Java VM pointer */
-JNLUA_THREADLOCAL int JNLUA_CONTROL = 0;  /* Thread-local control flag for JNI env management */
-JNLUA_THREADLOCAL JNIEnv *thread_env = NULL;     /* Thread-local JNI environment */
-/**
- * JNI Environment Management Macro
- * Ensures a valid JNI environment is available for the current thread
- * and handles thread attachment if necessary. This is the core mechanism
- * for thread-safe JNI access in JNLua.
- * 
- * Key functionality:
- * - Checks if already in JNI context (JNLUA_CONTROL flag)
- * - Attaches thread to JVM if needed
- * - Sets up tracing if enabled
- * - Stores environment in thread-local storage
- * 
- * Used by almost all native methods called from LuaState.java
- */
+#define pending() ((*thread_env)->ExceptionCheck(thread_env))
 #define JNLUA_ENV                                                                                                  \
     jint envStat = 0;                                                                                              \
     if (!JNLUA_CONTROL)                                                                                            \
     {                                                                                                              \
         JNLUA_CONTROL += 1;                                                                                        \
+        thread_env = env;                                                                                         \
         if (trace > 0 && !(trace & 8))                                                                             \
         {                                                                                                          \
             if (trace & 2)                                                                                         \
@@ -114,91 +85,37 @@ JNLUA_THREADLOCAL JNIEnv *thread_env = NULL;     /* Thread-local JNI environment
             if (trace & 1)                                                                                         \
                 println("[JNI] %s", __func__);                                                                     \
         }                                                                                                          \
-        envStat += (*java_vm)->GetEnv(java_vm, (void **)&thread_env, JNLUA_JNIVERSION);                            \
-        if (envStat == JNI_EDETACHED && (*java_vm)->AttachCurrentThread(java_vm, (void **)&thread_env, NULL) != 0) \
-        {                                                                                                          \
-            printf("%s\n", "Failed to AttachCurrentThread");                                                       \
-        }                                                                                                          \
     }                                                                                                              \
     else                                                                                                           \
         envStat += 10;
-/**
- * JNI Environment Macro with Lua State Conversion
- * Combines JNLUA_ENV with conversion of the lua parameter (long from Java) to lua_State*
- * Used by native methods that receive a Lua state pointer from Java (LuaState.java)
- */
+
 #define JNLUA_ENV_L \
     JNLUA_ENV;      \
     lua_State *L = (lua_State *)(uintptr_t)lua;
-/**
- * JNI Environment Detach Macro
- * Detaches the current thread from JVM if it was attached by JNLUA_ENV
- * and resets control flags. This is the counterpart to JNLUA_ENV.
- */
+
 #define JNLUA_DETACH                                  \
     if (envStat < 10)                                 \
     {                                                 \
-        if (envStat == JNI_EDETACHED)                 \
-        {                                             \
-            envStat *= 0;                             \
-            (*java_vm)->DetachCurrentThread(java_vm); \
-        }                                             \
-        JNLUA_CONTROL *= 0;                           \
+        JNLUA_CONTROL = 0;                            \
         if ((trace & 10) == 2)                        \
             time_stop(1, __func__, NULL);             \
     }
-/**
- * JNI Environment Detach Macro with Local Reference Cleanup
- * Combines JNLUA_DETACH with deletion of a local reference to prevent memory leaks
- * Used when native methods create temporary Java objects
- */
+
 #define JNLUA_DETACH_L                                  \
     if (envStat < 10)                                   \
         (*thread_env)->DeleteLocalRef(thread_env, obj); \
     JNLUA_DETACH;
 
-/**
- * Safe Lua Function Call Macro
- * Calls a Lua function with error handling. If an error occurs, it throws a Java exception
- * using the throw() function, which converts Lua errors to Java exceptions (LuaRuntimeException, etc.)
- * Used throughout JNLua to safely execute Lua code from Java contexts
- */
 #define JNLUA_PCALL(L, nargs, nresults)                          \
     {                                                            \
         const int status = lua_pcall(L, (nargs), (nresults), 0); \
         if (status != 0)                                         \
         {                                                        \
             throw(L, status);                                    \
-            JNLUA_DETACH;                                        \
         }                                                        \
     }
 #define lua_absindex(L, index) ((index) > 0 || (index) <= LUA_REGISTRYINDEX ? (index) : lua_gettop(L) + (index) + 1)
 
-/* ---- Prebuilt protected closures ----
- * Every protected entry point used to rebuild its C closure with lua_pushcfunction on each call,
- * and getField/getGlobal build two of them (bytes2string pushes its own). Measured against the
- * lua5.1.dll this bridge links, 1e6 reps best of 5 (F:\tools\tmp\jnluawork\pcallcost.c):
- *
- *   x64  lua_pushcfunction + pop                    49.6 ns
- *   x64  lua_rawgeti(registry, slot) + pop          12.6 ns
- *   x64  full getglobal shape                      149.6 ns -> 112.8 ns prebuilt (-24.6%)
- *   x86  full getglobal shape                      159.9 ns -> 119.0 ns prebuilt (-25.6%)
- *
- * The closure lives in the registry at JNLUA_PROT_BASE + slot and is built on first use. Keeping
- * it in the registry rather than in C means it dies with its lua_State (no lua_close cleanup),
- * is shared by that state's coroutines, and stays separate across LuaStates. Two alternatives
- * were measured and rejected: keying a registry table by the function pointer (158.1 ns, no
- * better than rebuilding it, because it costs two hashes) and a registry-ref -> array table
- * (126.8 ns). 27 slots cost 1-2 KB of LuaJIT memory and stay in the registry's hash part, so
- * its array part does not grow; the base also sits far above the 1 and 2 that newstate_protected
- * assigns to RIDX_MAINTHREAD/RIDX_GLOBALS and above anything luaL_ref can hand back.
- *
- * Only steady-state hot paths use PROT(). State lifecycle (newstate/close/openlib/gc) and the
- * error-throw path keep plain lua_pushcfunction: they run once per state or once per failure,
- * and writing registry entries during lua_close is not safe.
- *
- * PROT() pastes the slot constant from the function name, so wiring a site to the wrong closure
- * is a compile error rather than a silent misdispatch. */
 #define JNLUA_PROT_BASE 0x40000000
 
 enum
@@ -233,10 +150,6 @@ enum
     PROT_LAST
 };
 
-/* Pushes fn's prebuilt closure, leaving the stack exactly as lua_pushcfunction would.
- * The fill below peaks one slot higher than the rawgeti it replaces, and jcall_call and
- * jcall_table_pair_get/push get here without a checkstack(JNLUA_MINSTACK) of their own, so it
- * asks first. It runs once per state per slot; on the hot path the rawgeti is the whole body. */
 static void push_protected(lua_State *L, int slot, lua_CFunction fn)
 {
     lua_rawgeti(L, LUA_REGISTRYINDEX, JNLUA_PROT_BASE + slot);
@@ -254,9 +167,6 @@ static void push_protected(lua_State *L, int slot, lua_CFunction fn)
 
 #define PROT(L, fn) push_protected((L), PROT_##fn, (fn))
 
-/* ---- Utility Macros for Code Reusability ---- */
-
-/* Trace logging macros */
 #define TRACE_LOG(format, ...) \
     do { \
         if (trace & 1) { \
@@ -271,7 +181,6 @@ static void push_protected(lua_State *L, int slot, lua_CFunction fn)
         } \
     } while(0)
 
-/* Exception handling utility: clears JNI exceptions with logging */
 static inline void clear_jni_exception_with_log() {
     if ((*thread_env)->ExceptionCheck(thread_env)) {
         (*thread_env)->ExceptionDescribe(thread_env);
@@ -279,7 +188,6 @@ static inline void clear_jni_exception_with_log() {
     }
 }
 
-/* Metatable field accessor: gets field from JNLUA_OBJECT metatable */
 static inline void get_jnlua_metafield(lua_State *L, const char *field) {
     luaL_getmetatable(L, JNLUA_OBJECT);
     lua_pushstring(L, field);
@@ -287,13 +195,11 @@ static inline void get_jnlua_metafield(lua_State *L, const char *field) {
     lua_remove(L, -2);
 }
 
-/* Metatable setter: sets JNLUA_OBJECT metatable for userdata at given index */
 static inline void set_jnlua_metatable(lua_State *L, int index) {
     luaL_getmetatable(L, JNLUA_OBJECT);
     lua_setmetatable(L, index > 0 ? index : index - 1);
 }
 
-/* Metatable validator: checks if value at index has JNLUA_OBJECT metatable */
 static inline int has_jnlua_metatable(lua_State *L, int index) {
     if (!lua_getmetatable(L, index)) {
         return 0;
@@ -304,155 +210,127 @@ static inline int has_jnlua_metatable(lua_State *L, int index) {
     return result;
 }
 
-/* ---- Data Types ---- */
-/**
- * Stream Structure for Java-Lua I/O Integration
- * Represents a Java stream (InputStream/OutputStream) in native code
- * Used by lua_load() and lua_dump() implementations to read/write between Java streams and Lua
- */
-/* Size of the JNI byte[] the stream adapters copy through. Allocated by jcall_load and
- * jcall_dump, and the per-call copy limit in writehandler. */
 #define JNLUA_STREAM_BUFFER_SIZE 1024
 
 typedef struct StreamStruct
 {
-    jobject stream;         /* Java stream object (InputStream or OutputStream) */
-    jbyteArray byte_array;  /* ByteBuffer for data transfer */
-    jbyte *bytes;           /* Native pointer to byte buffer */
-    jboolean is_copy;       /* Whether the bytes pointer points to a copy or direct buffer */
-    jthrowable exception;   /* Pending exception from Java stream */
+    jobject stream;
+    jbyteArray byte_array;
+    jbyte *bytes;
+    jboolean is_copy;
+    jthrowable exception;
 } Stream;
 
-/* ---- JNI Helper Functions ---- */
-static jclass referenceclass(JNIEnv *env, const char *className);  /**< Gets global reference to Java class */
-static jbyteArray newbytearray(jsize length);                     /**< Creates new Java byte array */
-static const char *getstringchars(jstring string);                /**< Converts Java string to C string */
-static void releasestringchars(jstring string, const char *chars); /**< Releases C string from Java string */
+static jclass referenceclass(JNIEnv *env, const char *className);
+static jbyteArray newbytearray(jsize length);
+static const char *getstringchars(jstring string);
+static void releasestringchars(jstring string, const char *chars);
 
-/* ---- Java State Operations (Interact with LuaState.java fields) ---- */
-static lua_State *getluastate(jobject javastate);  /**< Gets Lua state from Java LuaState object */
-static void setluastate(jobject javastate, lua_State *L);  /**< Sets Lua state in Java LuaState object */
-static void setluathread(jobject javastate, lua_State *L);  /**< Sets Lua thread in Java LuaState object */
-static int getyield(jobject javastate);  /**< Gets yield flag from Java LuaState object */
-static void setyield(jobject javastate, int yield);  /**< Sets yield flag in Java LuaState object */
-static lua_Debug *getluadebug(jobject javadebug);  /**< Gets Lua debug info from Java LuaDebug object */
-static void setluadebug(jobject javadebug, lua_Debug *ar);  /**< Sets Lua debug info in Java LuaDebug object */
+static lua_State *getluastate(jobject javastate);
+static void setluastate(jobject javastate, lua_State *L);
+static void setluathread(jobject javastate, lua_State *L);
+static int getyield(jobject javastate);
+static void setyield(jobject javastate, int yield);
+static lua_Debug *getluadebug(jobject javadebug);
+static void setluadebug(jobject javadebug, lua_Debug *ar);
 
-/* ---- Memory Management (Integrates with LuaState.java memory tracking) ---- */
-static void getluamemory(jint *total, jint *used);  /**< Gets memory usage from Java LuaState object */
-static void setluamemoryused(jint used);  /**< Sets memory usage in Java LuaState object */
+static void getluamemory(jint *total, jint *used);
+static void setluamemoryused(jint used);
 
-/* ---- Validation and Error Checking Functions ---- */
-static int validindex(lua_State *L, int index);  /**< Checks if Lua stack index is valid */
-static int checkstack(lua_State *L, int space);  /**< Ensures sufficient Lua stack space */
-static int checkindex(lua_State *L, int index);  /**< Validates Lua stack index */
-static int checkrealindex(lua_State *L, int index);  /**< Validates real Lua stack index (not pseudo-index) */
-static int checktype(lua_State *L, int index, int type);  /**< Checks Lua value type */
-static int checknil(lua_State *L, int index);  /**< Checks if Lua value is not nil */
-static int checknelems(lua_State *L, int n);  /**< Checks if Lua stack has enough elements */
-static int checknotnull(void *object);  /**< Checks if pointer is not NULL */
-static int checkarg(int cond, const char *msg);  /**< Validates function argument */
-static int checkstate(int cond, const char *msg);  /**< Validates state condition */
-static int check(int cond, jthrowable throwable_class, const char *msg);  /**< General validation with exception throwing */
+static int validindex(lua_State *L, int index);
+static int checkstack(lua_State *L, int space);
+static int checkindex(lua_State *L, int index);
+static int checkrealindex(lua_State *L, int index);
+static int checktype(lua_State *L, int index, int type);
+static int checknil(lua_State *L, int index);
+static int checknelems(lua_State *L, int n);
+static int checknotnull(void *object);
+static int checkarg(int cond, const char *msg);
+static int checkstate(int cond, const char *msg);
+static int check(int cond, jthrowable throwable_class, const char *msg);
 
-/* ---- Java Object and Function Handling (Core Java-Lua Bridge) ---- */
-static void pushjavaobject(lua_State *L, jobject object, const char *class, jbyte type);  /**< Pushes Java object to Lua stack */
-static jobject tojavaobject(lua_State *L, int index, jclass class);  /**< Gets Java object from Lua stack */
-static jstring tostring(lua_State *L, int index);  /**< Converts Lua value to Java string */
-static int gcjavaobject(lua_State *L);  /**< Garbage collects Java objects in Lua */
-static int calljavafunction(lua_State *L);  /**< Calls Java function from Lua (critical for bidirectional calls) */
+static void pushjavaobject(lua_State *L, jobject object, const char *class, jbyte type);
+static jobject tojavaobject(lua_State *L, int index, jclass class);
+static jstring tostring(lua_State *L, int index);
+static int gcjavaobject(lua_State *L);
+static int vm_closed(lua_State *L);
+static int calljavafunction(lua_State *L);
 
-/* ---- External JNI Functions (Called from LuaState.java) ---- */
-jint jcall_isjavafunction(JNIEnv *env, jobject obj, jlong lua, jint index);  /**< Checks if Lua value is Java function */
-jobject jcall_tojavafunction(JNIEnv *env, jobject obj, jlong lua, jint index);  /**< Converts Lua value to Java function */
-jobject jcall_tojavaobject(JNIEnv *env, jobject obj, jlong lua, jint index);  /**< Converts Lua value to Java object */
-jobject jcall_tonumberx(JNIEnv *env, jobject obj, jlong lua, jint index);  /**< Converts Lua value to Java Number with type check */
-void jcall_pushjavaobject(JNIEnv *env, jobject obj, jlong lua, jobject object, jbyteArray class);  /**< Pushes Java object to Lua stack */
-void jcall_pushjavafunction(JNIEnv *env, jobject obj, jlong lua, jobject f, jbyteArray fname);  /**< Pushes Java function to Lua stack */
-jbyteArray jcall_tobytearray(JNIEnv *env, jobject obj, jlong lua, jint index);  /**< Converts Lua string to Java byte array */
+jint jcall_isjavafunction(JNIEnv *env, jobject obj, jlong lua, jint index);
+jobject jcall_tojavafunction(JNIEnv *env, jobject obj, jlong lua, jint index);
+jobject jcall_tojavaobject(JNIEnv *env, jobject obj, jlong lua, jint index);
+jobject jcall_tonumberx(JNIEnv *env, jobject obj, jlong lua, jint index);
+void jcall_pushjavaobject(JNIEnv *env, jobject obj, jlong lua, jobject object, jbyteArray class);
+void jcall_pushjavafunction(JNIEnv *env, jobject obj, jlong lua, jobject f, jbyteArray fname);
+jbyteArray jcall_tobytearray(JNIEnv *env, jobject obj, jlong lua, jint index);
 
-/* ---- Error Handling (Converts Lua errors to Java exceptions) ---- */
-static int messagehandler(lua_State *L);  /**< Lua error message handler that creates Java LuaError objects */
-static int isrelevant(lua_Debug *ar);  /**< Determines if debug info is relevant for stack traces */
-static void throw(lua_State * L, int status);  /**< Throws Java exception for Lua error status */
+static int messagehandler(lua_State *L);
+static int isrelevant(lua_Debug *ar);
+static void throw(lua_State * L, int status);
 
-/* ---- Stream Adapters (Connect Java I/O streams with Lua) ---- */
-static const char *readhandler(lua_State *L, void *ud, size_t *size);  /**< Lua reader function for Java InputStream */
-static int writehandler(lua_State *L, const void *data, size_t size, void *ud);  /**< Lua writer function for Java OutputStream */
+static const char *readhandler(lua_State *L, void *ud, size_t *size);
+static int writehandler(lua_State *L, const void *data, size_t size, void *ud);
 
-/* ---- Global JNI Cached Variables (Initialized in JNI_OnLoad) ---- */
-/* Java class references */
-static jclass luastate_class = NULL;                   /**< com.naef.jnlua.LuaState class reference */
-static jclass luadebug_class = NULL;                   /**< com.naef.jnlua.LuaState$LuaDebug class reference */
-static jclass javafunction_interface = NULL;           /**< com.naef.jnlua.JavaFunction interface reference */
-static jclass luaruntimeexception_class = NULL;        /**< com.naef.jnlua.LuaRuntimeException class reference */
-static jclass luasyntaxexception_class = NULL;         /**< com.naef.jnlua.LuaSyntaxException class reference */
-static jclass luamemoryallocationexception_class = NULL; /**< com.naef.jnlua.LuaMemoryAllocationException class reference */
-static jclass luagcmetamethodexception_class = NULL;   /**< com.naef.jnlua.LuaGcMetamethodException class reference */
-static jclass luamessagehandlerexception_class = NULL; /**< com.naef.jnlua.LuaMessageHandlerException class reference */
-static jclass luastacktraceelement_class = NULL;       /**< com.naef.jnlua.LuaStackTraceElement class reference */
-static jclass luaerror_class = NULL;                   /**< com.naef.jnlua.LuaError class reference */
-static jclass nullpointerexception_class = NULL;       /**< java.lang.NullPointerException class reference */
-static jclass illegalargumentexception_class = NULL;   /**< java.lang.IllegalArgumentException class reference */
-static jclass illegalstateexception_class = NULL;      /**< java.lang.IllegalStateException class reference */
-static jclass error_class = NULL;                      /**< java.lang.Error class reference */
-static jclass integer_class = NULL;                    /**< java.lang.Long class reference */
-static jclass double_class = NULL;                     /**< java.lang.Double class reference */
-static jclass inputstream_class = NULL;                /**< java.io.InputStream class reference */
-static jclass outputstream_class = NULL;               /**< java.io.OutputStream class reference */
-static jclass ioexception_class = NULL;                /**< java.io.IOException class reference */
+static jclass luastate_class = NULL;
+static jclass luadebug_class = NULL;
+static jclass javafunction_interface = NULL;
+static jclass luaruntimeexception_class = NULL;
+static jclass luasyntaxexception_class = NULL;
+static jclass luamemoryallocationexception_class = NULL;
+static jclass luagcmetamethodexception_class = NULL;
+static jclass luamessagehandlerexception_class = NULL;
+static jclass luastacktraceelement_class = NULL;
+static jclass luaerror_class = NULL;
+static jclass nullpointerexception_class = NULL;
+static jclass illegalargumentexception_class = NULL;
+static jclass illegalstateexception_class = NULL;
+static jclass error_class = NULL;
+static jclass integer_class = NULL;
+static jclass double_class = NULL;
+static jclass inputstream_class = NULL;
+static jclass outputstream_class = NULL;
+static jclass ioexception_class = NULL;
 
-/* LuaState.java field IDs */
-static jfieldID luastate_id = 0;                       /**< LuaState.luaState field ID (stores native Lua state pointer) */
-static jfieldID luathread_id = 0;                      /**< LuaState.luaThread field ID (stores current Lua thread) */
-static jfieldID luamemorytotal_id = 0;                 /**< LuaState.luaMemoryTotal field ID (max memory allowed) */
-static jfieldID luamemoryused_id = 0;                  /**< LuaState.luaMemoryUsed field ID (current memory used) */
-static jfieldID yield_id = 0;                          /**< LuaState.yield field ID (yield flag for coroutines) */
+static jfieldID luastate_id = 0;
+static jfieldID luathread_id = 0;
+static jfieldID luamemorytotal_id = 0;
+static jfieldID luamemoryused_id = 0;
+static jfieldID yield_id = 0;
 
-/* Method IDs */
-static jmethodID classname_id = 0;                     /**< LuaState.getCanonicalName method ID */
-static jmethodID luadebug_init_id = 0;                 /**< LuaDebug constructor method ID */
-static jfieldID luadebug_field_id = 0;                 /**< LuaDebug.luaDebug field ID */
-static jmethodID invoke_id = 0;                        /**< JavaFunction.JNI_call method ID (critical for Java-Lua function calls) */
-static jmethodID luaruntimeexception_id = 0;           /**< LuaRuntimeException constructor ID */
-static jmethodID setluaerror_id = 0;                   /**< LuaRuntimeException.setLuaError method ID */
-static jmethodID luasyntaxexception_id = 0;            /**< LuaSyntaxException constructor ID */
-static jmethodID luamemoryallocationexception_id = 0;  /**< LuaMemoryAllocationException constructor ID */
-static jmethodID luagcmetamethodexception_id = 0;      /**< LuaGcMetamethodException constructor ID */
-static jmethodID luamessagehandlerexception_id = 0;    /**< LuaMessageHandlerException constructor ID */
-static jmethodID luastacktraceelement_id = 0;          /**< LuaStackTraceElement constructor ID */
-static jmethodID luaerror_id = 0;                      /**< LuaError constructor ID */
-static jmethodID setluastacktrace_id = 0;              /**< LuaError.setLuaStackTrace method ID */
-static jmethodID valueof_integer_id = 0;               /**< Long.valueOf method ID */
-static jmethodID valueof_double_id = 0;                /**< Double.valueOf method ID */
-static jmethodID read_id = 0;                          /**< InputStream.read method ID */
-static jmethodID write_id = 0;                          /**< OutputStream.write method ID */
-static jmethodID print_id = 0;                         /**< LuaState.println method ID */
+static jmethodID classname_id = 0;
+static jmethodID luadebug_init_id = 0;
+static jfieldID luadebug_field_id = 0;
+static jmethodID invoke_id = 0;
+static jmethodID luaruntimeexception_id = 0;
+static jmethodID setluaerror_id = 0;
+static jmethodID luasyntaxexception_id = 0;
+static jmethodID luamemoryallocationexception_id = 0;
+static jmethodID luagcmetamethodexception_id = 0;
+static jmethodID luamessagehandlerexception_id = 0;
+static jmethodID luastacktraceelement_id = 0;
+static jmethodID luaerror_id = 0;
+static jmethodID setluastacktrace_id = 0;
+static jmethodID valueof_integer_id = 0;
+static jmethodID valueof_double_id = 0;
+static jmethodID read_id = 0;
+static jmethodID write_id = 0;
+static jmethodID print_id = 0;
 
-/* Cached boolean byte arrays for efficient boolean parameter passing */
-static jbyteArray boolean_true_bytes = NULL;           /**< Cached byte[] for boolean true ("1") */
-static jbyteArray boolean_false_bytes = NULL;          /**< Cached byte[] for boolean false ("0") */
+static jbyteArray boolean_true_bytes = NULL;
+static jbyteArray boolean_false_bytes = NULL;
 
-/* Cached registry keys using lightuserdata for faster lookup */
-/* Using static char addresses as unique lightuserdata keys avoids string allocation */
-static const char REGISTRY_KEY_JAVASTATE = 0;          /**< lightuserdata key for JNLUA_JAVASTATE */
-static const char REGISTRY_KEY_ARGS = 0;               /**< lightuserdata key for JNLUA_ARGS */
-static const char REGISTRY_KEY_PAIRS = 0;              /**< lightuserdata key for JNLUA_PAIRS */
-static const char REGISTRY_KEY_OBJECT_META = 0;        /**< lightuserdata key for JNLUA_OBJECT_META */
-static const char REGISTRY_KEY_OBJECT_INDEX = 0;       /**< lightuserdata key for JNLUA_OBJECT_INDEX */
-static const char REGISTRY_KEY_NEGATIVE_CACHE = 0;     /**< lightuserdata key for JNLUA_NEGATIVE_CACHE */
+static const char REGISTRY_KEY_JAVASTATE = 0;
+static const char REGISTRY_KEY_ARGS = 0;
+static const char REGISTRY_KEY_PAIRS = 0;
+static const char REGISTRY_KEY_OBJECT_META = 0;
+static const char REGISTRY_KEY_OBJECT_INDEX = 0;
+static const char REGISTRY_KEY_NEGATIVE_CACHE = 0;
 
-static int initialized = 0;                            /**< Initialization flag (set in JNI_OnLoad) */
+static int initialized = 0;
 
-/* Thread-local variables */
-JNLUA_THREADLOCAL jobject luastate_obj;                /**< Current thread's LuaState object */
-JNLUA_THREADLOCAL JNIEnv *env_;                       /**< Cached JNI environment for current thread */
+JNLUA_THREADLOCAL jobject luastate_obj;
+JNLUA_THREADLOCAL JNIEnv *env_;
 
-/**
- * Gets the JNI environment for the current thread
- * This is a helper function used during JNI_OnLoad initialization
- * @return JNI environment for current thread
- */
 JNIEnv *get_jni_env()
 {
     env_ = NULL;
@@ -463,7 +341,6 @@ JNIEnv *get_jni_env()
     return env_;
 }
 
-/* lua_trace() */
 void jcall_trace(JNIEnv *env, jobject obj, jint level)
 {
     trace = level;
@@ -471,6 +348,7 @@ void jcall_trace(JNIEnv *env, jobject obj, jint level)
 
 static void println(const char *format, ...)
 {
+    if (thread_env && pending()) return;
     char message[256];
     va_list args;
     va_start(args, format);
@@ -499,87 +377,59 @@ static void println(const char *format, ...)
     }
 }
 
-/* Thread-local storage for bytes2string protected call */
-JNLUA_THREADLOCAL jbyte *bytes2string_ptr = NULL;
-JNLUA_THREADLOCAL int bytes2string_len = 0;
+typedef struct { const char *ptr; size_t len; } ByteSpan;
+typedef struct { jbyte *data; int capacity, busy; } StringBuffer;
+static StringBuffer *borrow_string_buffer(lua_State *L, int len);
 
 static int bytes2string_protected(lua_State *L)
 {
-    lua_pushlstring(L, (char *)bytes2string_ptr, bytes2string_len);
+    const ByteSpan *span = lua_touserdata(L, 1);
+    lua_pushlstring(L, span->ptr, span->len);
     return 1;
 }
 
-static const char *bytes2string(lua_State *L, jbyteArray bytes, int len, int pop)
+static int bytes2string(lua_State *L, jbyteArray bytes, int len, const char **out)
 {
-    if (!bytes)
-        return NULL;
-    if (len < 0)
-        len = (*thread_env)->GetArrayLength(thread_env, bytes);
-    if (len == 0)
-    {
-        lua_pushstring(L, "");
+    JNIEnv *env = thread_env;
+    const int base = lua_gettop(L);
+    if (!checknotnull(bytes) || !checkstack(L, JNLUA_MINSTACK)) goto fail;
+    jsize capacity = (*env)->GetArrayLength(env, bytes);
+    if (len < 0) len = capacity;
+    if (!checkarg(len <= capacity, "invalid byte array length")) goto fail;
+
+    jbyte local[512];
+    int large = len > (int)sizeof(local);
+    PROT(L, bytes2string_protected);
+    StringBuffer *slot = large ? borrow_string_buffer(L, len) : NULL;
+    jbyte *ptr = !large ? local : slot ? slot->data : malloc((size_t)len);
+    if (!ptr) {
+        (*env)->ThrowNew(env, luamemoryallocationexception_class, "cannot allocate string buffer");
+        goto fail;
     }
-    else
-    {
-        /* OPTIMIZED: Zero-copy read using GetPrimitiveArrayCritical
-         * Directly access Java byte array memory without malloc/copy overhead
-         */
-        jbyte *ptr = (jbyte*)(*thread_env)->GetPrimitiveArrayCritical(thread_env, bytes, NULL);
-        if (ptr) {
-            /* Protected call to safely push string to Lua stack */
-            bytes2string_ptr = ptr;
-            bytes2string_len = len;
-            
-            PROT(L, bytes2string_protected);
-            int pcall_result = lua_pcall(L, 0, 1, 0);
-            
-            if (pcall_result != 0) {
-                /* Error during lua_pushlstring - likely Lua state corruption */
-                if ((trace & 1)) {
-                    TRACE_ERROR("bytes2string lua_pushlstring failed (error code: %d)", pcall_result);
-                }
-                lua_pop(L, 1);  /* Pop error message */
-                (*thread_env)->ReleasePrimitiveArrayCritical(thread_env, bytes, ptr, JNI_ABORT);
-                (*thread_env)->DeleteLocalRef(thread_env, bytes);
-                return NULL;
-            }
-            (*thread_env)->ReleasePrimitiveArrayCritical(thread_env, bytes, ptr, JNI_ABORT);
-        } else {
-            /* Fallback: malloc buffer if GetPrimitiveArrayCritical failed */
-            jbyte *buf = malloc(len);
-            if (!buf)
-            {
-                (*thread_env)->DeleteLocalRef(thread_env, bytes);
-                (*thread_env)->ThrowNew(thread_env, luamemoryallocationexception_class,
-                                      "JNI error: malloc() failed in bytes2string");
-                return NULL;
-            }
-            (*thread_env)->GetByteArrayRegion(thread_env, bytes, 0, len, buf);
-            
-            /* Protected call for fallback path */
-            bytes2string_ptr = buf;
-            bytes2string_len = len;
-            
-            PROT(L, bytes2string_protected);
-            int pcall_result = lua_pcall(L, 0, 1, 0);
-            
-            if (pcall_result != 0) {
-                if ((trace & 1)) {
-                    TRACE_ERROR("bytes2string lua_pushlstring (fallback) failed (error code: %d)", pcall_result);
-                }
-                lua_pop(L, 1);
-                free(buf);
-                (*thread_env)->DeleteLocalRef(thread_env, bytes);
-                return NULL;
-            }
-            free(buf);
-        }
+    if (len) (*env)->GetByteArrayRegion(env, bytes, 0, len, ptr);
+    if (pending()) {
+        if (slot) slot->busy = 0;
+        else if (large) free(ptr);
+        goto fail;
     }
-    (*thread_env)->DeleteLocalRef(thread_env, bytes);
-    const char *name = (pop & 2) ? NULL : lua_tostring(L, -1);
-    if (pop & 1)
-        lua_pop(L, 1);
-    return name;
+    ByteSpan span = {(const char *)ptr, (size_t)len};
+    lua_pushlightuserdata(L, &span);
+    int status = lua_pcall(L, 1, 1, 0);
+    if (slot) {
+        slot->busy = 0;
+        lua_remove(L, -2);
+    } else if (large) free(ptr);
+    if (status) {
+        throw(L, status);
+        goto fail;
+    }
+    (*env)->DeleteLocalRef(env, bytes);
+    if (out) *out = lua_tostring(L, -1);
+    return 1;
+fail:
+    if (bytes) (*env)->DeleteLocalRef(env, bytes);
+    lua_settop(L, base);
+    return 0;
 }
 
 static const jbyteArray string2bytes(lua_State *L, int index, int pop)
@@ -603,13 +453,12 @@ static const jbyteArray string2bytes(lua_State *L, int index, int pop)
         if (str)
         {
             ba = (*thread_env)->NewByteArray(thread_env, (jsize)len);
-            (*thread_env)->SetByteArrayRegion(thread_env, ba, 0, len, (jbyte *)str);
+            if (ba) (*thread_env)->SetByteArrayRegion(thread_env, ba, 0, len, (jbyte *)str);
         }
     }
     return ba;
 }
 
-/* Thread-local flag to prevent infinite recursion in exception handling */
 JNLUA_THREADLOCAL int exception_handling_depth = 0;
 #define MAX_EXCEPTION_DEPTH 3
 
@@ -617,8 +466,6 @@ static int handlejavaexception(lua_State *L, int raise)
 {
     if ((*thread_env)->ExceptionCheck(thread_env))
     {
-        /* CRITICAL: Prevent infinite recursion in exception handling
-         * If we're already deep in exception handling, just clear and return */
         if (exception_handling_depth >= MAX_EXCEPTION_DEPTH)
         {
             TRACE_ERROR("Exception handling depth limit reached (%d), aborting to prevent crash", exception_handling_depth);
@@ -628,35 +475,32 @@ static int handlejavaexception(lua_State *L, int raise)
                 return lua_error(L);
             return 1;
         }
-        
-        /* CRITICAL (MinGW Crash Fix): At depth 2+, SKIP pushjavaobject completely
-         * pushjavaobject -> __tostring -> bytes2string can crash if Lua State is corrupted
-         * Use simple string message instead to avoid any Lua API calls on potentially damaged state */
+
         int use_simple_message = (exception_handling_depth >= 2);
-        
+
         exception_handling_depth++;
-        
-        /* Push exception & clear */
-        luaL_where(L, 1);
-        (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_SMALL);
-        jstring where = tostring(L, -1);
-        /* Handle exception */
-        jthrowable throwable = NULL;
-        if (!(raise & 2))
-            throwable = (*thread_env)->ExceptionOccurred(thread_env);
+
+        jthrowable throwable = (raise & 2) ? NULL : (*thread_env)->ExceptionOccurred(thread_env);
         (*thread_env)->ExceptionClear(thread_env);
-        
-        /* Trace exception occurrence for debugging (only if trace enabled) */
+        if ((*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_SMALL) < 0) {
+            if (throwable) (*thread_env)->DeleteLocalRef(thread_env, throwable);
+            (*thread_env)->ExceptionClear(thread_env);
+            exception_handling_depth--;
+            lua_pushliteral(L, "JNI error: cannot allocate exception frame");
+            return (raise & 1) ? lua_error(L) : 1;
+        }
+        luaL_where(L, 1);
+        jstring where = tostring(L, -1);
+        if (pending()) (*thread_env)->ExceptionClear(thread_env);
+
         if ((trace & 1) && throwable) {
             TRACE_LOG("Java Exception Caught (raise=%d)", raise);
         }
-        
+
         if (throwable)
         {
             if (use_simple_message)
             {
-                /* SAFE PATH: Skip pushjavaobject to avoid __tostring crash on corrupted Lua State
-                 * This prevents: pushjavaobject -> __tostring -> bytes2string -> lua_pushcfunction crash */
                 TRACE_LOG("Exception at depth %d, using simple message to avoid crash", exception_handling_depth);
                 (*thread_env)->PopLocalFrame(thread_env, NULL);
                 lua_pushliteral(L, "Java exception occurred (nested, details suppressed to prevent crash).");
@@ -664,26 +508,23 @@ static int handlejavaexception(lua_State *L, int raise)
             }
             else
             {
-                /* NORMAL PATH: Create full LuaError object */
                 jobject luaerror = (*thread_env)->NewObject(thread_env, luaerror_class, luaerror_id, where, throwable);
                 if (luaerror)
                 {
-                    /* CRITICAL: Create GlobalRef before PopLocalFrame to preserve object */
                     jobject global_luaerror = (*thread_env)->NewGlobalRef(thread_env, luaerror);
-                                
+
                     TRACE_LOG("Exception GlobalRef created: %p", global_luaerror);
-                                
-                    /* Clean up LocalFrame BEFORE pushing to Lua */
+
                     (*thread_env)->PopLocalFrame(thread_env, NULL);
-                                
+
                     if (global_luaerror)
                     {
                         lua_pop(L, 1);
-                        /* Push the GlobalRef to Lua (will create another GlobalRef internally) */
+
                         pushjavaobject(L, global_luaerror, "com.naef.jnlua.LuaError", 1);
-                        /* Clean up our temporary GlobalRef */
+
                         (*thread_env)->DeleteGlobalRef(thread_env, global_luaerror);
-                                    
+
                         TRACE_LOG("Exception GlobalRef deleted: %p", global_luaerror);
                     }
                     else
@@ -709,11 +550,8 @@ static int handlejavaexception(lua_State *L, int raise)
             lua_pushliteral(L, "Java exception occurred.");
             lua_concat(L, 2);
         }
-        /* Decrement before raising: lua_error() longjmps, so a decrement placed after it
-         * would never run and the counter would creep to MAX_EXCEPTION_DEPTH, after which
-         * every later exception on this thread is reported as "recursion limit exceeded"
-         * instead of the real error. Nesting is still detected because a recursive call
-         * happens above, before this point. */
+        if (throwable) (*thread_env)->DeleteLocalRef(thread_env, throwable);
+
         exception_handling_depth--;
         if (raise & 1)
             return lua_error(L);
@@ -722,14 +560,11 @@ static int handlejavaexception(lua_State *L, int raise)
     return 0;
 }
 
-/* ---- Fields ---- */
-/* lua_registryindex() */
 jint jcall_registryindex(JNIEnv *env, jobject obj, jlong lua)
 {
     return (jint)LUA_REGISTRYINDEX;
 }
 
-/* lua_version() */
 jstring jcall_version(JNIEnv *env, jobject obj)
 {
     const char *luaVersion;
@@ -743,7 +578,6 @@ jstring jcall_version(JNIEnv *env, jobject obj)
     return (*env)->NewStringUTF(env, luaVersion);
 }
 
-/* lua_where() */
 jbyteArray jcall_where(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -754,20 +588,12 @@ jbyteArray jcall_where(JNIEnv *env, jobject obj, jlong lua, jint index)
     return ja;
 }
 
-/* ---- Life cycle ---- */
-/*
- * lua_newstate()
- */
 JNLUA_THREADLOCAL jobject newstate_obj;
 JNLUA_THREADLOCAL jlong newstate_own;
 static int newstate_protected(lua_State *L)
 {
     jobject *ref;
 
-    /* Set the Java state in the Lua state. */
-    /* Ansca: Original code stored this object as a "weak reference", which did not pin the object in memory
-     *        on the Java side and caused random crashes. Changed to a "global reference" to pin it in memory.
-     */
     ref = lua_newuserdata(L, sizeof(jobject));
     *ref = (*thread_env)->NewGlobalRef(thread_env, newstate_obj);
     if (!*ref)
@@ -776,21 +602,18 @@ static int newstate_protected(lua_State *L)
     }
     if (!newstate_own)
     {
-        /* PERFORMANCE: Use lua_rawset() for metatable field access (no metamethods, faster) */
         lua_createtable(L, 0, 1);
         lua_pushstring(L, "__gc");
         lua_pushcfunction(L, gcjavaobject);
         lua_rawset(L, -3);
         lua_setmetatable(L, -2);
     }
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key (faster than string) */
-    /* Pointer comparison is faster than string comparison, and no string allocation needed */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_JAVASTATE);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
     lua_pop(L, 1);
 
-    /* Set RIDX_MAINTHREAD and RIDX_GLOBALS for Lua 5.1 compatibility */
 #ifndef LUA_RIDX_MAINTHREAD
     lua_pushthread(L);
     lua_rawseti(L, LUA_REGISTRYINDEX, 1);
@@ -802,7 +625,6 @@ static int newstate_protected(lua_State *L)
 #endif
 #endif
 
-    // create metadata to store java object pointers
     luaL_newmetatable(L, JNLUA_OBJECT_REF);
     lua_newtable(L);
     lua_pushstring(L, "__mode");
@@ -810,21 +632,18 @@ static int newstate_protected(lua_State *L)
     lua_rawset(L, -3);
     lua_setmetatable(L, -2);
     lua_pop(L, 1);
-    /*
-     * Create the meta table for Java objects and return it. Population will
-     * be finished on the Java side.
-     */
+
     luaL_newmetatable(L, JNLUA_OBJECT);
     lua_pushstring(L, "__gc");
     lua_pushcfunction(L, gcjavaobject);
     lua_rawset(L, -3);
     return 1;
 }
-/* This custom allocator ensures a VM won't exceed its allowed memory use. */
+
 static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 {
     jint total, used;
-    (void)ud; /* not used, always NULL */
+    (void)ud;
     getluamemory(&total, &used);
     if (nsize == 0)
     {
@@ -843,8 +662,6 @@ static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
         }
         else
         {
-            /* Lua expects this to not fail if nsize <= osize, so we must allow
-               that even if it exceeds our current max memory. */
             if (nsize <= osize || (total - (nsize - osize) >= used))
             {
                 setluamemoryused(used + (nsize - osize));
@@ -856,7 +673,7 @@ static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 }
 static int panic(lua_State *L)
 {
-    (void)L; /* to avoid warnings */
+    (void)L;
     fprintf(stderr, "PANIC: unprotected error in call to Lua API (%s)\n",
             lua_tostring(L, -1));
     return 0;
@@ -878,10 +695,8 @@ static lua_State *controlled_newstate(void)
     }
 }
 
-/* lua_close() */
 static int close_protected(lua_State *L)
 {
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key (faster than string) */
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_JAVASTATE);
     lua_pushnil(L);
     lua_rawset(L, LUA_REGISTRYINDEX);
@@ -896,7 +711,6 @@ void jcall_close(JNIEnv *env, jobject obj, jlong lua, jboolean ownstate)
 
     if (ownstate)
     {
-        /* Can close? */
         T = getluastate(obj);
         if (L != T || lua_getstack(L, 0, &ar))
         {
@@ -904,24 +718,21 @@ void jcall_close(JNIEnv *env, jobject obj, jlong lua, jboolean ownstate)
         }
         lua_pushcfunction(L, close_protected);
         JNLUA_PCALL(L, 0, 0);
-        /* Unset the Lua state in the Java state. */
+        if (pending()) goto END;
+
         setluastate(obj, NULL);
         setluathread(obj, NULL);
         lua_settop(L, 0);
 
-        /* Close Lua state. */
         lua_close(L);
     }
     else
     {
-
-        /* Can close? */
         if (!lua_checkstack(L, JNLUA_MINSTACK))
         {
             goto END;
         }
 
-        /* Cleanup Lua state. */
         lua_pushcfunction(L, close_protected);
         JNLUA_PCALL(L, 0, 0);
         if ((*thread_env)->ExceptionCheck(thread_env))
@@ -929,7 +740,6 @@ void jcall_close(JNIEnv *env, jobject obj, jlong lua, jboolean ownstate)
             goto END;
         }
 
-        /* Unset the Lua state in the Java state. */
         setluastate(obj, NULL);
         setluathread(obj, NULL);
     }
@@ -940,20 +750,19 @@ END:
 jint jcall_newstate(JNIEnv *env, jobject obj, int apiversion, jlong lua)
 {
     int ref = -1;
-    /* Initialized? */
+
     if (!initialized)
     {
         return ref;
     }
     JNLUA_ENV;
-    (*thread_env)->EnsureLocalCapacity(thread_env, 512);
-    /* API version? */
+    if ((*thread_env)->EnsureLocalCapacity(thread_env, 512) < 0) goto END;
+
     if (apiversion != JNLUA_APIVERSION)
     {
         goto END;
     }
 
-    /* Create or attach to Lua state. */
     newstate_obj = NULL;
     luastate_obj = obj;
     lua_State *L = !lua ? controlled_newstate() : (lua_State *)(uintptr_t)lua;
@@ -962,7 +771,6 @@ jint jcall_newstate(JNIEnv *env, jobject obj, int apiversion, jlong lua)
         goto END;
     }
 
-    /* Setup Lua state. */
     if (checkstack(L, JNLUA_MINSTACK))
     {
         newstate_obj = obj;
@@ -974,52 +782,37 @@ jint jcall_newstate(JNIEnv *env, jobject obj, int apiversion, jlong lua)
     {
         if (!lua)
         {
+            jthrowable original = (*env)->ExceptionOccurred(env);
+            (*env)->ExceptionClear(env);
             lua_pushcfunction(L, close_protected);
             JNLUA_PCALL(L, 0, 0);
+            if (pending()) (*env)->ExceptionClear(env);
             lua_close(L);
+            if (pending()) (*env)->ExceptionClear(env);
+            (*env)->Throw(env, original);
+            (*env)->DeleteLocalRef(env, original);
         }
         newstate_obj = NULL;
         goto END;
     }
 
-    /* Set the Lua state in the Java state. */
     setluathread(obj, L);
     setluastate(obj, L);
     lua_createtable(L, 0, 512);
     lua_setglobal(L, "JNLUA_OBJECT");
     lua_getglobal(L, "JNLUA_OBJECT");
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_OBJECT_META);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
-    lua_pop(L, 1); // pop JNLUA_OBJECT table
-    
-    /* ========================================================================
-     * [Optimization #1] Initialize Negative Cache Marker
-     * ========================================================================
-     * Purpose: Create a unique sentinel value to mark non-existent Java members
-     * 
-     * Performance Impact:
-     * - Eliminates repeated Java reflection calls for members that don't exist
-     * - Typical use case: Lua code repeatedly accessing obj.nonExistentMethod
-     * - Before: Java reflection on every access (expensive)
-     * - After: One Java reflection + cache hit on subsequent accesses (fast)
-     * 
-     * Implementation:
-     * - Uses lightuserdata (pointer to static variable) as unique marker
-     * - Stored in registry: registry[JNLUA_NEGATIVE_CACHE] = marker
-     * - Later checked in findjavafunction() to short-circuit lookup
-     * 
-     * Thread Safety:
-     * - Each Lua state has its own registry (thread-safe)
-     * - lightuserdata points to static variable (safe, read-only usage)
-     */
+    lua_pop(L, 1);
+
     lua_pushlightuserdata(L, (void *)&JNLUA_NEGATIVE_CACHE);
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_NEGATIVE_CACHE);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
-    lua_pop(L, 1); // pop marker
+    lua_pop(L, 1);
 END:
     JNLUA_DETACH;
     return 1;
@@ -1031,60 +824,29 @@ static const char *METHOD_LIST = "java_methods";
 static const char *PROPERTIES = "java_properties";
 static const char *TO_TABLE = "to_table";
 static const char *TO_LUA = "to_lua";
-/*
- * ========================================================================
- * [Optimization #2] Optimized Java Member Lookup with Negative Caching
- * ========================================================================
- * Find a Java method or field from Lua and push it onto the Lua stack.
- * This function is called by the __index metamethod when accessing Java objects.
- * 
- * Stack layout on entry:
- *   -1: function/field name (string)
- *   -2: object reference or class table
- * Returns: 1 value on stack (cfunction or other)
- * 
- * Performance Optimizations:
- * 1. Negative Cache Check:
- *    - Checks if member was previously looked up and not found
- *    - Uses lightuserdata marker for O(1) identification
- *    - Avoids expensive Java reflection on cache hit
- *    - Performance gain: ~90% for non-existent members
- * 
- * 2. Metadata Function Pre-caching:
- *    - Common metadata functions (to_table, java_methods, etc.) are pre-cached
- *    - Eliminates strcmp() overhead in hot path
- *    - Performance gain: ~70% for metadata access
- * 
- * Fallback Behavior:
- * - If member not in cache, calls Java's __index metamethod
- * - Java code performs reflection and may set negative cache marker
- * - Maintains backward compatibility with original behavior
- */
+
 static int findjavafunction(lua_State *L)
 {
-    // Only process string lookups (method/field names)
     if (lua_type(L, -1) == LUA_TSTRING)
     {
-        // Extract the function/field name from stack
         const char *func = lua_tostring(L, -1);
-        // Check if the previous stack value is a Java object
+
         jobject obj = tojavaobject(L, -2, NULL);
         const char *class = NULL;
-        // Debug mode: enabled when trace mask has bit 0 or bit 3 set
-        const int debug = (trace & 9) == 1;
 
-        // If we found a valid Java object, search for the method/field
+        const int debug = (trace & 9) == 1;
+        if (debug && vm_closed(L)) return luaL_error(L, "no Java state");
+
         if (obj)
         {
-            // Get the object's environment (contains java_methods and java_fields tables)
             lua_getfenv(L, -2);
-            // In debug mode or when looking for class name, retrieve the class name
+
             if (debug || strcmp(func, CLASS_NAME) == 0)
             {
                 lua_pushstring(L, CLASS_NAME);
                 lua_rawget(L, -2);
                 class = lua_tostring(L, -1);
-                // Special case: return the class name directly
+
                 if (strcmp(func, CLASS_NAME) == 0)
                 {
                     lua_pop(L, 4);
@@ -1093,58 +855,36 @@ static int findjavafunction(lua_State *L)
                 }
                 lua_pop(L, 1);
             }
-            // Look up the function/field name in the environment table
+
             lua_pushstring(L, func);
             lua_rawget(L, -2);
-            lua_remove(L, -2); // remove index table from stack
+            lua_remove(L, -2);
 
-            /* ================================================================
-             * Negative Cache Detection
-             * ================================================================
-             * Check if this member was previously looked up and marked as non-existent.
-             * 
-             * How it works:
-             * 1. Read value from environment table
-             * 2. If value is lightuserdata, compare with negative cache marker
-             * 3. If match, this member doesn't exist - return nil immediately
-             * 
-             * Performance Benefit:
-             * - Short-circuits the expensive Java reflection path
-             * - Typical scenario: Lua code with typos (obj.typoMethod)
-             * - Prevents repeated JNI calls for the same non-existent member
-             * 
-             * CRITICAL: Must use lightuserdata for uniqueness guarantee
-             * - Each lightuserdata points to unique static variable address
-             * - No risk of collision with real function values
-             */
             if (lua_islightuserdata(L, -1))
             {
                 void *marker = lua_touserdata(L, -1);
-                /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
                 lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_NEGATIVE_CACHE);
                 lua_rawget(L, LUA_REGISTRYINDEX);
                 void *negative_marker = lua_touserdata(L, -1);
-                lua_pop(L, 1); // pop negative_marker
+                lua_pop(L, 1);
                 if (marker == negative_marker)
                 {
-                    // This member was previously looked up and doesn't exist
                     if (debug)
                         println("[JNI] FindJavaFunction: %s.%s => negative cache hit", class, func);
-                    lua_pop(L, 3); // pop marker, func (key), obj
+                    lua_pop(L, 3);
                     lua_pushnil(L);
                     return 1;
                 }
             }
 
-            // Check if we found a cfunction (Lua callable)
             if (lua_iscfunction(L, -1))
             {
-                // Get the upvalue that indicates if this is a field access (not a method)
                 if (lua_getupvalue(L, -1, 2))
-                { // call directly when target name is a field instead of a function
+                {
                     const int call_type = lua_toboolean(L, -1);
                     lua_pop(L, 1);
-                    // If it's a field access, insert object before arguments and call directly
+
                     if (call_type)
                     {
                         lua_insert(L, -3);
@@ -1156,45 +896,18 @@ static int findjavafunction(lua_State *L)
                 }
                 if (debug)
                     println("[JNI] FindJavaFunction: %s.%s => found method", class, func);
-                // For method calls, remove extra stack items, return the cfunction
-                lua_remove(L, -2); // remove 2 parameters from stack
+
+                lua_remove(L, -2);
                 lua_remove(L, -2);
                 return 1;
             }
-            // Debug: method not found in cache
+
             if (debug)
                 println("[JNI] FindJavaFunction: %s(%s) => cache miss, fallback to Java", class, func);
             lua_pop(L, 1);
         }
-
-        /* ================================================================
-         * Metadata Function Pre-caching Optimization
-         * ================================================================
-         * NOTE: This comment documents optimized behavior, not legacy code.
-         * 
-         * Legacy Behavior (removed):
-         * - Used to perform strcmp() checks for special metadata functions
-         * - Examples: "to_table", "to_lua", "java_methods", etc.
-         * - Required lua_getglobal() calls on cache miss
-         * - High overhead for frequently accessed metadata
-         * 
-         * Current Optimized Behavior:
-         * - All metadata functions are PRE-CACHED in class environment table
-         * - Pre-caching happens in precache_metadata_functions()
-         * - Triggered during first class access
-         * - Metadata access now follows the same fast path as regular methods
-         * 
-         * Performance Impact:
-         * - Before: 6x strcmp() + 2x lua_getglobal() per metadata access
-         * - After: 1x hash table lookup (same as cached methods)
-         * - Improvement: ~70% reduction in metadata access time
-         * 
-         * This code block intentionally left empty as a marker.
-         */
     }
 
-    // Fallback: use the registered index function for standard __index behavior
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_OBJECT_INDEX);
     lua_rawget(L, LUA_REGISTRYINDEX);
     lua_insert(L, -3);
@@ -1204,48 +917,13 @@ static int findjavafunction(lua_State *L)
 
 const char *iname = "__index";
 
-/**
- * ========================================================================
- * [Optimization #3] Metadata Function Pre-caching
- * ========================================================================
- * Pre-populates class environment tables with commonly used metadata functions.
- * This eliminates strcmp() overhead and lua_getglobal() calls in findjavafunction().
- * 
- * Called when:
- * - First time a class is accessed
- * - Creates the class environment table if it doesn't exist
- * 
- * Pre-cached Functions:
- * 1. JNI_GC        -> __gc metamethod (garbage collection)
- * 2. java_fields   -> __javafields metamethod (iterate fields)
- * 3. java_methods  -> __javamethods metamethod (iterate methods) 
- * 4. java_properties -> __javaproperties metamethod (iterate properties)
- * 5. to_table      -> java.totable function (convert to Lua table)
- * 6. to_lua        -> java.tolua function (convert to Lua value)
- * 
- * Performance Benefits:
- * - Before: findjavafunction() performed 6x strcmp() for each metadata access
- * - After: Direct hash table lookup (O(1) access)
- * - Typical improvement: 70% faster for metadata-heavy code
- * 
- * Memory Trade-off:
- * - Adds ~6 entries per class environment table
- * - Memory cost: negligible (~200 bytes per class)
- * - Performance gain: significant for frequently accessed classes
- * 
- * @param L Lua state
- * @param className Class name (used as registry key)
- */
-
-/* Helper: Cache metatable field into class environment */
 static void cache_metafield(lua_State *L, const char *cache_key, const char *meta_key) {
     lua_pushstring(L, cache_key);
     get_jnlua_metafield(L, meta_key);
     lua_rawset(L, -3);
 }
 
-/* Helper: Cache global function into class environment */
-static void cache_global_function(lua_State *L, const char *cache_key, 
+static void cache_global_function(lua_State *L, const char *cache_key,
                                    const char *table_name, const char *func_name) {
     lua_pushstring(L, cache_key);
     lua_pushstring(L, table_name);
@@ -1268,14 +946,14 @@ static void precache_metadata_functions(lua_State *L, const char *className)
         lua_pop(L, 1);
         return;
     }
-    
+
     cache_metafield(L, JNI_GC, "__gc");
     cache_metafield(L, FIELD_LIST, "__javafields");
     cache_metafield(L, METHOD_LIST, "__javamethods");
     cache_metafield(L, PROPERTIES, "__javaproperties");
     cache_global_function(L, TO_TABLE, "java", "totable");
     cache_global_function(L, TO_LUA, "java", "tolua");
-    
+
     lua_pop(L, 1);
 }
 
@@ -1283,13 +961,12 @@ void jcall_newstate_done(JNIEnv *env, jobject obj, jlong lua)
 {
     JNLUA_ENV_L;
     get_jnlua_metafield(L, iname);
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_OBJECT_INDEX);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
-    lua_pop(L, 1); // pop the __index function copy
-    
-    /* Replace the __index metamethod with our findjavafunction closure */
+    lua_pop(L, 1);
+
     luaL_getmetatable(L, JNLUA_OBJECT);
     lua_pushstring(L, iname);
     lua_pushnil(L);
@@ -1300,248 +977,135 @@ void jcall_newstate_done(JNIEnv *env, jobject obj, jlong lua)
     JNLUA_DETACH_L;
 }
 
-/* ---- Java objects and functions ---- */
-/**
- * Pushes a Java object onto the Lua stack as a Lua userdata
- * 
- * This is the core bridge function that wraps Java objects for use in Lua.
- * It creates a Lua userdata containing a global reference to the Java object.
- * 
- * Parameters:
- *   object - Java object to push (will be converted to global ref)
- *   class  - Fully qualified class name (e.g., "com.example.MyClass")
- *   type   - Object type indicator:
- *            1 = Regular Java object
- *            2 = JavaFunction without base class
- *            3 = JavaFunction with base class
- */
 static void pushjavaobject(lua_State *L, jobject object, const char *class, jbyte type)
 {
     jobject *user_data;
 
-    /* Step 1: Create a Lua userdata to hold the Java object reference */
     user_data = (jobject *)lua_newuserdata(L, sizeof(jobject));
-    
-    /* Step 2: Set the metatable for this userdata (enables __index, __gc, etc.) */
+
     set_jnlua_metatable(L, -1);
-    
-    /* Step 3: Store a global reference to the Java object in the userdata */
-    /* Important: We use NewGlobalRef to prevent GC, and will clean up in gcjavaobject() */
+
     *user_data = (*thread_env)->NewGlobalRef(thread_env, object);
-    /* NOTE: Do NOT delete the LocalRef here! Java caller still owns it. */
+
     if (!*user_data)
     {
         lua_pushliteral(L, "JNI error: NewGlobalRef() failed pushing Java object");
         lua_error(L);
     }
-    
-    /* Step 4: Handle different object types (determines how Lua sees this object) */
-    if (type > 1)  // type == 2 or 3: This is a JavaFunction
+
+    if (type > 1)
     {
-        /* Wrap the userdata in a closure to make it callable from Lua */
-        /* Stack before: [userdata] */
-        lua_pushboolean(L, type == 3);  // Upvalue 2: call type (true = field access)
-        lua_pushstring(L, class);       // Upvalue 3: class/member name
-        lua_pushcclosure(L, calljavafunction, 3);  // Create closure with 3 upvalues
-        /* Stack after: [closure] - the userdata was pushed first (above) and becomes
-         * upvalue 1: 1 = GlobalRef jobject, 2 = call type boolean, 3 = name.
-         * calljavafunction(), findjavafunction() and gcjavaobject() all read this order. */
-    }
-    else if (class)  // type == 1 and class specified: Regular object with custom environment
-    {
-        /* Set a custom function environment (fenv) for this object */
-        /* This allows the object to have access to class-specific methods/fields */
-        // PERFORMANCE: Use lua_rawget() for registry access (no metamethods, faster)
+        lua_pushboolean(L, type == 3);
         lua_pushstring(L, class);
-        lua_rawget(L, LUA_REGISTRYINDEX);  // Get registered class table
-        if (!lua_isnil(L, -1))
-            lua_setfenv(L, -2);  // Set as environment for userdata
-        else
-            lua_pop(L, 1);  // Class not registered, just pop nil
+        lua_pushcclosure(L, calljavafunction, 3);
     }
-    /* If type == 1 and class == NULL: Just a plain userdata with JNLUA_OBJECT metatable */
+    else if (class)
+    {
+        lua_pushstring(L, class);
+        lua_rawget(L, LUA_REGISTRYINDEX);
+        if (!lua_isnil(L, -1))
+            lua_setfenv(L, -2);
+        else
+            lua_pop(L, 1);
+    }
 }
 
-/* Thread-local variables for metadata function pushing */
-JNLUA_THREADLOCAL jbyteArray meta_class;    /* Class name byte array */
-JNLUA_THREADLOCAL jbyteArray meta_method;   /* Method/field name byte array */
-JNLUA_THREADLOCAL jobject meta_obj;         /* Java object to push */
-JNLUA_THREADLOCAL jbyte meta_call_type;     /* Call type indicator */
-/* Values of meta_call_type:
-   1: Java object is not an instance of JavaFunction (regular object)
-   2: Java object is an instance of JavaFunction, but base class name is unknown
-   3: Java object is an instance of JavaFunction and has its base class name
-*/
+typedef struct {
+    jbyteArray class_name, method;
+    jobject object;
+    jbyte call_type;
+} MetaCall;
 
-/**
- * Protected function to push Java methods/fields onto Lua stack with metadata
- * 
- * This function is called via lua_cpcall to safely create and cache class metadata
- * in the Lua registry. It handles three main scenarios:
- * 1. Pushing a Java object (when meta_method is NULL)
- * 2. Pushing a Java method/field accessor (when meta_method is set)
- * 3. Creating class metadata tables on first access
- * 
- * The function uses thread-local variables (meta_class, meta_method, meta_obj, meta_call_type)
- * set by the caller to determine what to push.
- * 
- * Returns:
- *   1 - Successfully pushed one value onto the stack
- *   0 - No value pushed (for JavaFunction fields where value is pushed later)
- */
 static int pushmetafunction_protected(lua_State *L)
 {
+    const MetaCall *call = lua_touserdata(L, 1);
+    const jbyteArray meta_class = call->class_name, meta_method = call->method;
+    const jobject meta_obj = call->object;
+    const jbyte meta_call_type = call->call_type;
+    lua_pop(L, 1);
     jobject classObj = NULL;
-    
-    /* Create a local reference frame to prevent memory leaks */
-    (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_SMALL);
-    
-    /* Step 1: Get the class name */
-    /* If meta_class is not provided, get it from the Java object via reflection */
-    if(!meta_class) {
-        /* Call LuaState.getClassName(meta_obj) to get the class name */
-        classObj = (*thread_env)->CallStaticObjectMethod(thread_env, luastate_class, classname_id, meta_obj);
-        clear_jni_exception_with_log();
-    }
-    /* Convert byte array to C string.
-     * pop=0 leaves the name rooted on the stack for the whole function: className is read again
-     * by the registry lookups below, by precache_metadata_functions(), by pushjavaobject() and by
-     * strlen/strcpy, across luaL_getmetatable(), lua_createtable() and precache_metadata_functions()
-     * - all of which allocate and can run a GC sweep that frees a string nothing references.
-     * Every index in this function is negative or a pseudo-index, so one extra value at the bottom
-     * is invisible to the body; it is dropped just before each return. */
-    const char *className = bytes2string(L, meta_class ? meta_class : classObj, -1, 0);
-    const int nameIdx = lua_gettop(L);    /* 0 when bytes2string pushed nothing */
 
-    /* Step 2: Check if class metadata already exists in registry */
-    // PERFORMANCE: Use lua_rawget() for registry access (no metamethods, faster)
+    if(!meta_class) {
+        classObj = (*thread_env)->CallStaticObjectMethod(thread_env, luastate_class, classname_id, meta_obj);
+        if (pending()) return 0;
+    }
+
+    const char *className;
+    if (!bytes2string(L, meta_class ? meta_class : classObj, -1, &className)) return 0;
+    const int nameIdx = lua_gettop(L);
+
     lua_pushstring(L, className);
     lua_rawget(L, LUA_REGISTRYINDEX);
-    /* Stack: [class_table or nil]   (plus the rooted className at the bottom) */
-    
+
     if (lua_isnil(L, -1) && (meta_call_type != 2 || meta_method))
     {
-        /* Class metadata not found - need to create it */
         lua_pop(L, 1);
-        /* Stack: [] */
-        
-        /* Get the base JNLUA_OBJECT metatable */
+
         luaL_getmetatable(L, JNLUA_OBJECT);
-        /* Stack: [JNLUA_OBJECT_metatable] */
-        
-        /* Get the JNLUA_OBJECT_META registry table (stores class->metadata mapping) */
-        /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
         lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_OBJECT_META);
         lua_rawget(L, LUA_REGISTRYINDEX);
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] */
-        
-        /* Create a new table for this class's methods/fields */
+
         lua_pushstring(L, className);
-        lua_createtable(L, 0, 16);  /* Array size 0, hash size 16 */
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] [className] [new_table] */
-        
-        /* Store the new table in registry: registry[className] = new_table */
-        // PERFORMANCE: Use lua_rawset() for registry access
+        lua_createtable(L, 0, 16);
+
         lua_pushstring(L, className);
-        lua_pushvalue(L, -2);  // Copy new_table
+        lua_pushvalue(L, -2);
         lua_rawset(L, LUA_REGISTRYINDEX);
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] [className] [new_table] */
-        
-        /* Store it in JNLUA_OBJECT_META */
-        lua_rawset(L, -3);  /* JNLUA_OBJECT_META[className] = new_table */
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] */
-        
-        /* Get the class table again and store the class name in it */
-        // PERFORMANCE: Use lua_rawget() for registry access
+
+        lua_rawset(L, -3);
+
         lua_pushstring(L, className);
         lua_rawget(L, LUA_REGISTRYINDEX);
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] [class_table] */
+
         lua_pushstring(L, CLASS_NAME);
         lua_pushstring(L, className);
-        lua_rawset(L, -3);  /* class_table[CLASS_NAME] = className */
-        /* Stack: [JNLUA_OBJECT_metatable] [JNLUA_OBJECT_META] [class_table] */
-        
-        /* Remove JNLUA_OBJECT_metatable, keep class_table on top */
-        lua_remove(L, -2);
-        /* Stack: [JNLUA_OBJECT_metatable] [class_table] */
-        lua_remove(L, -2);
-        /* Stack: [class_table] */
-        
-        /* ====================================================================
-         * Trigger Pre-caching for First Class Access
-         * ====================================================================
-         * When a class is accessed for the first time, pre-populate its
-         * environment table with commonly used metadata functions.
-         * 
-         * This is a one-time initialization that significantly speeds up
-         * subsequent metadata accesses for this class.
-         * 
-         * See precache_metadata_functions() for details.
-         */
-        precache_metadata_functions(L, className);
-        // PERFORMANCE: Use lua_rawget() for registry access
-        lua_pushstring(L, className);
-        lua_rawget(L, LUA_REGISTRYINDEX); // Get class table again
-    }
-    /* Now stack has: [class_table] */
+        lua_rawset(L, -3);
 
-    /* Step 3: Determine what to push - object or method/field */
+        lua_remove(L, -2);
+
+        lua_remove(L, -2);
+
+        precache_metadata_functions(L, className);
+
+        lua_pushstring(L, className);
+        lua_rawget(L, LUA_REGISTRYINDEX);
+    }
+
     if (!meta_method)
     {
-        /* No method specified - just push the Java object */
-        lua_pop(L, 1);  /* Pop the class_table */
-        /* Stack: [] */
+        lua_pop(L, 1);
+
         pushjavaobject(L, meta_obj, className, meta_call_type);
-        /* Stack: [java_object] */
     }
     else
     {
-        /* Method/field specified - create or retrieve accessor */
-        const char *key = bytes2string(L, meta_method, -1, 0);
-        
-        /* Create fully qualified name: "ClassName.methodName" */
-        char *full_name = malloc(strlen(key) + 2 + strlen(className));
-        strcpy(full_name, className);
-        strcat(full_name, ".");
-        strcat(full_name, key);
-        
-        /* Push the method/field accessor as a Java object */
-        pushjavaobject(L, meta_obj, full_name, meta_call_type);
-        /* Stack: [class_table] [accessor] */
-        
-        /* Store it in the class table: class_table[key] = accessor */
-        lua_settable(L, -3);
-        /* Stack: [class_table] */
-        
-        free(full_name);
-        
-        /* Retrieve the accessor we just stored */
-        lua_pushstring(L, key);
-        lua_rawget(L, -2);  /* Get class_table[key] */
-        /* Stack: [class_table] [accessor] */
-        
-        /* Remove class_table, leave accessor on top */
-        lua_remove(L, -2);
-        /* Stack: [accessor] */
-    }
-    
-    /* Clean up local reference frame */
-    (*thread_env)->PopLocalFrame(thread_env, NULL);
+        const char *key;
+        if (!bytes2string(L, meta_method, -1, &key)) return 0;
 
-    /* Step 4: Handle special case for JavaFunction fields */
-    /* For fields (meta_call_type == 3), the actual value will be pushed later */
-    /* by calling the accessor, so we don't need to return it here */
+        const char *full_name = lua_pushfstring(L, "%s.%s", className, key);
+        lua_pushvalue(L, -2);
+
+        pushjavaobject(L, meta_obj, full_name, meta_call_type);
+
+        lua_settable(L, -5);
+        lua_pop(L, 1);
+        lua_rawget(L, -2);
+
+        lua_remove(L, -2);
+    }
+
     if (meta_call_type == 3)
     {
-        lua_pop(L, 1);  /* Pop the accessor */
+        lua_pop(L, 1);
         if (nameIdx)
-            lua_remove(L, nameIdx);  /* Drop the rooted class name */
-        return 0;  /* No value on stack */
+            lua_remove(L, nameIdx);
+        return 0;
     }
-    
+
     if (nameIdx)
-        lua_remove(L, nameIdx);  /* Drop the rooted class name, result stays on top */
-    return 1;  /* One value on stack (object or method accessor) */
+        lua_remove(L, nameIdx);
+    return 1;
 }
 
 jint jcall_pushmetafunction(JNIEnv *env, jobject obj, jlong lua, jbyteArray class, jbyteArray method, jobject object, jbyte call_type)
@@ -1550,16 +1114,17 @@ jint jcall_pushmetafunction(JNIEnv *env, jobject obj, jlong lua, jbyteArray clas
     jint nresults = 0;
     if (checkstack(L, JNLUA_MINSTACK))
     {
-        /* pushmetafunction_protected pushes 1 value, except for meta_call_type == 3 (fields),
-         * where it pops the accessor again and returns 0. Report what actually landed. */
         const int base = lua_gettop(L);
-        meta_class = class;
-        meta_method = method;
-        meta_obj = object;
-        meta_call_type = call_type;
+        MetaCall call = {class, method, object, call_type};
         lua_pushcfunction(L, pushmetafunction_protected);
-        JNLUA_PCALL(L, 0, LUA_MULTRET);
-        nresults = lua_gettop(L) - base;
+        if ((*env)->PushLocalFrame(env, LOCALFRAME_SMALL) == 0) {
+            lua_pushlightuserdata(L, &call);
+            JNLUA_PCALL(L, 1, LUA_MULTRET);
+            (*env)->PopLocalFrame(env, NULL);
+            nresults = lua_gettop(L) - base;
+        } else {
+            lua_pop(L, 1);
+        }
     }
     JNLUA_DETACH_L;
     return nresults;
@@ -1579,114 +1144,46 @@ void jcall_pushjavafunction(JNIEnv *env, jobject obj, jlong lua, jobject jfunc, 
     JNLUA_DETACH;
 }
 
-/**
- * ========================================================================
- * [Optimization #1] Set Negative Cache for Non-existent Members
- * ========================================================================
- * Marks a Java member (method/field) as non-existent in the class environment table.
- * This prevents repeated expensive Java reflection calls for members that don't exist.
- * 
- * Called from Java:
- * - JavaReflector.Index when reflection lookup fails (member not found)
- * - Sets a lightuserdata marker in the class environment table
- * - Marker is checked in findjavafunction() before calling Java
- * 
- * How It Works:
- * 1. Get the class environment table from registry
- * 2. Retrieve the global negative cache marker (lightuserdata)
- * 3. Store marker: class_table[keyName] = negative_marker
- * 4. Future lookups detect the marker and return nil immediately
- * 
- * Performance Impact:
- * - Scenario: Lua code with typos (obj.nonExistentMethod)
- * - Before: Full Java reflection path on every access
- * - After: First access triggers reflection + marker set, subsequent accesses skip Java
- * - Typical improvement: ~90% reduction for non-existent member access
- * 
- * CRITICAL Design Decision:
- * - Uses lightuserdata (pointer to static variable) as marker
- * - Guarantees uniqueness (no collision with real function values)
- * - Cannot use nil (would indicate cache miss, not negative cache)
- * - Cannot use boolean (ambiguous with real return values)
- * 
- * Thread Safety:
- * - Safe: Each Lua state has isolated registry and environment tables
- * - lightuserdata points to static variable (read-only usage)
- * 
- * @param env JNI environment
- * @param obj LuaState Java object
- * @param lua Lua state pointer (as jlong)
- * @param class Class name (as UTF-8 byte array)
- * @param key Member name (as UTF-8 byte array)
- */
 void jcall_set_negative_cache(JNIEnv *env, jobject obj, jlong lua, jbyteArray class, jbyteArray key)
 {
     JNLUA_ENV_L;
     if (checkstack(L, JNLUA_MINSTACK))
     {
-        /* Convert byte arrays to C strings.
-         * Order matters: bytes2string() allocates (lua_pushcfunction + lua_pushlstring) and so can
-         * run a GC sweep. keyName is rooted (pop=0), while className is popped (pop=1) and returns a
-         * pointer into a string nothing references any more - so className must be converted last and
-         * read by the very next statement, where lua_pushstring() interns the same bytes that are
-         * still in the string table, hits, and allocates nothing. Net stack is the same either way
-         * because the pop=1 call pushes and pops. */
-        const char *keyName = bytes2string(L, key, -1, 0);
-        const char *className = bytes2string(L, class, -1, 1);
-        
-        /* Stack: [keyName_string] */
-        
-        /* Get the class environment table */
-        /* PERFORMANCE: Use lua_rawget() for registry access (no metamethods, faster) */
-        lua_pushstring(L, className);
+        if (!bytes2string(L, key, -1, NULL)) goto END;
+        if (!bytes2string(L, class, -1, NULL)) {
+            lua_pop(L, 1);
+            goto END;
+        }
+
         lua_rawget(L, LUA_REGISTRYINDEX);
-        
-        /* Stack: [keyName_string, class_table_or_nil] */
-        
+
         if (!lua_isnil(L, -1))
         {
-            /* Stack: [keyName_string, class_table] */
-            
-            /* Get the negative cache marker from registry */
-            /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
             lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_NEGATIVE_CACHE);
             lua_rawget(L, LUA_REGISTRYINDEX);
-            
-            /* Stack: [keyName_string, class_table, marker] */
-            
-            /* Store marker in class table: class_table[keyName] = negative_marker */
-            lua_pushstring(L, keyName);
-            lua_pushvalue(L, -2); // Copy the marker
-            
-            /* Stack: [keyName_string, class_table, marker, keyName, marker_copy] */
-            
-            lua_rawset(L, -4); // Set in class table
-            
-            /* Stack: [keyName_string, class_table, marker] */
-            
-            lua_pop(L, 3); // Pop keyName_string, class_table, marker
-            
-            /* Stack: [] - Clean! */
+
+            lua_pushvalue(L, -3);
+            lua_pushvalue(L, -2);
+
+            lua_rawset(L, -4);
+
+            lua_pop(L, 3);
         }
         else
         {
-            /* Stack: [keyName_string, nil] */
-            
-            lua_pop(L, 2); // Pop keyName_string and nil
-            
-            /* Stack: [] - Clean! */
+            lua_pop(L, 2);
         }
     }
+END:
     JNLUA_DETACH_L;
 }
 
-/* Returns the Java object at the specified index, or NULL if such an object is unobtainable. */
 static jobject tojavaobject(lua_State *L, int index, jclass class)
 {
     if (!lua_isuserdata(L, index) || !has_jnlua_metatable(L, index)) {
         return NULL;
     }
-    
+
     jobject object = *(jobject *)lua_touserdata(L, index);
 
     if (class && !(*thread_env)->IsInstanceOf(thread_env, object, class)) {
@@ -1695,7 +1192,6 @@ static jobject tojavaobject(lua_State *L, int index, jclass class)
     return object;
 }
 
-/* lua_gc() */
 JNLUA_THREADLOCAL int gc_what;
 JNLUA_THREADLOCAL int gc_data;
 JNLUA_THREADLOCAL int gc_result;
@@ -1719,7 +1215,6 @@ jint jcall_gc(JNIEnv *env, jobject obj, jlong lua, jint what, jint data)
     return (jint)gc_result;
 }
 
-/* ---- Registration ---- */
 JNLUA_THREADLOCAL int openlib_lib;
 static int openlib_protected(lua_State *L)
 {
@@ -1799,10 +1294,6 @@ void jcall_openlibs(JNIEnv *env, jobject obj, jlong lua)
     JNLUA_DETACH_L;
 }
 
-/* ---- Load and dump ---- */
-/* Releases the byte[] copy readhandler/writehandler pinned for the duration of a load or dump.
- * Both stream adapters begin their teardown with exactly these two steps; a captured Java
- * exception is deliberately left to the caller, which throws it where its own flow calls for. */
 static void stream_release_buffer(Stream *stream)
 {
     if (stream->bytes)
@@ -1815,7 +1306,6 @@ static void stream_release_buffer(Stream *stream)
     }
 }
 
-/* lua_load() */
 void jcall_load(JNIEnv *env, jobject obj, jlong lua, jobject inputStream, jstring chunkname, jstring mode)
 {
     JNLUA_ENV_L;
@@ -1845,7 +1335,6 @@ void jcall_load(JNIEnv *env, jobject obj, jlong lua, jobject inputStream, jstrin
     JNLUA_DETACH_L;
 }
 
-/* lua_dump() */
 void jcall_dump(JNIEnv *env, jobject obj, jlong lua, jobject outputStream)
 {
     JNLUA_ENV_L;
@@ -1868,14 +1357,12 @@ void jcall_dump(JNIEnv *env, jobject obj, jlong lua, jobject outputStream)
     JNLUA_DETACH_L;
 }
 
-/* ---- Call ---- */
-/* lua_pcall() */
 jint jcall_call(JNIEnv *env, jobject obj, jlong lua, jint nargs, jint nresults)
 {
     JNLUA_ENV_L;
     int index = 0;
-    if (checkarg(nargs >= 0, "illegal argument count") && checknelems(L, nargs + 1) && //
-        checkarg(nresults >= 0 || nresults == LUA_MULTRET, "illegal return count") && //
+    if (checkarg(nargs >= 0, "illegal argument count") && checknelems(L, nargs + 1) &&
+        checkarg(nresults >= 0 || nresults == LUA_MULTRET, "illegal return count") &&
        (nresults == LUA_MULTRET || nresults <= nargs + 1 || checkstack(L, nresults - (nargs + 1))))
     {
         const int top = lua_gettop(L) - 1 - nargs;
@@ -1894,13 +1381,6 @@ jint jcall_call(JNIEnv *env, jobject obj, jlong lua, jint nargs, jint nresults)
     return index;
 }
 
-/* ---- Global ---- */
-/* lua_getglobal() */
-
-/* Both global accessors keep the name on the Lua stack and read it with lua_tostring()
- * inside the protected function. bytes2string() with pop=1 would hand back a pointer into
- * a string whose only reference has just been popped, and that pointer is then read across
- * a lua_pcall() that allocates and can run a GC step. */
 JNLUA_THREADLOCAL int getglobal_result;
 
 static int getglobal_protected(lua_State *L)
@@ -1914,9 +1394,8 @@ int jcall_getglobal(JNIEnv *env, jobject obj, jlong lua, jbyteArray name)
 {
     JNLUA_ENV_L;
     int res = -1;
-    if (checkstack(L, JNLUA_MINSTACK) && checknotnull(name))
+    if (bytes2string(L, name, -1, NULL))
     {
-        bytes2string(L, name, -1, 2);
         getglobal_result = -1;
         PROT(L, getglobal_protected);
         lua_insert(L, -2);
@@ -1927,7 +1406,6 @@ int jcall_getglobal(JNIEnv *env, jobject obj, jlong lua, jbyteArray name)
     return res;
 }
 
-/* lua_setglobal() */
 static int setglobal_protected(lua_State *L)
 {
     lua_setglobal(L, lua_tostring(L, 1));
@@ -1937,9 +1415,8 @@ static int setglobal_protected(lua_State *L)
 void jcall_setglobal(JNIEnv *env, jobject obj, jlong lua, jbyteArray name)
 {
     JNLUA_ENV_L;
-    if (checkstack(L, JNLUA_MINSTACK) && checknelems(L, 1) && checknotnull(name))
+    if (checknelems(L, 1) && bytes2string(L, name, -1, NULL))
     {
-        bytes2string(L, name, -1, 2);
         lua_insert(L, -2);
         PROT(L, setglobal_protected);
         lua_insert(L, -3);
@@ -1948,8 +1425,6 @@ void jcall_setglobal(JNIEnv *env, jobject obj, jlong lua, jbyteArray name)
     JNLUA_DETACH_L;
 }
 
-/* ---- Stack push ---- */
-/* lua_pushboolean() */
 void jcall_pushboolean(JNIEnv *env, jobject obj, jlong lua, jint b)
 {
     JNLUA_ENV_L;
@@ -1960,7 +1435,6 @@ void jcall_pushboolean(JNIEnv *env, jobject obj, jlong lua, jint b)
     JNLUA_DETACH_L;
 }
 
-/* lua_pushinteger() */
 void jcall_pushinteger(JNIEnv *env, jobject obj, jlong lua, jlong n)
 {
     JNLUA_ENV_L;
@@ -1971,7 +1445,6 @@ void jcall_pushinteger(JNIEnv *env, jobject obj, jlong lua, jlong n)
     JNLUA_DETACH_L;
 }
 
-/* lua_pushnil() */
 void jcall_pushnil(JNIEnv *env, jobject obj, jlong lua)
 {
     JNLUA_ENV_L;
@@ -1982,7 +1455,6 @@ void jcall_pushnil(JNIEnv *env, jobject obj, jlong lua)
     JNLUA_DETACH_L;
 }
 
-/* lua_pushnumber() */
 void jcall_pushnumber(JNIEnv *env, jobject obj, jlong lua, jdouble n)
 {
     JNLUA_ENV_L;
@@ -1999,11 +1471,10 @@ void jcall_pushnumber(JNIEnv *env, jobject obj, jlong lua, jdouble n)
 void jcall_pushbytearray(JNIEnv *env, jobject obj, jlong lua, jbyteArray ba, jint bl)
 {
     JNLUA_ENV_L;
-    bytes2string(L, ba, bl, 2);
+    bytes2string(L, ba, bl, NULL);
     JNLUA_DETACH_L;
 }
 
-/* Thread-local storage for pushstring protected call */
 JNLUA_THREADLOCAL const char *pushstring_str = NULL;
 JNLUA_THREADLOCAL jsize pushstring_len = 0;
 
@@ -2020,22 +1491,19 @@ void jcall_pushstring(JNIEnv *env, jobject obj, jlong lua, jstring s)
     if (checkstack(L, JNLUA_MINSTACK) && (str = getstringchars(s)))
     {
         jsize len = (*thread_env)->GetStringUTFLength(thread_env, s);
-        
-        /* CRITICAL: Protected call to prevent crash on invalid Lua state */
+
         pushstring_str = str;
         pushstring_len = len;
         PROT(L, pushstring_protected);
         int pcall_result = lua_pcall(L, 0, 1, 0);
-        
+
         releasestringchars(s, str);
-        
+
         if (pcall_result != 0) {
-            /* Error during lua_pushlstring - likely Lua state corruption
-             * CRITICAL: Do NOT call lua_tostring here - Lua state is corrupted! */
             if ((trace & 1)) {
                 TRACE_ERROR("jcall_pushstring lua_pushlstring failed (error code: %d)", pcall_result);
             }
-            lua_pop(L, 1);  /* Pop error message */
+            lua_pop(L, 1);
         }
     }
     JNLUA_DETACH_L;
@@ -2054,7 +1522,11 @@ void jcall_pushstr2num(JNIEnv *env, jobject obj, jlong lua, jbyteArray ba, jint 
         else
         {
             int isnum;
-            const char *str = bytes2string(L, ba, bl, 0);
+            const char *str;
+            if (!bytes2string(L, ba, bl, &str)) {
+                JNLUA_DETACH_L;
+                return;
+            }
             const lua_Number num = lua_tonumberx(L, -1, &isnum);
             if (!isnum)
             {
@@ -2087,8 +1559,6 @@ void jcall_pushstr2num(JNIEnv *env, jobject obj, jlong lua, jbyteArray ba, jint 
     JNLUA_DETACH_L;
 }
 
-/* ---- Stack type test ---- */
-/* lua_isboolean() */
 jint jcall_isboolean(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2097,7 +1567,6 @@ jint jcall_isboolean(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_iscfunction() */
 jint jcall_iscfunction(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2106,7 +1575,6 @@ jint jcall_iscfunction(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)(c_function != NULL && c_function != calljavafunction);
 }
 
-/* lua_isfunction() */
 jint jcall_isfunction(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2115,7 +1583,6 @@ jint jcall_isfunction(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isjavafunction() */
 jint jcall_isjavafunction(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2124,7 +1591,6 @@ jint jcall_isjavafunction(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isjavaobject() */
 JNLUA_THREADLOCAL int isjavaobject_result;
 static int isjavaobject_protected(lua_State *L)
 {
@@ -2150,7 +1616,6 @@ jint jcall_isjavaobject(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)isjavaobject_result;
 }
 
-/* lua_isnil() */
 jint jcall_isnil(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2159,7 +1624,6 @@ jint jcall_isnil(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isnone() */
 jint jcall_isnone(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2168,7 +1632,6 @@ jint jcall_isnone(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isnoneornil() */
 jint jcall_isnoneornil(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2177,7 +1640,6 @@ jint jcall_isnoneornil(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isnumber() */
 jint jcall_isnumber(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2186,7 +1648,6 @@ jint jcall_isnumber(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isstring() */
 jint jcall_isstring(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2195,7 +1656,6 @@ jint jcall_isstring(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_istable() */
 jint jcall_istable(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2204,7 +1664,6 @@ jint jcall_istable(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_isthread() */
 jint jcall_isthread(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2213,8 +1672,6 @@ jint jcall_isthread(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* ---- Stack query ---- */
-/* lua_equal() */
 JNLUA_THREADLOCAL int equal_result;
 static int equal_protected(lua_State *L)
 {
@@ -2242,7 +1699,6 @@ jint jcall_equal(JNIEnv *env, jobject obj, jlong lua, jint index1, jint index2)
     return (jint)equal_result;
 }
 
-/* lua_lessthan() */
 JNLUA_THREADLOCAL int lessthan_result;
 static int lessthan_protected(lua_State *L)
 {
@@ -2270,7 +1726,6 @@ jint jcall_lessthan(JNIEnv *env, jobject obj, jlong lua, jint index1, jint index
     return (jint)lessthan_result;
 }
 
-/* lua_objlen() */
 jint jcall_objlen(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2283,7 +1738,6 @@ jint jcall_objlen(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)result;
 }
 
-/* lua_rawequal() */
 jint jcall_rawequal(JNIEnv *env, jobject obj, jlong lua, jint index1, jint index2)
 {
     JNLUA_ENV_L;
@@ -2292,7 +1746,6 @@ jint jcall_rawequal(JNIEnv *env, jobject obj, jlong lua, jint index1, jint index
     return rtn;
 }
 
-/* lua_toboolean() */
 jint jcall_toboolean(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2309,34 +1762,50 @@ jbyteArray jcall_tobytearray(JNIEnv *env, jobject obj, jlong lua, jint index)
     return ba;
 }
 
-/* lua_tointeger() */
+static int decimal_long(lua_State *L, int index, jlong *out)
+{
+    if (lua_type(L, index) != LUA_TSTRING) return 0;
+    size_t len;
+    const char *s = lua_tolstring(L, index, &len);
+    if (len < 16 || len > 20) return 0;
+    int negative = s[0] == '-';
+    unsigned long long value = 0;
+    const unsigned long long limit = 0x7fffffffffffffffULL + negative;
+    for (size_t i = negative; i < len; ++i) {
+        unsigned digit = (unsigned)(s[i] - '0');
+        if (digit > 9 || value > (limit - digit) / 10) return 0;
+        value = value * 10 + digit;
+    }
+    *out = value == (1ULL << 63) ? (-0x7fffffffffffffffLL - 1) : negative ? -(jlong)value : (jlong)value;
+    return 1;
+}
+
 jlong jcall_tointeger(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
-    lua_Number result = 0;
-    if (checkindex(L, index))
+    jlong result = 0;
+    if (checkindex(L, index) && !decimal_long(L, index, &result))
     {
-        result = lua_tonumber(L, index);
+        result = (jlong)lua_tonumber(L, index);
     }
     JNLUA_DETACH_L;
-    return (jlong)result;
+    return result;
 }
 
-/* lua_tointegerx() */
 jobject jcall_tointegerx(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
 
-    lua_Number result = 0;
+    jlong result = 0;
     int isnum = 0;
 
     if (checkindex(L, index))
     {
-        result = lua_tonumberx(L, index, &isnum);
+        isnum = decimal_long(L, index, &result);
+        if (!isnum) result = (jlong)lua_tonumberx(L, index, &isnum);
     }
     if (isnum)
     {
-        // PERFORMANCE: Skip ExceptionCheck, only handle NULL return
         jobject obj1 = (*thread_env)->CallStaticObjectMethod(thread_env, integer_class, valueof_integer_id, (jlong)result);
         if (!obj1) {
             (*thread_env)->ExceptionDescribe(thread_env);
@@ -2350,7 +1819,6 @@ jobject jcall_tointegerx(JNIEnv *env, jobject obj, jlong lua, jint index)
     return NULL;
 }
 
-/* lua_tojavafunction() */
 JNLUA_THREADLOCAL jobject tojavafunction_result;
 static int tojavafunction_protected(lua_State *L)
 {
@@ -2379,7 +1847,6 @@ jobject jcall_tojavafunction(JNIEnv *env, jobject obj, jlong lua, jint index)
     return tojavafunction_result;
 }
 
-/* lua_tojavaobject() */
 JNLUA_THREADLOCAL jobject tojavaobject_result;
 static int tojavaobject_protected(lua_State *L)
 {
@@ -2401,7 +1868,6 @@ jobject jcall_tojavaobject(JNIEnv *env, jobject obj, jlong lua, jint index)
     return tojavaobject_result;
 }
 
-/* lua_tonumber() */
 jdouble jcall_tonumber(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2416,7 +1882,6 @@ jdouble jcall_tonumber(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jdouble)result;
 }
 
-/* lua_tonumberx() */
 jobject jcall_tonumberx(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2429,7 +1894,6 @@ jobject jcall_tonumberx(JNIEnv *env, jobject obj, jlong lua, jint index)
     }
     if (isnum)
     {
-        // PERFORMANCE: Skip ExceptionCheck, only handle NULL return
         jobject obj1 = (*thread_env)->CallStaticObjectMethod(thread_env, double_class, valueof_double_id, (jdouble)result);
         if (!obj1) {
             (*thread_env)->ExceptionDescribe(thread_env);
@@ -2443,7 +1907,6 @@ jobject jcall_tonumberx(JNIEnv *env, jobject obj, jlong lua, jint index)
     return NULL;
 }
 
-/* lua_topointer() */
 jlong jcall_topointer(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2451,9 +1914,8 @@ jlong jcall_topointer(JNIEnv *env, jobject obj, jlong lua, jint index)
 
     if (checkindex(L, index))
     {
-        /* Only return pointer for table, thread, function, and userdata */
         int type = lua_type(L, index);
-        if (type == LUA_TTABLE || type == LUA_TTHREAD || 
+        if (type == LUA_TTABLE || type == LUA_TTHREAD ||
             type == LUA_TFUNCTION || type == LUA_TUSERDATA) {
             result = lua_topointer(L, index);
         }
@@ -2462,7 +1924,6 @@ jlong jcall_topointer(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jlong)(uintptr_t)result;
 }
 
-/* lua_tostring() */
 JNLUA_THREADLOCAL const char *tostring_result;
 static int tostring_protected(lua_State *L)
 {
@@ -2478,21 +1939,16 @@ jstring jcall_tostring(JNIEnv *env, jobject obj, jlong lua, jint index)
         index = lua_absindex(L, index);
         PROT(L, tostring_protected);
         lua_pushvalue(L, index);
-        
-        /* CRITICAL FIX: Safe error handling for lua_tostring
-         * If __tostring metamethod throws exception, we must not crash
-         * Return NULL instead of calling throw() which may cause recursion */
+
         int pcall_result = lua_pcall(L, 1, 0, 0);
         if (pcall_result != 0)
         {
-            /* Error occurred - log and clear, return NULL
-             * CRITICAL: Do NOT call lua_tostring here - Lua state may be corrupted! */
             if ((trace & 1))
             {
                 TRACE_ERROR("jcall_tostring pcall failed (error code: %d)", pcall_result);
             }
-            lua_pop(L, 1);  /* Pop error message */
-            tostring_result = NULL;  /* Ensure NULL is returned */
+            lua_pop(L, 1);
+            tostring_result = NULL;
         }
     }
     jstring rtn = tostring_result ? (*thread_env)->NewStringUTF(thread_env, tostring_result) : NULL;
@@ -2500,7 +1956,6 @@ jstring jcall_tostring(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* lua_type() */
 jint jcall_type(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2513,8 +1968,6 @@ jint jcall_type(JNIEnv *env, jobject obj, jlong lua, jint index)
     return rtn;
 }
 
-/* ---- Stack operations ---- */
-/* lua_absindex() */
 jint jcall_absindex(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2523,7 +1976,7 @@ jint jcall_absindex(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
     return rtn;
 }
-/* lua_concat() */
+
 JNLUA_THREADLOCAL int concat_n;
 static int concat_protected(lua_State *L)
 {
@@ -2543,7 +1996,6 @@ void jcall_concat(JNIEnv *env, jobject obj, jlong lua, jint n)
     JNLUA_DETACH_L;
 }
 
-/* lua_copy() */
 void jcall_copy(JNIEnv *env, jobject obj, jlong lua, jint from_index, jint to_index)
 {
     JNLUA_ENV_L;
@@ -2554,7 +2006,6 @@ void jcall_copy(JNIEnv *env, jobject obj, jlong lua, jint from_index, jint to_in
     JNLUA_DETACH_L;
 }
 
-/* lua_gettop() */
 jint jcall_gettop(JNIEnv *env, jobject obj, jlong lua)
 {
     JNLUA_ENV_L;
@@ -2564,7 +2015,6 @@ jint jcall_gettop(JNIEnv *env, jobject obj, jlong lua)
     return rtn;
 }
 
-/* lua_insert() */
 void jcall_insert(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2575,7 +2025,6 @@ void jcall_insert(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_pop() */
 void jcall_pop(JNIEnv *env, jobject obj, jlong lua, jint n)
 {
     JNLUA_ENV_L;
@@ -2586,7 +2035,6 @@ void jcall_pop(JNIEnv *env, jobject obj, jlong lua, jint n)
     JNLUA_DETACH_L;
 }
 
-/* lua_pushvalue() */
 void jcall_pushvalue(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2597,7 +2045,6 @@ void jcall_pushvalue(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_remove() */
 void jcall_remove(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2608,7 +2055,6 @@ void jcall_remove(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_replace() */
 void jcall_replace(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2619,7 +2065,6 @@ void jcall_replace(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_settop() */
 void jcall_settop(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2630,8 +2075,6 @@ void jcall_settop(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* ---- Table ---- */
-/* lua_createtable() */
 JNLUA_THREADLOCAL int createtable_narr;
 JNLUA_THREADLOCAL int createtable_nrec;
 static int createtable_protected(lua_State *L)
@@ -2652,7 +2095,6 @@ void jcall_createtable(JNIEnv *env, jobject obj, jlong lua, jint narr, jint nrec
     JNLUA_DETACH_L;
 }
 
-/* lua_findtable() */
 JNLUA_THREADLOCAL const char *findtable_fname;
 JNLUA_THREADLOCAL int findtable_szhint;
 JNLUA_THREADLOCAL const char *findtable_result;
@@ -2674,20 +2116,15 @@ jstring jcall_findtable(JNIEnv *env, jobject obj, jlong lua, jint index, jstring
         lua_pushvalue(L, index);
         JNLUA_PCALL(L, 1, LUA_MULTRET);
     }
+    jstring rtn = findtable_result && !pending() ? (*thread_env)->NewStringUTF(thread_env, findtable_result) : NULL;
     if (findtable_fname)
     {
         releasestringchars(fname, findtable_fname);
     }
-    jstring rtn = findtable_result ? (*thread_env)->NewStringUTF(thread_env, findtable_result) : NULL;
     JNLUA_DETACH_L;
     return rtn;
 }
 
-/* Protected table access.
- * lua_gettable/lua_settable run __index/__newindex metamethods and lua_rawset rejects a
- * NaN key with "table index is NaN", so an unprotected call reaches LuaJIT's panic
- * handler and aborts the process instead of surfacing a Java exception. These wrappers
- * use the same prebuilt-closure + JNLUA_PCALL shape as jcall_next and jcall_rawseti. */
 JNLUA_THREADLOCAL int table_result;
 
 static int gettable_protected(lua_State *L)
@@ -2709,11 +2146,6 @@ static int rawset_protected(lua_State *L)
     return 0;
 }
 
-/* Arranges [fn, table, operand...] on the stack, where the operands are the noperands
- * values already on top. The table is pushed by value so that the protected function
- * sees it at index 1 regardless of how the caller indexed it.
- * The slot is a parameter here because fn is, so PROT()'s token pasting cannot reach it;
- * PUSH_TABLE_OP pastes it at the call site instead, which keeps a wrong slot a compile error. */
 static void push_table_op(lua_State *L, int index, int slot, lua_CFunction fn, int noperands)
 {
     index = lua_absindex(L, index);
@@ -2730,9 +2162,8 @@ int jcall_getfield(JNIEnv *env, jobject obj, jlong lua, jint index, jbyteArray k
     JNLUA_ENV_L;
     int res = -1;
     index = lua_absindex(L, index);
-    if (checkstack(L, JNLUA_MINSTACK) && checktype(L, index, LUA_TTABLE) && checknotnull(k))
+    if (checktype(L, index, LUA_TTABLE) && bytes2string(L, k, -1, NULL))
     {
-        bytes2string(L, k, -1, 2);
         table_result = -1;
         PUSH_TABLE_OP(L, index, gettable_protected, 1);
         JNLUA_PCALL(L, 2, 1);
@@ -2741,8 +2172,6 @@ int jcall_getfield(JNIEnv *env, jobject obj, jlong lua, jint index, jbyteArray k
     JNLUA_DETACH_L;
     return res;
 }
-
-/* lua_gettable() */
 
 int jcall_gettable(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
@@ -2759,7 +2188,6 @@ int jcall_gettable(JNIEnv *env, jobject obj, jlong lua, jint index)
     return res;
 }
 
-/* lua_newtable() */
 static int newtable_protected(lua_State *L)
 {
     lua_newtable(L);
@@ -2776,7 +2204,6 @@ void jcall_newtable(JNIEnv *env, jobject obj, jlong lua)
     JNLUA_DETACH_L;
 }
 
-/* lua_next() */
 JNLUA_THREADLOCAL int next_result;
 static int next_protected(lua_State *L)
 {
@@ -2800,7 +2227,6 @@ jint jcall_next(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)next_result;
 }
 
-/* lua_rawget() */
 int jcall_rawget(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2814,7 +2240,6 @@ int jcall_rawget(JNIEnv *env, jobject obj, jlong lua, jint index)
     return res;
 }
 
-/* lua_rawgeti() */
 int jcall_rawgeti(JNIEnv *env, jobject obj, jlong lua, jint index, jint n)
 {
     JNLUA_ENV_L;
@@ -2839,7 +2264,6 @@ void jcall_rawset(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_rawseti() */
 JNLUA_THREADLOCAL int rawseti_n;
 static int rawseti_protected(lua_State *L)
 {
@@ -2862,7 +2286,6 @@ void jcall_rawseti(JNIEnv *env, jobject obj, jlong lua, jint index, jint n)
     JNLUA_DETACH_L;
 }
 
-/* lua_settable() */
 void jcall_settable(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2874,15 +2297,12 @@ void jcall_settable(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_setfield() */
-
 void jcall_setfield(JNIEnv *env, jobject obj, jlong lua, jint index, jbyteArray k)
 {
     JNLUA_ENV_L;
     index = lua_absindex(L, index);
-    if (checkstack(L, JNLUA_MINSTACK) && checktype(L, index, LUA_TTABLE) && checknotnull(k))
+    if (checktype(L, index, LUA_TTABLE) && checknelems(L, 1) && bytes2string(L, k, -1, NULL))
     {
-        bytes2string(L, k, -1, 2);
         lua_insert(L, -2);
         PUSH_TABLE_OP(L, index, settable_protected, 2);
         JNLUA_PCALL(L, 3, 0);
@@ -2890,8 +2310,6 @@ void jcall_setfield(JNIEnv *env, jobject obj, jlong lua, jint index, jbyteArray 
     JNLUA_DETACH_L;
 }
 
-/* ---- Metatable ---- */
-/* lua_getmetatable() */
 int jcall_getmetatable(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2904,7 +2322,6 @@ int jcall_getmetatable(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)result;
 }
 
-/* lua_setmetatable() */
 void jcall_setmetatable(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2916,7 +2333,6 @@ void jcall_setmetatable(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_getmetafield() */
 JNLUA_THREADLOCAL const char *getmetafield_k;
 JNLUA_THREADLOCAL int getmetafield_result;
 static int getmetafield_protected(lua_State *L)
@@ -2944,8 +2360,6 @@ jint jcall_getmetafield(JNIEnv *env, jobject obj, jlong lua, jint index, jstring
     return (jint)getmetafield_result;
 }
 
-/* ---- Function environment ---- */
-/* lua_getfenv() */
 void jcall_getfenv(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2956,7 +2370,6 @@ void jcall_getfenv(JNIEnv *env, jobject obj, jlong lua, jint index)
     JNLUA_DETACH_L;
 }
 
-/* lua_setfenv() */
 jint jcall_setfenv(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -2969,8 +2382,6 @@ jint jcall_setfenv(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)result;
 }
 
-/* ---- Thread ---- */
-/* lua_newthread() */
 static int newthread_protected(lua_State *L)
 {
     lua_State *T;
@@ -2992,7 +2403,6 @@ void jcall_newthread(JNIEnv *env, jobject obj, jlong lua)
     JNLUA_DETACH_L;
 }
 
-/* lua_resume() */
 jint jcall_resume(JNIEnv *env, jobject obj, jlong lua, jint index, jint nargs)
 {
     JNLUA_ENV_L;
@@ -3010,14 +2420,19 @@ jint jcall_resume(JNIEnv *env, jobject obj, jlong lua, jint index, jint nargs)
             {
             case 0:
             case LUA_YIELD:
-                nresults = lua_gettop(T);
-                if (checkstack(L, nresults))
+                if (checkstack(L, lua_gettop(T)))
                 {
+                    nresults = lua_gettop(T);
                     lua_xmove(T, L, nresults);
                 }
                 break;
             default:
-                throw(L, status);
+
+                if (checkstack(L, 1)) {
+                    if (lua_gettop(T)) lua_xmove(T, L, 1);
+                    else lua_pushliteral(L, "coroutine failed without an error object");
+                    throw(L, status);
+                }
             }
         }
     }
@@ -3025,7 +2440,6 @@ jint jcall_resume(JNIEnv *env, jobject obj, jlong lua, jint index, jint nargs)
     return (jint)nresults;
 }
 
-/* lua_status() */
 jint jcall_status(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
@@ -3038,7 +2452,6 @@ jint jcall_status(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)result;
 }
 
-/* lua_yield() */
 jint jcall_yield(JNIEnv *env, jobject obj, jlong lua, int nresults)
 {
     JNLUA_ENV_L;
@@ -3051,8 +2464,6 @@ jint jcall_yield(JNIEnv *env, jobject obj, jlong lua, int nresults)
     return (jint)result;
 }
 
-/* ---- Reference ---- */
-/* lua_ref() */
 JNLUA_THREADLOCAL int ref_result;
 static int ref_protected(lua_State *L)
 {
@@ -3062,7 +2473,7 @@ static int ref_protected(lua_State *L)
 jint jcall_ref(JNIEnv *env, jobject obj, jlong lua, jint index)
 {
     JNLUA_ENV_L;
-    ref_result = LUA_NOREF;  /* Initialize to invalid ref */
+    ref_result = LUA_NOREF;
     if (checkstack(L, JNLUA_MINSTACK) && checktype(L, index, LUA_TTABLE))
     {
         index = lua_absindex(L, index);
@@ -3070,21 +2481,16 @@ jint jcall_ref(JNIEnv *env, jobject obj, jlong lua, jint index)
         lua_insert(L, -2);
         lua_pushvalue(L, index);
         lua_insert(L, -2);
-        
-        /* CRITICAL FIX: Check for Lua errors after pcall
-         * If an error occurs (e.g., Java exception during __tostring metamethod),
-         * we must not return a valid ref - return LUA_NOREF instead */
+
         int pcall_result = lua_pcall(L, 2, 0, 0);
         if (pcall_result != 0)
         {
-            /* Error occurred - log it and clear the error
-             * CRITICAL: Do NOT call lua_tostring here - Lua state may be corrupted! */
             if ((trace & 1))
             {
                 TRACE_ERROR("jcall_ref pcall failed (error code: %d)", pcall_result);
             }
-            lua_pop(L, 1);  /* Pop error message */
-            ref_result = LUA_NOREF;  /* Ensure invalid ref is returned */
+            lua_pop(L, 1);
+            ref_result = LUA_NOREF;
         }
     }
     JNLUA_DETACH_L;
@@ -3096,19 +2502,8 @@ void jcall_unref(JNIEnv *env, jobject obj, jlong lua, jint index, jint ref)
     JNLUA_ENV_L;
     if (checkstack(L, JNLUA_MINSTACK) && checktype(L, index, LUA_TTABLE))
     {
-        // Safety check: Only unref valid references
-        // LUA_NOREF (-2) and LUA_REFNIL (-1) are special values that should not be unref'd
         if (ref >= 0)
         {
-            /* CRITICAL: Always call luaL_unref to clean up the reference slot
-             * Even if the object was already collected by Lua GC, we must free the ref slot
-             * to prevent reference table bloat and subsequent GC crashes.
-             * 
-             * The Protected Call check was REMOVED because:
-             * 1. Skipping unref causes reference leaks (ref slot never freed)
-             * 2. luaL_unref is safe to call on already-collected objects
-             * 3. Lua GC will crash trying to access leaked references
-             */
             luaL_unref(L, index, ref);
         }
     }
@@ -3140,11 +2535,10 @@ jobject jcall_getstack(JNIEnv *env, jobject obj, jlong lua, jint level)
     return result;
 }
 
-/* lua_getinfo() */
 JNLUA_THREADLOCAL const char *getinfo_what;
 JNLUA_THREADLOCAL jobject getinfo_ar;
 JNLUA_THREADLOCAL int getinfo_result;
-/* Returns the Lua debug structure in a Java debug object. */
+
 static lua_Debug *getluadebug(jobject javadebug)
 {
     return (lua_Debug *)(uintptr_t)(*thread_env)->GetLongField(thread_env, javadebug, luadebug_field_id);
@@ -3173,8 +2567,6 @@ jint jcall_getinfo(JNIEnv *env, jobject obj, jlong lua, jstring what, jobject ar
     return getinfo_result;
 }
 
-/* ---- Function arguments ---- */
-/* Returns the current function name. */
 JNLUA_THREADLOCAL const char *funcname_result;
 static int funcname_protected(lua_State *L)
 {
@@ -3195,12 +2587,11 @@ jstring jcall_funcname(JNIEnv *env, jobject obj, jlong lua)
         lua_pushcfunction(L, funcname_protected);
         JNLUA_PCALL(L, 0, 0);
     }
-    jstring rtn = funcname_result ? (*thread_env)->NewStringUTF(thread_env, funcname_result) : NULL;
+    jstring rtn = funcname_result && !pending() ? (*thread_env)->NewStringUTF(thread_env, funcname_result) : NULL;
     JNLUA_DETACH_L;
     return rtn;
 }
 
-/* Returns the effective argument number, adjusting for methods. */
 JNLUA_THREADLOCAL int narg_result;
 static int narg_protected(lua_State *L)
 {
@@ -3228,8 +2619,6 @@ jint jcall_narg(JNIEnv *env, jobject obj, jlong lua, jint narg)
     return (jint)narg_result;
 }
 
-/* ---- Optimization ---- */
-/* lua_tablesize() */
 JNLUA_THREADLOCAL int tablesize_result;
 static int tablesize_protected(lua_State *L)
 {
@@ -3259,7 +2648,6 @@ jint jcall_tablesize(JNIEnv *env, jobject obj, jlong lua, jint index)
     return (jint)tablesize_result;
 }
 
-/* lua_tablemove() */
 JNLUA_THREADLOCAL int tablemove_from;
 JNLUA_THREADLOCAL int tablemove_to;
 JNLUA_THREADLOCAL int tablemove_count;
@@ -3302,14 +2690,11 @@ void jcall_tablemove(JNIEnv *env, jobject obj, jlong lua, jint index, jint from,
     JNLUA_DETACH_L;
 }
 
-/* ---- Debug structure ---- */
-/* Sets the Lua debug structure in a Java debug object. */
 static void setluadebug(jobject javadebug, lua_Debug *ar)
 {
     (*thread_env)->SetLongField(thread_env, javadebug, luadebug_field_id, (jlong)(uintptr_t)ar);
 }
 
-/* lua_debugfree() */
 void jcall_debugfree(JNIEnv *env, jobject obj)
 {
     lua_Debug *ar;
@@ -3321,7 +2706,6 @@ void jcall_debugfree(JNIEnv *env, jobject obj)
     JNLUA_DETACH;
 }
 
-/* lua_debugname() */
 jstring jcall_debugname(JNIEnv *env, jobject obj)
 {
     lua_Debug *ar;
@@ -3333,7 +2717,6 @@ jstring jcall_debugname(JNIEnv *env, jobject obj)
     return rtn;
 }
 
-/* lua_debugnamewhat() */
 jstring jcall_debugnamewhat(JNIEnv *env, jobject obj)
 {
     lua_Debug *ar;
@@ -3345,27 +2728,46 @@ jstring jcall_debugnamewhat(JNIEnv *env, jobject obj)
     return rtn;
 }
 
-/* Args structure definition - must be before build_args function */
-#define ARGS_CACHE_POOL_SIZE 33  // Max params for calljavafunction (aligned with bytes_buffer size)
+#define ARGS_CACHE_POOL_SIZE 33
 
 typedef struct ArgStruct
 {
-    jobjectArray values;  // Unified storage: Object[] for all types
+    jobjectArray values;
     jbyteArray types;
-    jbyte * bytes_buffer;  // Main buffer for type metadata and temp data
-    /* One reusable byte[] per argument, so a NUMBER or a TABLE ref reaches Java without a
-     * NewByteArray per call. Only the args userdata allocates these; the pair userdata leaves
-     * every slot NULL and takes cache_slot()'s fallback. */
+    jbyte * bytes_buffer;
+    StringBuffer strings;
+
     jbyteArray number_cache_pool[ARGS_CACHE_POOL_SIZE];
     jbyteArray ref_cache_pool[ARGS_CACHE_POOL_SIZE];
 } Args;
 
-/* ---- C<->Java number codec ----
- * The one definition of the byte order for every multi-byte field on the wire; the Java half of
- * that contract is com.naef.jnlua.Converter. put_* writes one field into a caller-owned buffer,
- * get_* reads one, and read_* adds the bounds check the packed replay's cursor walk needs.
- * build_args and push_args are the two halves of a single encoding, so they share these rather
- * than each spelling out the shifts. */
+static StringBuffer *borrow_string_buffer(lua_State *L, int len)
+{
+    if (len > 128 * 1024) return NULL;
+    lua_pushlightuserdata(L, (void *)&REGISTRY_KEY_ARGS);
+    lua_rawget(L, LUA_REGISTRYINDEX);
+    Args *owner = lua_touserdata(L, -1);
+    if (!owner || owner->strings.busy) {
+        lua_pop(L, 1);
+        return NULL;
+    }
+    StringBuffer *slot = &owner->strings;
+    if (slot->capacity < len) {
+        int cap = 1024;
+        while (cap < len) cap *= 2;
+        jbyte *data = realloc(slot->data, (size_t)cap);
+        if (!data) {
+            lua_pop(L, 1);
+            return NULL;
+        }
+        slot->data = data;
+        slot->capacity = cap;
+    }
+    lua_insert(L, -2);
+    slot->busy = 1;
+    return slot;
+}
+
 static inline void put_be32(jbyte *p, jint v)
 {
     p[0] = (jbyte)(v >> 24);
@@ -3400,29 +2802,21 @@ static inline jlong get_be64(const jbyte *p)
            ((jlong)(unsigned char)p[6] << 8) | (jlong)(unsigned char)p[7];
 }
 
-/* The cache slot for one argument, or a fresh byte[] when this Args carries no pool (the pair
- * userdata never allocates one). */
 static jbyteArray cache_slot(jbyteArray *pool, int idx, jsize width)
 {
     jbyteArray slot = pool[idx];
     return slot ? slot : (*thread_env)->NewByteArray(thread_env, width);
 }
 
-/* Table holding the byte[4] refs handed to Java. Must not be LUA_GLOBALSINDEX: the
- * pair-get path walks a table with lua_next() across several native calls, and when that
- * table is _G itself, inserting integer ref keys into _G between two lua_next() steps can
- * rehash it and corrupt the traversal. The registry is already JNLua's ref table (getProxy
- * uses it) and no Lua code ever iterates it. */
 #define JNLUA_REF_TABLE LUA_REGISTRYINDEX
 
-/* Hand Java a ref to the value at stack index i. build_args' callers pop the value before
- * Java can see it, so a ref is the only way Java can turn it back into a LuaValueProxy. */
 static void set_ref_arg(lua_State *L, int i, int idx, Args *args_ctx)
 {
+    jbyteArray slot = cache_slot(args_ctx->ref_cache_pool, idx, 4);
+    if (!slot) return;
     lua_pushvalue(L, i);
     const int ref = luaL_ref(L, JNLUA_REF_TABLE);
     jbyte buf[4];
-    jbyteArray slot = cache_slot(args_ctx->ref_cache_pool, idx, 4);
 
     put_be32(buf, (jint)ref);
     (*thread_env)->SetByteArrayRegion(thread_env, slot, 0, 4, buf);
@@ -3441,12 +2835,12 @@ static void build_args(lua_State *L, int start, int stop, Args *args_ctx, jbyte 
         switch (bytes_[idx])
         {
         case LUA_TSTRING:
-            (*thread_env)->SetObjectArrayElement(thread_env, args, idx, string2bytes(L, i, 0));
+            obj = string2bytes(L, i, 0);
+            if (!obj) return;
+            (*thread_env)->SetObjectArrayElement(thread_env, args, idx, obj);
             break;
         case LUA_TBOOLEAN:
-            // PERFORMANCE OPTIMIZATION: Use cached byte arrays instead of allocating new ones
-            // Avoids: lua_pushstring + string2bytes (stack push + NewByteArray + SetByteArrayRegion)
-            // Uses: Direct global reference to pre-allocated byte[1]
+
             (*thread_env)->SetObjectArrayElement(thread_env, args, idx,
                 lua_toboolean(L, i) ? boolean_true_bytes : boolean_false_bytes);
             break;
@@ -3468,15 +2862,14 @@ static void build_args(lua_State *L, int start, int stop, Args *args_ctx, jbyte 
             }
             break;
         case LUA_TNUMBER:
-            /* The double's IEEE 754 bits, big-endian, through this argument's cache slot so the
-             * byte[] is reused instead of allocated per call. This is the field the LUA_TNUMBER
-             * arm of push_args reads back. */
+
             {
                 jdouble num = lua_tonumber(L, i);
                 jlong bits;
-                memcpy(&bits, &num, sizeof(jlong)); // Safe way to get IEEE 754 bit representation
+                memcpy(&bits, &num, sizeof(jlong));
                 jbyte buf[8];
                 jbyteArray slot = cache_slot(args_ctx->number_cache_pool, idx, 8);
+                if (!slot) return;
 
                 put_be64(buf, bits);
                 (*thread_env)->SetByteArrayRegion(thread_env, slot, 0, 8, buf);
@@ -3486,12 +2879,8 @@ static void build_args(lua_State *L, int start, int stop, Args *args_ctx, jbyte 
         case LUA_TTABLE:
             if (pushtable)
             {
-                // ZERO-COPY OPTIMIZATION: ref_cache_pool slot avoids NewByteArray per call
                 set_ref_arg(L, i, idx, args_ctx);
             } else {
-                // CRITICAL FIX: When pushtable=false, must explicitly set NULL
-                // Otherwise args[idx] contains garbage (e.g., byte[] from previous string param)
-                // This causes paramTypes[i]=TABLE but paramArgs[i]=byte[], leading to confusion
                 (*thread_env)->SetObjectArrayElement(thread_env, args, idx, NULL);
             }
             break;
@@ -3499,46 +2888,28 @@ static void build_args(lua_State *L, int start, int stop, Args *args_ctx, jbyte 
             (*thread_env)->SetObjectArrayElement(thread_env, args, idx, NULL);
             break;
         }
+
+        if (pushtable && pending()) return;
     }
     (*thread_env)->SetByteArrayRegion(thread_env, types, 0, stop - start + 1, bytes_);
 }
 
-/* ---- Packed-structure replay ----
- * Converter.packArray() / packMap() flatten a whole (possibly nested) Java array or map into one byte
- * buffer holding a tag per element, so replaying it here needs ONE array access for the entire
- * structure and carries a type per element. That is what the one-type-per-level expansion below cannot
- * express, which is why mixed arrays (a result row of strings and numbers, say) were forced onto the
- * Java-side loop before. Tags are mirrored from Converter. A malformed buffer must never walk off the
- * end - hence the bound checks - and the whole replay runs inside one protected call, so a Lua
- * allocation failure surfaces as a Java exception instead of longjmping through the JNI frame. */
-#define LUA_TPACKED_ARRAY 15         /* keyTypes[1] marker; below 16 so it is not a depth marker */
+#define LUA_TPACKED_ARRAY 15
 #define PACK_NIL 0
 #define PACK_BOOLEAN 1
 #define PACK_NUMBER 3
 #define PACK_STRING 4
 #define PACK_ARRAY 16
 #define PACK_MAP 32
-/* A value the buffer cannot carry - a raw Java object (Timestamp, ZonedDateTime, ...), a primitive
- * array (byte[]), anything whose Lua form the Java converter has to build - as 4 bytes of luaL_ref
- * into LUA_REGISTRYINDEX. Java pushed that Lua value through the same conversion the per-element loop
- * uses and parked the reference here, so the rawgeti below yields exactly what that loop would have
- * produced. A reference that is no longer live yields nil, so a hand-built buffer degrades rather
- * than failing. */
+
 #define PACK_OBJECT 64
-/* Defensive caps for replaying a hand-built or corrupt buffer. Converter.packArray()/packMap() cap at
- * the same depth and fall back to the per-element loop, so only a direct tablePushPackedArray(byte[])
- * can reach these. PACK_MAX_DEPTH bounds the native recursion: push_packed_element recurses once per
- * nesting level and a stack overflow there is a SIGSEGV that lua_pcall cannot catch. PACK_MAX_PREALLOC
- * bounds the lua_createtable size hint taken from an untrusted 4-byte count, matching the clamp the
- * legacy array path already applies (see the size > 100000 guard in push_args). */
+
 #define PACK_MAX_DEPTH 1000
 #define PACK_MAX_PREALLOC 100000
 
 JNLUA_THREADLOCAL const jbyte *packed_ptr;
 JNLUA_THREADLOCAL jint packed_len;
 
-/* Reads a big-endian int32 at *pp and advances it past the 4 bytes. Returns 0 without advancing when
- * fewer than 4 bytes remain, so every decode site shares one bounds check. */
 static int read_be32(const jbyte **pp, const jbyte *end, jint *out)
 {
     if (*pp + 4 > end)
@@ -3548,7 +2919,6 @@ static int read_be32(const jbyte **pp, const jbyte *end, jint *out)
     return 1;
 }
 
-/* Reads a big-endian int64 (the raw bits of an IEEE-754 double) the same way. */
 static int read_be64(const jbyte **pp, const jbyte *end, jlong *out)
 {
     if (*pp + 8 > end)
@@ -3558,22 +2928,14 @@ static int read_be64(const jbyte **pp, const jbyte *end, jlong *out)
     return 1;
 }
 
-/* Replays one element, leaving exactly one value on the stack. Returns 0 when the buffer is truncated,
- * when nesting exceeds PACK_MAX_DEPTH, or when the Lua stack cannot be grown - the caller then pushes
- * nil for the whole structure. depth is the nesting level, 0 at the top. */
 static int push_packed_element(lua_State *L, const jbyte **pp, const jbyte *end, int depth)
 {
     const jbyte *p = *pp;
     jbyte tag;
 
-    /* Bound the native recursion: a stack overflow here is a SIGSEGV that the enclosing lua_pcall
-     * cannot turn into a Java exception. Converter never emits a buffer this deep (it falls back to
-     * the per-element loop first), so only a hand-built buffer hits this. */
     if (depth >= PACK_MAX_DEPTH)
         return 0;
-    /* Ensure headroom before any push: a container holds its table across the whole child recursion
-     * and peaks at table + key + value. One check per element is simpler than per-branch and measured
-     * no slower (lua_checkstack is cheap in LuaJIT). */
+
     if (!lua_checkstack(L, 3))
         return 0;
     if (p >= end)
@@ -3595,7 +2957,7 @@ static int push_packed_element(lua_State *L, const jbyte **pp, const jbyte *end,
         union { jlong l; double d; } u;
         if (!read_be64(&p, end, &u.l))
             return 0;
-        /* Same rule as jcall_pushnumber(), so the value seen by Lua does not change */
+
         {
             lua_Integer iv = (lua_Integer)u.d;
             if (u.d == (double)iv)
@@ -3610,7 +2972,7 @@ static int push_packed_element(lua_State *L, const jbyte **pp, const jbyte *end,
         jint len;
         if (!read_be32(&p, end, &len))
             return 0;
-        /* (end - p) is computed in 64-bit so a large jint len cannot wrap the pointer sum on x86. */
+
         if (len < 0 || (jlong)(end - p) < (jlong)len)
             return 0;
         lua_pushlstring(L, (const char *)p, (size_t)len);
@@ -3630,8 +2992,7 @@ static int push_packed_element(lua_State *L, const jbyte **pp, const jbyte *end,
         jint count, j;
         if (!read_be32(&p, end, &count) || count < 0)
             return 0;
-        /* Clamp only the pre-allocation hint: the table still grows as real elements are replayed, but
-         * a crafted count cannot make a 5-byte buffer request a gigabyte. */
+
         lua_createtable(L, count > PACK_MAX_PREALLOC ? PACK_MAX_PREALLOC : count, 0);
         for (j = 0; j < count; j++)
         {
@@ -3646,11 +3007,7 @@ static int push_packed_element(lua_State *L, const jbyte **pp, const jbyte *end,
         jint count, j;
         if (!read_be32(&p, end, &count) || count < 0)
             return 0;
-        /* The pair count goes into the record part. A nil value removes its key exactly as the Java
-         * loop's lua_settable did. Converter.packMapEntries declines both a nil key (jcall_settable
-         * rejects one with IllegalArgumentException) and a NaN key (lua_rawset would raise the Lua-level
-         * "table index is NaN"), so neither arrives on the packed path; a hand-built buffer that carries
-         * one gets the Lua error raised inside this protected call instead of an abort. */
+
         lua_createtable(L, 0, count > PACK_MAX_PREALLOC ? PACK_MAX_PREALLOC : count);
         for (j = 0; j < count; j++)
         {
@@ -3682,41 +3039,43 @@ static int packed_array_protected(lua_State *L)
     return 1;
 }
 
-static void push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int start, int stop, jobjectArray args, jbyte *types)
+static int push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int start, int stop, jobjectArray args, jbyte *types)
 {
+    const int base = lua_gettop(L);
+    jobject o = NULL;
+    if (pending()) return 0;
     for (int i = start; i <= stop; i++)
     {
-        // UNIFIED STORAGE: All data in args[], primitive types are byte[]
-        jobject o = (*thread_env)->GetObjectArrayElement(thread_env, args, i);
-        
-        // NOTE: o can be null for SQL NULL values or explicitly null array elements
-        // We must NOT skip processing here, as types[i] might be > 16 (array type)
+        o = (*thread_env)->GetObjectArrayElement(thread_env, args, i);
+        if (pending()) goto fail;
+
         if (types[i] > 16)
-        { // the input value is an array
+        {
             if (!o) {
-                // Null array object - push nil
                 lua_pushnil(L);
                 (*thread_env)->DeleteLocalRef(thread_env, o);
                 continue;
             }
             const int size = (*thread_env)->GetArrayLength(thread_env, (jobjectArray)o);
-            // SAFETY: Check for negative or excessively large array size
+
             if (size < 0 || size > 100000) {
                 (*thread_env)->DeleteLocalRef(thread_env, o);
-                lua_pushnil(L); // Push nil for invalid arrays
+                lua_pushnil(L);
                 continue;
             }
             jbyte *t = malloc(size + 1);
             if (t == NULL) {
-                (*thread_env)->DeleteLocalRef(thread_env, o);
-                lua_pushnil(L); // Push nil on malloc failure
-                continue;
+                (*env)->ThrowNew(env, luamemoryallocationexception_class, "cannot allocate array types");
+                goto fail;
             }
             lua_createtable(L, size, 0);
             for (int j = 0; j < size; j++)
             {
                 t[j] = types[i] - 16;
-                push_args(L, env, obj, lua, j, j, (jobjectArray)o, t);
+                if (!push_args(L, env, obj, lua, j, j, (jobjectArray)o, t)) {
+                    free(t);
+                    goto fail;
+                }
                 lua_rawseti(L, -2, j + 1);
             }
             types[i] = size == 0 ? types[i] - 16 : t[0];
@@ -3727,34 +3086,30 @@ static void push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int sta
             switch ((int)types[i])
             {
             case LUA_TPACKED_ARRAY:
-                /* o is the byte[] Converter.packArray() produced; replay it as one table.
-                 * GetByteArrayElements, NOT GetPrimitiveArrayCritical: the replay runs arbitrary Lua
-                 * that allocates (so it can step the GC, whose __gc handlers call back into JNI) and a
-                 * failure hands off to throw(), which calls JNI as well - none of that is legal inside a
-                 * critical region, which -Xcheck:jni flags and a stricter JVM can deadlock on. One copy
-                 * of the buffer is negligible next to the per-element JNI this protocol replaced. */
+
                 if (o)
                 {
                     jbyteArray packed = (jbyteArray)o;
+                    PROT(L, packed_array_protected);
                     jbyte *ptr = (*thread_env)->GetByteArrayElements(thread_env, packed, NULL);
                     if (ptr)
                     {
-                        int pcstatus;
+                        const jbyte *old_ptr = packed_ptr;
+                        jint old_len = packed_len;
                         packed_ptr = ptr;
                         packed_len = (*thread_env)->GetArrayLength(thread_env, packed);
-                        PROT(L, packed_array_protected);
-                        /* push_args is not an entry point, so no JNLUA_PCALL here: call the protected
-                         * replay directly and hand a failure to throw(), like bytes2string does. Release
-                         * the buffer first so throw() runs with no array element held. */
-                        pcstatus = lua_pcall(L, 0, 1, 0);
+
+                        int pcstatus = lua_pcall(L, 0, 1, 0);
                         (*thread_env)->ReleaseByteArrayElements(thread_env, packed, ptr, JNI_ABORT);
-                        packed_ptr = NULL;
+                        packed_ptr = old_ptr;
+                        packed_len = old_len;
                         if (pcstatus != 0)
                             throw(L, pcstatus);
                     }
                     else
                     {
-                        lua_pushnil(L);
+                        if (!pending()) (*env)->ThrowNew(env, luamemoryallocationexception_class, "cannot read packed array");
+                        goto fail;
                     }
                 }
                 else
@@ -3766,7 +3121,7 @@ static void push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int sta
                 lua_pushnil(L);
                 break;
             case LUA_TBOOLEAN:;
-                /* OPTIMIZED: Zero-copy read from byte[] using GetPrimitiveArrayCritical */
+
                 if (o) {
                     jbyte *ptr = (jbyte*)(*thread_env)->GetPrimitiveArrayCritical(thread_env, (jbyteArray)o, NULL);
                     if (ptr) {
@@ -3781,16 +3136,16 @@ static void push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int sta
                 }
                 break;
             case LUA_TSTRING:
-                /* OPTIMIZED: Zero-copy read from byte[] */
                 if (o) {
-                    bytes2string(L, (jbyteArray)o, -1, 2);
-                    o = NULL;  /* bytes2string() deletes the array element itself */
+                    int ok = bytes2string(L, (jbyteArray)o, -1, NULL);
+                    o = NULL;
+                    if (!ok) goto fail;
                 } else {
                     lua_pushnil(L);
                 }
                 break;
             case LUA_TNUMBER:;
-                /* Zero-copy read of the 8-byte IEEE 754 double build_args wrote. */
+
                 if (o) {
                     jbyte *ptr = (jbyte*)(*thread_env)->GetPrimitiveArrayCritical(thread_env, (jbyteArray)o, NULL);
                     if (ptr) {
@@ -3814,42 +3169,43 @@ static void push_args(lua_State *L, JNIEnv *env, jobject obj, jlong lua, int sta
                 break;
             }
         }
-        // CRITICAL FIX: Delete LocalRef to prevent JVM local reference table overflow
+        if (pending()) goto fail;
+
         if (o) (*thread_env)->DeleteLocalRef(thread_env, o);
     }
+    return 1;
+fail:
+    if (o) (*env)->DeleteLocalRef(env, o);
+    lua_settop(L, base);
+    return 0;
 }
 
-/**
- * Garbage collector for Args userdata
- * This function is called by Lua GC when the Args userdata is collected.
- * It properly releases GlobalRef references and frees malloc'd memory.
- * 
- * CRITICAL: Without this __gc metamethod, GlobalRef objects leak on lua_close()!
- * 
- * Memory cleanup:
- * 1. DeleteGlobalRef(values) - releases Java array reference
- * 2. DeleteGlobalRef(types) - releases Java array reference
- * 3. DeleteGlobalRef(number_cache_pool[]) - releases the cached byte[8] slots
- * 4. DeleteGlobalRef(ref_cache_pool[]) - releases the cached byte[4] slots
- * 5. free(bytes_buffer) - releases malloc'd buffer
- */
+static int vm_closed(lua_State *L)
+{
+    lua_pushliteral(L, JNLUA_VM_CLOSED);
+    lua_rawget(L, LUA_REGISTRYINDEX);
+    int closed = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return closed;
+}
+
 static int gc_args(lua_State *L)
 {
-    if (!thread_env) {
-        /* JVM destroyed, nothing to clean up */
-        return 0;
-    }
-    
     if (!lua_isuserdata(L, 1)) {
         return 0;
     }
-    
+
     Args *args = (Args *)lua_touserdata(L, 1);
     if (!args) {
         return 0;
     }
-    
-    /* Clean up GlobalRef references */
+    free(args->bytes_buffer);
+    args->bytes_buffer = NULL;
+    free(args->strings.data);
+    args->strings.data = NULL;
+    args->strings.capacity = 0;
+    if (!thread_env || vm_closed(L)) return 0;
+
     if (args->values) {
         (*thread_env)->DeleteGlobalRef(thread_env, args->values);
         args->values = NULL;
@@ -3858,8 +3214,7 @@ static int gc_args(lua_State *L)
         (*thread_env)->DeleteGlobalRef(thread_env, args->types);
         args->types = NULL;
     }
-    
-    /* Clean up the per-argument cache slots (a pool exists only on the args userdata) */
+
     for (int i = 0; i < ARGS_CACHE_POOL_SIZE; i++) {
         if (args->number_cache_pool[i]) {
             (*thread_env)->DeleteGlobalRef(thread_env, args->number_cache_pool[i]);
@@ -3870,75 +3225,58 @@ static int gc_args(lua_State *L)
             args->ref_cache_pool[i] = NULL;
         }
     }
-    
-    /* Free malloc'd memory */
-    if (args->bytes_buffer) {
-        free(args->bytes_buffer);
-        args->bytes_buffer = NULL;
-    }
-    
+
     if ((trace & 9) == 1 || (trace & 16)) {
         println("[JNI] GC: Args userdata cleaned up");
     }
-    
+
     return 0;
 }
 
-/**
- * Create and set metatable for Args userdata
- * This ensures the __gc metamethod is called when Lua collects the userdata
- */
 static void set_args_metatable(lua_State *L)
 {
-    /* Check if metatable already exists */
     luaL_getmetatable(L, "jnlua.Args");
     if (lua_isnil(L, -1)) {
         lua_pop(L, 1);
-        /* Create new metatable */
+
         luaL_newmetatable(L, "jnlua.Args");
-        /* Set __gc metamethod using raw operation (no metamethod triggering) */
+
         lua_pushstring(L, "__gc");
         lua_pushcfunction(L, gc_args);
-        lua_rawset(L, -3); // Use lua_rawset instead of lua_setfield
+        lua_rawset(L, -3);
     }
-    /* Set metatable for userdata at top of stack */
+
     lua_setmetatable(L, -2);
 }
 
 void jcall_table_pair_init(JNIEnv *env, jobject obj, jlong lua, jobjectArray keys, jbyteArray types, jobjectArray params, jbyteArray paramTypes)
 {
     JNLUA_ENV_L;
-    
-    /* Create pair Args userdata with __gc metamethod */
+
     Args *pair=lua_newuserdata(L,sizeof(Args));
-    set_args_metatable(L); // Set metatable BEFORE storing GlobalRefs
+    memset(pair, 0, sizeof(*pair));
+    set_args_metatable(L);
     (*pair).values = (*thread_env)->NewGlobalRef(thread_env, keys);
     (*pair).types = (*thread_env)->NewGlobalRef(thread_env, types);
     (*pair).bytes_buffer = malloc(2);
-    /* The pair userdata has no cache slots, so cache_slot() falls back to NewByteArray. */
-    // Initialize cache pools to NULL for pair
+
     for (int i = 0; i < ARGS_CACHE_POOL_SIZE; i++) {
         (*pair).number_cache_pool[i] = NULL;
         (*pair).ref_cache_pool[i] = NULL;
     }
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_PAIRS);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
-    lua_pop(L, 1); // pop pair userdata
-    
-    /* Create args Args userdata with __gc metamethod and cache pool */
+    lua_pop(L, 1);
+
     Args *args=lua_newuserdata(L,sizeof(Args));
-    set_args_metatable(L); // Set metatable BEFORE storing GlobalRefs
+    memset(args, 0, sizeof(*args));
+    set_args_metatable(L);
     (*args).values = (*thread_env)->NewGlobalRef(thread_env, params);
     (*args).types = (*thread_env)->NewGlobalRef(thread_env, paramTypes);
     (*args).bytes_buffer = malloc(ARGS_CACHE_POOL_SIZE);
-    
-    /* Pre-allocate one cache slot per parameter so repeated calls reuse the byte[] instead of
-     * allocating one. Each parameter needs its own slot: sharing one would alias across arguments.
-     * The pool matches bytes_buffer, i.e. the widest argument list calljavafunction accepts. */
-    
-    // Initialize NUMBER cache pool (33 slots)
+
     for (int i = 0; i < ARGS_CACHE_POOL_SIZE; i++) {
         jbyteArray num_slot = (*thread_env)->NewByteArray(thread_env, 8);
         if (num_slot) {
@@ -3948,8 +3286,7 @@ void jcall_table_pair_init(JNIEnv *env, jobject obj, jlong lua, jobjectArray key
             (*args).number_cache_pool[i] = NULL;
         }
     }
-    
-    // Initialize TABLE ref cache pool (33 slots)
+
     for (int i = 0; i < ARGS_CACHE_POOL_SIZE; i++) {
         jbyteArray ref_slot = (*thread_env)->NewByteArray(thread_env, 4);
         if (ref_slot) {
@@ -3959,13 +3296,12 @@ void jcall_table_pair_init(JNIEnv *env, jobject obj, jlong lua, jobjectArray key
             (*args).ref_cache_pool[i] = NULL;
         }
     }
-    
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
+
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_ARGS);
     lua_pushvalue(L, -2);
     lua_rawset(L, LUA_REGISTRYINDEX);
-    lua_pop(L, 1); // pop args userdata
-    
+    lua_pop(L, 1);
+
     (*thread_env)->DeleteLocalRef(thread_env, keys);
     (*thread_env)->DeleteLocalRef(thread_env, types);
     (*thread_env)->DeleteLocalRef(thread_env, params);
@@ -3975,7 +3311,6 @@ void jcall_table_pair_init(JNIEnv *env, jobject obj, jlong lua, jobjectArray key
 }
 
 static Args *table_pair(lua_State *L) {
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata as registry key */
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_PAIRS);
     lua_rawget(L, LUA_REGISTRYINDEX);
     if (!lua_isuserdata(L,-1)) {
@@ -3987,15 +3322,6 @@ static Args *table_pair(lua_State *L) {
     return pair;
 }
 
-/*update table data. options:
-  1: pop table after op
-  2: the index is an ref id
-  4: table.insert mode
-  8: returns the original values
-  32: use lua_next instead of gettable (fetch the next key/value pair)
-  64: value is an array and push as a Lua table
-  128: push array
-*/
 JNLUA_THREADLOCAL jint table_pair_index;
 JNLUA_THREADLOCAL jint table_pair_options;
 JNLUA_THREADLOCAL jobject table_pair_obj;
@@ -4005,11 +3331,9 @@ static int pcall_table_pair_get(lua_State *L)
     Args *pair=table_pair(L);
     int index = *&table_pair_index;
     int options = *&table_pair_options;
-    (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_HUGE);
-    
-    /* Read types array using standard JNI method */
+
     (*thread_env)->GetByteArrayRegion(thread_env, pair->types, 0, 2, pair->bytes_buffer);
-    push_args(L, thread_env, table_pair_obj, table_pair_lua, 0, 0, pair->values, pair->bytes_buffer);
+    if (!push_args(L, thread_env, table_pair_obj, table_pair_lua, 0, 0, pair->values, pair->bytes_buffer)) return 0;
     int count = 1;
     if (options & 32)
     {
@@ -4028,7 +3352,6 @@ static int pcall_table_pair_get(lua_State *L)
     lua_pop(L, count);
     if (options & 1)
         lua_remove(L, index);
-    (*thread_env)->PopLocalFrame(thread_env, NULL);
     return 0;
 }
 
@@ -4037,13 +3360,12 @@ static int pcall_table_pair_push(lua_State *L)
     Args *pair=table_pair(L);
     int index = table_pair_index;
     int options = table_pair_options;
-    (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_HUGE);
-    /* Read types array using standard JNI method */
+
     (*thread_env)->GetByteArrayRegion(thread_env, pair->types, 0, 2, pair->bytes_buffer);
     int size = 0, len = 0;
     for (int i = 0; i <= 1; i++)
     {
-        push_args(L, thread_env, table_pair_obj, table_pair_lua, i, i, pair->values, pair->bytes_buffer);
+        if (!push_args(L, thread_env, table_pair_obj, table_pair_lua, i, i, pair->values, pair->bytes_buffer)) return 0;
         if (i == 0)
         {
             if ((options & 4) > 0)
@@ -4052,7 +3374,6 @@ static int pcall_table_pair_push(lua_State *L)
                 size = lua_tointegerx(L, -1, &is_num);
                 if (!is_num)
                 {
-                    (*thread_env)->PopLocalFrame(thread_env, NULL);
                     return check(0, illegalargumentexception_class, "lua_table_pair_push: Cannot use table.insert mode to append an non-integer key.");
                 }
                 len = lua_objlen(L, index);
@@ -4066,7 +3387,6 @@ static int pcall_table_pair_push(lua_State *L)
                 {
                     lua_pop(L, (options & 2) > 0 ? 2 : 1);
                     check(0, illegalargumentexception_class, "lua_table_pair_push: key index out of range.");
-                    (*thread_env)->PopLocalFrame(thread_env, NULL);
                     return 0;
                 }
             }
@@ -4077,6 +3397,7 @@ static int pcall_table_pair_push(lua_State *L)
                 lua_gettable(L, index);
                 build_args(L, -1, -1, pair, pair->bytes_buffer, true);
                 lua_pop(L, 1);
+                if (pending()) return 0;
             }
 
             if ((options & 4) > 0)
@@ -4093,6 +3414,7 @@ static int pcall_table_pair_push(lua_State *L)
                     {
                         jcall_tablemove(thread_env, table_pair_obj, table_pair_lua, index, size, size + 1, 1);
                     }
+                    if (pending()) return 0;
                 }
             }
         }
@@ -4101,7 +3423,6 @@ static int pcall_table_pair_push(lua_State *L)
         lua_rawseti(L, index, size);
     else
         lua_rawset(L, index);
-    (*thread_env)->PopLocalFrame(thread_env, NULL);
     return 0;
 }
 
@@ -4125,9 +3446,10 @@ static void jcall_table_pair_get(JNIEnv *env, jobject obj, jlong lua, jint index
         return;
     }
 
-    /* Read only by pcall_table_pair_get/push and jcall_tablemove, all of which return before
-     * this function does, so the local reference the JVM passed in is enough. Promoting it to
-     * a global reference per call just takes a lock on the global handle table. */
+    jobject old_obj = table_pair_obj;
+    jlong old_lua = table_pair_lua;
+    jint old_index = table_pair_index, old_options = table_pair_options;
+    if ((*env)->PushLocalFrame(env, LOCALFRAME_HUGE) < 0) goto cleanup;
     table_pair_obj = obj;
 
     if (options & 32768) PROT(L, pcall_table_pair_push);
@@ -4139,8 +3461,13 @@ static void jcall_table_pair_get(JNIEnv *env, jobject obj, jlong lua, jint index
     table_pair_lua = lua;
     JNLUA_PCALL(L, 1, 0)
 
-    table_pair_obj = NULL;
+    table_pair_obj = old_obj;
+    table_pair_lua = old_lua;
+    table_pair_index = old_index;
+    table_pair_options = old_options;
+    (*env)->PopLocalFrame(env, NULL);
 
+cleanup:
     if (options & 1)
         lua_remove(L, index);
     JNLUA_DETACH_L;
@@ -4157,7 +3484,7 @@ static void jcall_table_pair_push(JNIEnv *env, jobject obj, jlong lua, jint inde
     jcall_table_pair_get(env, obj, lua, index, options | 32768);
     if ((options & 192) == 192)
     {
-        lua_rawgeti(L, index, 1);
+        if (!pending()) lua_rawgeti(L, index, 1);
         lua_remove(L, index);
     }
     JNLUA_DETACH_L;
@@ -4236,7 +3563,7 @@ static JNINativeMethod luastate_native_map[] = {
     {"lua_settable", "(JI)V", (void *)jcall_settable},
     {"lua_settop", "(JI)V", (void *)jcall_settop},
     {"lua_pushmetafunction", "(J[B[BLcom/naef/jnlua/JavaFunction;B)I", (void *)jcall_pushmetafunction},
-    /* [Optimization #1] Negative cache setter - Marks non-existent members to avoid repeated reflection */
+
     {"lua_set_negative_cache", "(J[B[B)V", (void *)jcall_set_negative_cache},
     {"lua_status", "(JI)I", (void *)jcall_status},
     {"lua_tablemove", "(JIIII)V", (void *)jcall_tablemove},
@@ -4265,15 +3592,7 @@ static JNINativeMethod luadebug_native_map[] = {
     {"lua_debugfree", "()V", (void *)jcall_debugfree},
     {"lua_debugname", "()Ljava/lang/String;", (void *)jcall_debugname},
     {"lua_debugnamewhat", "()Ljava/lang/String;", (void *)jcall_debugnamewhat}};
-/* ---- JNI Entry Point and Library Initialization ---- */
 
-/* ---- JNI cache tables ----
- * Everything JNI_OnLoad resolves and JNI_OnUnload releases lives in these two tables, and both
- * loops walk the same rows. Every entry used to be written out three times - a null initializer, a
- * lookup, and a DeleteGlobalRef - so adding a cache meant editing three places that could drift.
- *
- * kind: 'f' = GetFieldID, 'm' = GetMethodID (a constructor is the name "<init>"), 's' =
- * GetStaticMethodID. jmethodID/jfieldID are not references, so only the classes are released. */
 typedef struct
 {
     jclass *slot;
@@ -4314,7 +3633,6 @@ static const JniClassEntry jni_classes[] =
 
 static const JniMemberEntry jni_members[] =
 {
-    /* LuaState fields and static methods */
     { (void **)&luastate_id, &luastate_class, "luaState", "J", 'f' },
     { (void **)&luathread_id, &luastate_class, "luaThread", "J", 'f' },
     { (void **)&luamemorytotal_id, &luastate_class, "luaMemoryTotal", "I", 'f' },
@@ -4322,12 +3640,12 @@ static const JniMemberEntry jni_members[] =
     { (void **)&yield_id, &luastate_class, "yield", "Z", 'f' },
     { (void **)&print_id, &luastate_class, "println", "(Ljava/lang/String;)V", 's' },
     { (void **)&classname_id, &luastate_class, "getCanonicalName", "(Ljava/lang/Object;)[B", 's' },
-    /* LuaState$LuaDebug - the debug structure handed across the bridge */
+
     { (void **)&luadebug_init_id, &luadebug_class, "<init>", "(JZ)V", 'm' },
     { (void **)&luadebug_field_id, &luadebug_class, "luaDebug", "J", 'f' },
-    /* JavaFunction - the callback Lua makes into Java */
+
     { (void **)&invoke_id, &javafunction_interface, "JNI_call", "(Lcom/naef/jnlua/LuaState;JI)I", 'm' },
-    /* Exception types raised across the bridge */
+
     { (void **)&luaruntimeexception_id, &luaruntimeexception_class, "<init>", "(Ljava/lang/String;)V", 'm' },
     { (void **)&setluaerror_id, &luaruntimeexception_class, "setLuaError", "(Lcom/naef/jnlua/LuaError;)V", 'm' },
     { (void **)&luasyntaxexception_id, &luasyntaxexception_class, "<init>", "(Ljava/lang/String;)V", 'm' },
@@ -4337,15 +3655,14 @@ static const JniMemberEntry jni_members[] =
     { (void **)&luastacktraceelement_id, &luastacktraceelement_class, "<init>", "(Ljava/lang/String;Ljava/lang/String;I)V", 'm' },
     { (void **)&luaerror_id, &luaerror_class, "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", 'm' },
     { (void **)&setluastacktrace_id, &luaerror_class, "setLuaStackTrace", "([Lcom/naef/jnlua/LuaStackTraceElement;)V", 'm' },
-    /* Boxed numbers for Lua values reaching Java as objects */
+
     { (void **)&valueof_integer_id, &integer_class, "valueOf", "(J)Ljava/lang/Long;", 's' },
     { (void **)&valueof_double_id, &double_class, "valueOf", "(D)Ljava/lang/Double;", 's' },
-    /* Streams behind lua_load / lua_dump */
+
     { (void **)&read_id, &inputstream_class, "read", "([B)I", 'm' },
     { (void **)&write_id, &outputstream_class, "write", "([BII)V", 'm' }
 };
 
-/* Builds one of the two cached boolean byte[]s ("1" / "0") and keeps a global reference to it. */
 static int jni_new_boolean_bytes(JNIEnv *env, jbyteArray *slot, jbyte value)
 {
     jbyteArray array = (*env)->NewByteArray(env, 1);
@@ -4357,8 +3674,6 @@ static int jni_new_boolean_bytes(JNIEnv *env, jbyteArray *slot, jbyte value)
     return *slot != NULL;
 }
 
-/* Resolves every class and member the bridge caches. Returns 0 at the first failure, having kept
- * only what already succeeded; the caller frees that through jni_cache_free(). */
 static int jni_cache_init(JNIEnv *env)
 {
     size_t i;
@@ -4399,8 +3714,6 @@ static int jni_cache_init(JNIEnv *env)
            jni_new_boolean_bytes(env, &boolean_false_bytes, '0');
 }
 
-/* Releases every class reference the tables hold and nulls each slot, so a failed JNI_OnLoad
- * followed by JNI_OnUnload cannot release the same reference twice. Member IDs need no release. */
 static void jni_cache_free(JNIEnv *env)
 {
     size_t i;
@@ -4425,23 +3738,10 @@ static void jni_cache_free(JNIEnv *env)
     }
 }
 
-/**
- * JNI_OnLoad - called when the JVM loads this library.
- *
- * Resolves the cached JNI surface and registers the two native method maps. Any failure here
- * leaves the bridge unusable, so it returns JNI_ERR: the VM then rejects the load and the caller
- * sees an UnsatisfiedLinkError at loadLibrary, instead of getting a library that reported success
- * and fails at the first call into a native method that was never registered.
- *
- * @param vm Java VM pointer
- * @param reserved Reserved parameter (not used)
- * @return the JNI version this library needs, or JNI_ERR
- */
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
     JNIEnv *env;
 
-    /* Store Java VM pointer globally for thread-safe JNI access */
     java_vm = vm;
 
     env = get_jni_env();
@@ -4471,15 +3771,6 @@ fail:
     return JNI_ERR;
 }
 
-/**
- * JNI_OnUnload - called when the JVM unloads this library.
- *
- * Unregisters the native methods, then releases the cached class references. initialized is
- * cleared and java_vm reset so no later entry point can run against a half-torn-down bridge.
- *
- * @param vm Java VM pointer
- * @param reserved Reserved parameter (not used)
- */
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved)
 {
     JNIEnv *env = get_jni_env();
@@ -4497,16 +3788,6 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved)
     java_vm = NULL;
 }
 
-/* ---- JNI Helper Functions (Common JNI Operations) ---- */
-/**
- * referenceclass - Get global reference to a Java class
- * This function finds a Java class by name and creates a global reference to it,
- * which prevents the class from being garbage collected while the native library is loaded.
- * 
- * @param env JNI environment
- * @param className Fully qualified class name in slash format (e.g., "java/lang/String")
- * @return Global reference to the class, or NULL if not found
- */
 static jclass referenceclass(JNIEnv *env, const char *className)
 {
     jclass clazz;
@@ -4519,14 +3800,6 @@ static jclass referenceclass(JNIEnv *env, const char *className)
     return (*env)->NewGlobalRef(env, clazz);
 }
 
-/**
- * newbytearray - Create new Java byte array
- * This function creates a new Java byte array with the specified length
- * and checks for memory allocation errors.
- * 
- * @param length Length of the byte array
- * @return New byte array, or NULL if allocation failed
- */
 static jbyteArray newbytearray(jsize length)
 {
     jbyteArray array;
@@ -4539,14 +3812,6 @@ static jbyteArray newbytearray(jsize length)
     return array;
 }
 
-/**
- * getstringchars - Convert Java string to C string
- * This function converts a Java string to a UTF-8 encoded C string
- * using JNI GetStringUTFChars, with error checking.
- * 
- * @param string Java string to convert
- * @return UTF-8 C string, or NULL if conversion failed
- */
 static const char *getstringchars(jstring string)
 {
     const char *utf;
@@ -4563,120 +3828,48 @@ static const char *getstringchars(jstring string)
     return utf;
 }
 
-/**
- * releasestringchars - Release C string from Java string
- * This function releases the UTF-8 C string obtained from getstringchars,
- * freeing the memory allocated by JNI.
- * 
- * @param string Original Java string
- * @param chars C string to release
- */
 static void releasestringchars(jstring string, const char *chars)
 {
     (*thread_env)->ReleaseStringUTFChars(thread_env, string, chars);
-    //(*thread_env)->DeleteLocalRef(thread_env, string);
 }
 
-/* ---- Java State Operations (Java-Lua State Interaction) ---- */
-/**
- * getluastate - Get native Lua state from Java LuaState object
- * Extracts the native Lua state pointer stored in the Java LuaState object's luaState field.
- * This is the primary way to access the native Lua state from Java.
- * 
- * @param javastate Java LuaState object
- * @return Native Lua state pointer
- */
 static lua_State *getluastate(jobject javastate)
 {
-    luastate_obj = javastate;  /* Cache for subsequent calls */
+    luastate_obj = javastate;
     return (lua_State *)(uintptr_t)(*thread_env)->GetLongField(thread_env, javastate, luastate_id);
 }
 
-/**
- * setluastate - Set native Lua state in Java LuaState object
- * Stores the native Lua state pointer in the Java LuaState object's luaState field.
- * 
- * @param javastate Java LuaState object
- * @param L Native Lua state pointer
- */
 static void setluastate(jobject javastate, lua_State *L)
 {
     (*thread_env)->SetLongField(thread_env, javastate, luastate_id, (jlong)(uintptr_t)L);
 }
 
-/**
- * setluathread - Set current Lua thread in Java LuaState object
- * Stores the current Lua thread pointer in the Java LuaState object's luaThread field.
- * Used for coroutine support.
- * 
- * @param javastate Java LuaState object
- * @param L Native Lua thread pointer
- */
 static void setluathread(jobject javastate, lua_State *L)
 {
     (*thread_env)->SetLongField(thread_env, javastate, luathread_id, (jlong)(uintptr_t)L);
 }
 
-/**
- * getluamemory - Get memory usage from Java LuaState object
- * Extracts memory usage information from the Java LuaState object's fields.
- * Used by the custom memory allocator to enforce memory limits.
- * 
- * @param total Pointer to store total allowed memory
- * @param used Pointer to store currently used memory
- */
 static void getluamemory(jint *total, jint *used)
 {
     *total = (*thread_env)->GetIntField(thread_env, luastate_obj, luamemorytotal_id);
     *used = (*thread_env)->GetIntField(thread_env, luastate_obj, luamemoryused_id);
 }
 
-/**
- * setluamemoryused - Update memory usage in Java LuaState object
- * Updates the memory usage field in the Java LuaState object.
- * Called by the custom memory allocator whenever memory is allocated or freed.
- * 
- * @param used Current memory usage in bytes
- */
 static void setluamemoryused(jint used)
 {
     (*thread_env)->SetIntField(thread_env, luastate_obj, luamemoryused_id, used);
 }
 
-/* ---- Yield Support Functions ---- */
-/**
- * getyield - Get yield flag from Java LuaState object
- * Reads the yield flag from the Java LuaState object, which is used to signal coroutine yields.
- * 
- * @param javastate Java LuaState object
- * @return Yield flag value
- */
 static int getyield(jobject javastate)
 {
     return (int)(*thread_env)->GetBooleanField(thread_env, javastate, yield_id);
 }
 
-/**
- * setyield - Set yield flag in Java LuaState object
- * Sets the yield flag in the Java LuaState object, signaling a coroutine yield.
- * 
- * @param javastate Java LuaState object
- * @param yield Yield flag value to set
- */
 static void setyield(jobject javastate, int yield)
 {
     (*thread_env)->SetBooleanField(thread_env, javastate, yield_id, (jboolean)yield);
 }
 
-/* ---- Validation and Error Checking Functions ---- */
-/**
- * validindex - Check if Lua stack index is valid
- * Determines whether a given Lua stack index is valid, including pseudo-indexes.
- * 
- * @param L Lua state
- * @param index Stack index to check
- * @return 1 if valid, 0 otherwise
- */
 static int validindex(lua_State *L, int index)
 {
     int top;
@@ -4684,60 +3877,36 @@ static int validindex(lua_State *L, int index)
     top = lua_gettop(L);
     if (index <= 0)
     {
-        if (index > LUA_REGISTRYINDEX)  /* Negative index, convert to absolute */
+        if (index > LUA_REGISTRYINDEX)
         {
             index = top + index + 1;
         }
-        else  /* Pseudo-index */
+        else
         {
             switch (index)
             {
             case LUA_REGISTRYINDEX:
             case LUA_ENVIRONINDEX:
             case LUA_GLOBALSINDEX:
-                return 1;  /* Valid pseudo-indexes */
+                return 1;
             default:
-                return 0; /* C upvalue access not needed */
+                return 0;
             }
         }
     }
-    return index >= 1 && index <= top;  /* Check if index is within stack bounds */
+    return index >= 1 && index <= top;
 }
 
-/**
- * checkstack - Ensure sufficient Lua stack space
- * Checks if there's enough space on the Lua stack and throws an exception if not.
- * 
- * @param L Lua state
- * @param space Required stack space
- * @return 1 if successful, 0 if exception thrown
- */
 static int checkstack(lua_State *L, int space)
 {
     return check(lua_checkstack(L, space), illegalstateexception_class, "stack overflow");
 }
 
-/**
- * checkindex - Validate Lua stack index
- * Validates that a stack index is valid and throws an exception if not.
- * 
- * @param L Lua state
- * @param index Stack index to check
- * @return 1 if valid, 0 if exception thrown
- */
 static int checkindex(lua_State *L, int index)
 {
     return checkarg(validindex(L, index), "illegal index");
 }
 
-/**
- * checkrealindex - Validate real Lua stack index (non-pseudo)
- * Validates that a stack index is a real index (not a pseudo-index) and throws an exception if not.
- * 
- * @param L Lua state
- * @param index Stack index to check
- * @return 1 if valid, 0 if exception thrown
- */
 static int checkrealindex(lua_State *L, int index)
 {
     int top;
@@ -4745,99 +3914,42 @@ static int checkrealindex(lua_State *L, int index)
     top = lua_gettop(L);
     if (index <= 0)
     {
-        index = top + index + 1;  /* Convert negative index to absolute */
+        index = top + index + 1;
     }
     return checkarg(index >= 1 && index <= top, "illegal index");
 }
 
-/**
- * checktype - Check Lua value type
- * Validates that a Lua value at the given index is of the expected type and throws an exception if not.
- * 
- * @param L Lua state
- * @param index Stack index to check
- * @param type Expected type
- * @return 1 if valid, 0 if exception thrown
- */
 static int checktype(lua_State *L, int index, int type)
 {
     return checkindex(L, index) && checkarg(lua_type(L, index) == type, "illegal type");
 }
 
-/**
- * checknil - Check if Lua value is not nil
- * Validates that a Lua value at the given index is not nil or none and throws an exception if it is.
- * 
- * @param L Lua state
- * @param index Stack index to check
- * @return 1 if valid, 0 if exception thrown
- */
 static int checknil(lua_State *L, int index)
 {
     const int type = lua_type(L, index);
     return checkindex(L, index) && checkarg(type != LUA_TNIL && type != LUA_TNONE, "illegal type");
 }
 
-/**
- * checknelems - Check stack has enough elements
- * Validates that there are at least n elements on the Lua stack and throws an exception if not.
- * 
- * @param L Lua state
- * @param n Minimum number of elements required
- * @return 1 if valid, 0 if exception thrown
- */
 static int checknelems(lua_State *L, int n)
 {
     return checkstate(lua_gettop(L) >= n, "stack underflow");
 }
 
-/**
- * checknotnull - Check pointer is not NULL
- * Validates that a pointer is not NULL and throws a NullPointerException if it is.
- * 
- * @param object Pointer to check
- * @return 1 if valid, 0 if exception thrown
- */
 static int checknotnull(void *object)
 {
     return check(object != NULL, nullpointerexception_class, "null");
 }
 
-/**
- * checkarg - Validate function argument
- * Validates a function argument condition and throws an IllegalArgumentException if it fails.
- * 
- * @param cond Condition to check
- * @param msg Error message if condition fails
- * @return 1 if valid, 0 if exception thrown
- */
 static int checkarg(int cond, const char *msg)
 {
     return check(cond, illegalargumentexception_class, msg);
 }
 
-/**
- * checkstate - Validate state condition
- * Validates a state condition and throws an IllegalStateException if it fails.
- * 
- * @param cond Condition to check
- * @param msg Error message if condition fails
- * @return 1 if valid, 0 if exception thrown
- */
 static int checkstate(int cond, const char *msg)
 {
     return check(cond, illegalstateexception_class, msg);
 }
 
-/**
- * check - General validation with exception throwing
- * General validation function that checks a condition and throws a specified exception if it fails.
- * 
- * @param cond Condition to check
- * @param throwable_class Exception class to throw if condition fails
- * @param msg Error message
- * @return 1 if condition is true, 0 if exception thrown
- */
 static int check(int cond, jthrowable throwable_class, const char *msg)
 {
     if (cond)
@@ -4850,7 +3962,6 @@ static int check(int cond, jthrowable throwable_class, const char *msg)
 
 static const char *to_string(lua_State *L, int index)
 {
-
     if (!luaL_callmeta(L, index, "__tostring"))
     {
         switch (lua_type(L, index))
@@ -4873,24 +3984,15 @@ static const char *to_string(lua_State *L, int index)
     lua_pop(L, 1);
     return string;
 }
-/* Returns a Java string for a value on the stack. */
+
 static jstring tostring(lua_State *L, int index)
 {
     return (*thread_env)->NewStringUTF(thread_env, to_string(L, index));
 }
 
-/* Finalizes Java objects. */
 static int gcjavaobject(lua_State *L)
 {
-    if (!thread_env)
-    {
-        /* Environment has been cleared as the Java VM was destroyed. Nothing to do. */
-        if ((trace & 1) || (trace & 16))
-        {
-            println("[JNI] GC: Skipped (thread_env is NULL, JVM destroyed)");
-        }
-        return 0;
-    }
+    if (!thread_env || vm_closed(L)) return 0;
     if (!lua_isuserdata(L, 1))
     {
         if ((trace & 1) || (trace & 16))
@@ -4909,11 +4011,10 @@ static int gcjavaobject(lua_State *L)
         return 0;
     }
     jobject obj = *pobj;
-    *pobj = NULL;  /* Prevent double-free */
+    *pobj = NULL;
     lua_newtable(L);
     lua_setmetatable(L, -2);
-    
-    /* Enhanced trace: Log object type and pointer for crash diagnosis */
+
     if ((trace & 9) == 1 || (trace & 16))
     {
         const char *class = NULL;
@@ -4928,40 +4029,37 @@ static int gcjavaobject(lua_State *L)
         }
         println("[JNI] GC: %s %s (GlobalRef=%p)", class ? "Class" : "JavaFunction", class ? class : "<unknown>", obj);
     }
-    
-    /* Delete GlobalRef - this is the critical cleanup point */
+
     (*thread_env)->DeleteGlobalRef(thread_env, obj);
-    
+
     if ((trace & 1) || (trace & 16))
     {
         println("[JNI] GC: GlobalRef deleted successfully: %p", obj);
     }
-    
+
     return 0;
 }
 
+JNLUA_THREADLOCAL int CALL_COUNT = 0;
 
-static int CALL_COUNT = 0;
-/* Calls a Java function. If an exception is reported, store it as the cause for later use. */
 static int calljavafunction(lua_State *L)
 {
     jobject luastate_obj_old, javastate, javafunction;
     Args *args_ptr = NULL;
 
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata for registry key lookup (5-10% faster) */
-    /* Avoids string allocation and uses faster pointer comparison */
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_JAVASTATE);
     lua_rawget(L, LUA_REGISTRYINDEX);
-    if (!lua_isuserdata(L, -1))
+    if (!lua_isuserdata(L, -1) || !thread_env || vm_closed(L))
     {
-        /* Java state has been cleared as the Java VM was destroyed. Cannot call. */
         lua_pushliteral(L, "no Java state");
         return lua_error(L);
     }
-    (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_HUGE);
+    if ((*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_HUGE) < 0) {
+        (*thread_env)->ExceptionClear(thread_env);
+        return luaL_error(L, "cannot allocate Java callback frame");
+    }
     javastate = *(jobject *)lua_touserdata(L, -1);
 
-    /* Get Java function object. */
     lua_pushvalue(L, lua_upvalueindex(1));
     javafunction = tojavaobject(L, -1, NULL);
     int debug = trace & 11;
@@ -4976,14 +4074,12 @@ static int calljavafunction(lua_State *L)
 
     if (!javafunction)
     {
-        /* Function was cleared from outside JNLua code. */
         lua_pop(L, 2);
         lua_pushliteral(L, "no Java function");
         (*thread_env)->PopLocalFrame(thread_env, NULL);
         return lua_error(L);
     }
 
-    /* PERFORMANCE OPTIMIZATION: Use lightuserdata for registry key lookup */
     lua_pushlightuserdata(L, (void*)&REGISTRY_KEY_ARGS);
     lua_rawget(L, LUA_REGISTRYINDEX);
     if (!lua_isuserdata(L, -1))
@@ -5004,27 +4100,13 @@ static int calljavafunction(lua_State *L)
     Args args = *args_ptr;
     lua_pop(L, 3);
 
-    /* Perform the call, handling coroutine situations. */
     luastate_obj_old = luastate_obj;
     const int n = lua_gettop(L);
     const jlong lua_ptr = (jlong)(uintptr_t)L;
     int nresults, err;
-    
-    /* PERFORMANCE OPTIMIZATION: Minimize buffer clearing overhead
-     * Only clear the minimum necessary to prevent stale data bugs
-     * 
-     * Critical scenarios that require clearing:
-     * 1. n=0 with nresults=-64: args.bytes[0] must be cleared
-     * 2. n < previous_n: unused portion must be cleared
-     * 
-     * Performance strategy: Skip all clearing when n == array_len (most common case)
-     */
+
     jint array_len = (*thread_env)->GetArrayLength(thread_env, args.values);
 
-    /* Every buffer build_args writes through is as wide as the Java paramArgs array (33,
-     * with slot 32 doubling as the yield flag): bytes_buffer is malloc'd to match and so
-     * are both cache pools. A longer argument list would therefore run past all of them,
-     * which at ~100 arguments takes the JVM down. Refuse the call instead. */
     if (n > array_len)
     {
         luastate_obj = luastate_obj_old;
@@ -5035,22 +4117,20 @@ static int calljavafunction(lua_State *L)
 
 	++CALL_COUNT;
     if (n == 0) {
-        /* Zero arguments: only clear first byte for nresults=-64 case */
         args.bytes_buffer[0] = 0;
     } else if (n < array_len && CALL_COUNT>=300) {
-        /* Only clear types array - skip values and bytes to save JNI calls */
         jbyte zero_bytes[33];
 		CALL_COUNT *= 0;
         memset(zero_bytes, 0, sizeof(zero_bytes));
         int clear_count = (array_len - n) < 33 ? (array_len - n) : 33;
         (*thread_env)->SetByteArrayRegion(thread_env, args.types, n, clear_count, zero_bytes);
     }
-    
+
     if (n > 0) {
         build_args(L, 1, n, args_ptr, args.bytes_buffer, false);
     }
 
-    nresults = (*thread_env)->CallIntMethod(thread_env, javafunction, invoke_id, javastate, lua_ptr, n);
+    nresults = pending() ? 0 : (*thread_env)->CallIntMethod(thread_env, javafunction, invoke_id, javastate, lua_ptr, n);
     err = handlejavaexception(L, 0);
     luastate_obj = luastate_obj_old;
 
@@ -5067,17 +4147,18 @@ static int calljavafunction(lua_State *L)
     else if (nresults == -64)
     {
         nresults = 1;
-        /* Read single type value using standard JNI method */
+
         (*thread_env)->GetByteArrayRegion(thread_env, args.types, 0, 1, args.bytes_buffer);
-        push_args(L, thread_env, javafunction, lua_ptr, 0, 0, args.values, args.bytes_buffer);
+        if (!push_args(L, thread_env, javafunction, lua_ptr, 0, 0, args.values, args.bytes_buffer)) {
+            (*thread_env)->PopLocalFrame(thread_env, NULL);
+            if (handlejavaexception(L, 0)) return lua_error(L);
+            return luaL_error(L, "result conversion failed");
+        }
     }
     (*thread_env)->PopLocalFrame(thread_env, NULL);
 
-    /* PERFORMANCE: Reuse cached array_len, skip redundant GetArrayLength */
-    /* Handle yield: check types[32] for yield flag */
     if (array_len > 32)
     {
-        /* Read yield flag from types[32] using standard JNI method */
         (*thread_env)->GetByteArrayRegion(thread_env, args.types, 32, 1, args.bytes_buffer);
     }
     else
@@ -5102,7 +4183,6 @@ static int calljavafunction(lua_State *L)
     return nresults;
 }
 
-/* Handles Lua errors. */
 static int messagehandler(lua_State *L)
 {
     int level, count;
@@ -5113,7 +4193,6 @@ static int messagehandler(lua_State *L)
     jobject luaerror;
     jstring message;
 
-    /* Count relevant stack frames */
     level = 1;
     count = 0;
     while (lua_getstack(L, level, &ar))
@@ -5126,7 +4205,7 @@ static int messagehandler(lua_State *L)
         level++;
     }
     (*thread_env)->PushLocalFrame(thread_env, LOCALFRAME_MEDIUM);
-    /* Create Lua stack trace as a Java LuaStackTraceElement[] */
+
     luastacktrace = (*thread_env)->NewObjectArray(thread_env, count, luastacktraceelement_class, NULL);
     if (!luastacktrace)
     {
@@ -5156,7 +4235,6 @@ static int messagehandler(lua_State *L)
         level++;
     }
 
-    /* Get or create the error object  */
     luaerror = tojavaobject(L, -1, luaerror_class);
     if (!luaerror)
     {
@@ -5168,14 +4246,13 @@ static int messagehandler(lua_State *L)
     }
     (*thread_env)->CallVoidMethod(thread_env, luaerror, setluastacktrace_id, luastacktrace);
     handlejavaexception(L, 3);
-    /* Replace error */
+
     pushjavaobject(L, luaerror, "com.naef.jnlua.LuaError", 1);
 END:
     (*thread_env)->PopLocalFrame(thread_env, NULL);
     return 1;
 }
 
-/* Processes a Lua activation record and returns whether it is relevant. */
 static int isrelevant(lua_Debug *ar)
 {
     if (ar->name && strlen(ar->name) == 0)
@@ -5196,7 +4273,6 @@ static int isrelevant(lua_Debug *ar)
     return ar->name || ar->source;
 }
 
-/* Handles Lua errors by throwing a Java exception. */
 JNLUA_THREADLOCAL int throw_status;
 static int throw_protected(lua_State *L)
 {
@@ -5205,7 +4281,6 @@ static int throw_protected(lua_State *L)
     jthrowable throwable;
     jobject luaerror;
 
-    /* Determine the type of exception to throw. */
     switch (throw_status)
     {
     case LUA_ERRRUN:
@@ -5233,7 +4308,6 @@ static int throw_protected(lua_State *L)
         return lua_error(L);
     }
 
-    /* Create exception */
     throwable = (*thread_env)->NewObject(thread_env, class, id, tostring(L, 1));
     if (!throwable)
     {
@@ -5241,7 +4315,6 @@ static int throw_protected(lua_State *L)
         return lua_error(L);
     }
 
-    /* Set the Lua error, if any. */
     luaerror = tojavaobject(L, 1, luaerror_class);
     if (luaerror && class == luaruntimeexception_class)
     {
@@ -5249,7 +4322,6 @@ static int throw_protected(lua_State *L)
         handlejavaexception(L, 3);
     }
 
-    /* Throw */
     if ((*thread_env)->Throw(thread_env, throwable) < 0)
     {
         lua_pushliteral(L, "JNI error: Throw() failed");
@@ -5261,22 +4333,22 @@ static int throw_protected(lua_State *L)
 static void throw(lua_State * L, int status)
 {
     const char *message;
+    const int base = lua_gettop(L) - 1;
 
-    if (checkstack(L, JNLUA_MINSTACK))
+    if (!pending() && checkstack(L, JNLUA_MINSTACK))
     {
         throw_status = status;
         lua_pushcfunction(L, throw_protected);
         lua_insert(L, -2);
-        if (lua_pcall(L, 1, 0, 0) != 0)
+        if (lua_pcall(L, 1, 0, 0) != 0 && !pending())
         {
             message = lua_tostring(L, -1);
             (*thread_env)->ThrowNew(thread_env, error_class, message ? message : "error throwing Lua exception");
         }
     }
+    if (base >= 0) lua_settop(L, base);
 }
 
-/* ---- Stream adapters ---- */
-/* Lua reader for Java input streams. */
 static const char *readhandler(lua_State *L, void *ud, size_t *size)
 {
     Stream *stream;
@@ -5312,15 +4384,13 @@ static const char *readhandler(lua_State *L, void *ud, size_t *size)
     return (const char *)stream->bytes;
 }
 
-/* Lua writer for Java output streams. */
 static int writehandler(lua_State *L, const void *data, size_t size, void *ud)
 {
     Stream *stream;
     const char *p = (const char *)data;
 
     stream = (Stream *)ud;
-    /* lua_dump hands the whole dump over in one call, so a chunk larger than the buffer
-     * is normal and has to be sliced. */
+
     while (size > 0)
     {
         const size_t chunk = size < JNLUA_STREAM_BUFFER_SIZE ? size : JNLUA_STREAM_BUFFER_SIZE;
@@ -5337,8 +4407,7 @@ static int writehandler(lua_State *L, const void *data, size_t size, void *ud)
         if (stream->is_copy)
         {
             (*thread_env)->ReleaseByteArrayElements(thread_env, stream->byte_array, stream->bytes, JNI_COMMIT);
-            /* Released: reusing this pointer for the next chunk would be a use-after-free,
-             * and jcall_dump must not release it a second time. */
+
             stream->bytes = NULL;
         }
         (*thread_env)->CallVoidMethod(thread_env, stream->stream, write_id, stream->byte_array, 0, (jint)chunk);
