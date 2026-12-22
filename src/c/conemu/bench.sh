@@ -5,7 +5,6 @@ SCRATCH=${SCRATCH:-/mnt/d/dbcli/cache/native-probe}
 FLAGS="-std=c++17 -O2 -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 -Wall -Wextra -Wno-unused-parameter"
 LINK="-static -static-libgcc -static-libstdc++"
 rc=0
-
 want=${1:-both}
 if [ "$want" = --bench ]; then
   CC_HOST=$(command -v clang++ || command -v g++ || true)
@@ -19,7 +18,6 @@ case "$want" in
   -h|--help) sed -n '1,24p' "$0"; exit 0 ;;
   *) printf 'usage: bench.sh [x86|x64|both|--bench]\n' >&2; exit 2 ;;
 esac
-
 mkdir -p "$SCRATCH"
 for plat in $( [ "$want" = both ] && echo "x86 x64" || echo "$want" ); do
   case $plat in
@@ -31,6 +29,5 @@ for plat in $( [ "$want" = both ] && echo "x86 x64" || echo "$want" ); do
   "$TC" $FLAGS $LINK "$SRC_DIR/PaintBench.cpp" -o "$out" || { rc=1; continue; }
   printf '%s: built %s (%s bytes)\n' "$plat" "$out" "$(stat -c %s "$out")"
 done
-
 [ $rc = 0 ] && printf 'BENCH: ok -- run it on Windows, e.g. D:\\dbcli\\cache\\native-probe\\paintbench-x64.exe\n'
 exit $rc

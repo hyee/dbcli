@@ -8,7 +8,6 @@ param(
     [switch]$SkipWidthCheck,
     [switch]$SkipDeployCheck
 )
-
 function Get-RenderStamp([string]$Path) {
     if (-not (Test-Path $Path)) { return '<missing>' }
     $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($Path))
@@ -16,7 +15,6 @@ function Get-RenderStamp([string]$Path) {
     if ($m.Success) { return $m.Value }
     return '<no RENDER_BUILD stamp>'
 }
-
 function Test-DeployedRender([string]$Arch, [string]$Tested, [string]$Shipped) {
     if (-not (Test-Path $Tested)) {
         Write-Host "  DEPLOYED CHECK: FAILED -- no tested render.dll at $Tested"
@@ -40,19 +38,15 @@ function Test-DeployedRender([string]$Arch, [string]$Tested, [string]$Shipped) {
     Write-Host "  DEPLOYED CHECK: ok -- tested and shipped $Arch render.dll are the same file (md5=$ht stamp=$st)"
     return $true
 }
-
 $src  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $jdk  = @{ x86 = 'D:\jdkx86'; x64 = 'D:\jdkx64' }
 $rc   = 0
 $archs = if ($Arch -eq 'both') { @('x86', 'x64') } else { @($Arch) }
-
 if (-not $Install) { $Install = $env:DBCLI_HOME }
 if (-not $Install) { $Install = (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $src))) }
-
 $treeRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $src))
 if (-not $DbcliJar) { $DbcliJar = $env:DBCLI_DBCLI_JAR }
 if (-not $DbcliJar) { $DbcliJar = Join-Path $treeRoot 'lib\dbcli.jar' }
-
 if (-not $JavaSrc) {
     $cand = @($env:DBCLI_JAVA_SRC, 'D:\JavaProjects\jline3.29\dbcli\src', (Join-Path $Install 'src\java'))
     foreach ($c in $cand) {
@@ -64,7 +58,6 @@ if (-not $JavaSrc) {
     }
 }
 Write-Host "java source tree: $JavaSrc"
-
 foreach ($a in $archs) {
     $deployed = Join-Path $treeRoot "lib\$a\render.dll"
     if (Test-Path $deployed) {
@@ -73,7 +66,6 @@ foreach ($a in $archs) {
         Write-Host "  DEPLOYED: no $deployed"
     }
 }
-
 if ($SkipWidthCheck) {
     Write-Host '  WIDTH CHECK: skipped by -SkipWidthCheck'
 } else {
@@ -123,8 +115,6 @@ if ($SkipWidthCheck) {
         }
     }
 }
-
-
 $probe = "clip-preflight-$(Get-Random)"
 $prior = (Get-Clipboard -Raw)
 Set-Clipboard -Value $probe
@@ -140,7 +130,6 @@ if ($echoed -eq $probe) {
     Write-Host '               cache/ucd16/clipholder.ps1 and deskprobe.ps1 for the read-only diagnosis.'
 }
 if ($null -eq $prior -or $prior -eq '') { Set-Clipboard -Value '' } else { Set-Clipboard -Value $prior }
-
 foreach ($a in $archs) {
     Write-Host "=== $a ($($jdk[$a])) ==="
     $hk = Join-Path $Install ('lib\{0}\ConEmuHk{1}.dll' -f $a, ($a -eq 'x86' ? '' : '64'))
@@ -154,7 +143,6 @@ foreach ($a in $archs) {
     if ($LASTEXITCODE -ne 0) { Write-Host "javac failed for $a"; $rc = 1; continue }
     & "$($jdk[$a])\bin\java.exe" "-Djava.library.path=$Scratch\$a" -cp "$Scratch\out\$a" Probe
     if ($LASTEXITCODE -ne 0) { Write-Host "probe failed for $a (exit $LASTEXITCODE)"; $rc = 1 }
-
     if (-not (Test-Path "$Scratch\$a\render.dll")) { Write-Host "no $Scratch\$a\render.dll - run build.sh first"; $rc = 1; continue }
     if ($SkipDeployCheck) {
         Write-Host '  DEPLOYED CHECK: skipped by -SkipDeployCheck'
@@ -166,7 +154,6 @@ foreach ($a in $archs) {
     if ($LASTEXITCODE -ne 0) { Write-Host "javac Render.java failed for $a"; $rc = 1; continue }
     & "$($jdk[$a])\bin\java.exe" "-Djava.library.path=$Scratch\$a" "-Dhk=$hk" -cp "$Scratch\out\$a" Render
     if ($LASTEXITCODE -ne 0) { Write-Host "render gate failed for $a (exit $LASTEXITCODE)"; $rc = 1 }
-
     if ($SkipJarCheck) { Write-Host '  JAR CHECK: skipped by -SkipJarCheck' }
     else {
         $classOut = Join-Path $Scratch ('out\{0}\com\hyee\ansirender\NativeRenderer.class' -f $a)
@@ -197,6 +184,5 @@ foreach ($a in $archs) {
         }
     }
 }
-
 Write-Host "STAGE0 RUN: $(if ($rc -eq 0) { 'ok' } else { 'failed' })"
 exit $rc

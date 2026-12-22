@@ -5,12 +5,10 @@ param(
     [string]$Scratch = '',
     [switch]$SkipJar
 )
-
 $ErrorActionPreference = 'Stop'
 $src  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $src))
 $rc   = 0
-
 if (-not $Caps)    { $Caps = $env:DBCLI_CAPS }
 $explicitCaps = [bool]$Caps
 if ($explicitCaps) {
@@ -24,7 +22,6 @@ if ($explicitCaps) {
 if (-not $Jar)     { $Jar = $env:DBCLI_JLINE_JAR }
 if (-not $Jar)     { $Jar = Join-Path $root 'lib\JLine3.jar' }
 if (-not $Scratch) { $Scratch = Join-Path $root 'cache\caps-check' }
-
 foreach ($capsFile in $capsFiles) {
     if (-not (Test-Path $capsFile)) {
         Write-Host "no caps file at $capsFile (candidates: -Caps, DBCLI_CAPS, $(Join-Path $src 'terminfo\windows-conemu.caps'), $(Join-Path $src 'terminfo\windows-render.caps'))"
@@ -35,7 +32,6 @@ if (-not $SkipJar -and -not (Test-Path $Jar)) {
     Write-Host "no jline jar at $Jar (candidates: -Jar, DBCLI_JLINE_JAR, $(Join-Path $root 'lib\JLine3.jar')); pass -SkipJar to audit the tree's copy alone"
     exit 1
 }
-
 $javac = $java = $null
 foreach ($cand in @($Jdk, $env:JAVA_HOME, 'D:\jdkx86', 'D:\jdkx64')) {
     if ($cand -and (Test-Path (Join-Path $cand 'bin\javac.exe'))) {
@@ -49,16 +45,13 @@ if (-not $javac) {
 }
 Write-Host "caps file(s): $($capsFiles -join ', ')"
 Write-Host "javac:     $javac"
-
 New-Item -ItemType Directory -Force -Path $Scratch | Out-Null
 $out = Join-Path $Scratch 'out'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $out 'CapsDump.class')
-
 & $javac -g -nowarn -encoding UTF-8 -cp $Jar -d $out (Join-Path $src 'CapsDump.java') 2>&1 |
     ForEach-Object { Write-Host "$_" }
 if ($LASTEXITCODE -ne 0) { Write-Host 'CAPSDUMP: does not compile'; exit 1 }
-
 function Invoke-Caps([string]$label, [string]$file) {
     Write-Host "--- $label"
     $lines = & $java -cp "$Jar;$out" CapsDump $file 2>&1
@@ -67,13 +60,11 @@ function Invoke-Caps([string]$label, [string]$file) {
     if (-not ($lines | Select-String -SimpleMatch 'CAPS CHECK: ok')) { $code = 1 }
     return $code
 }
-
 foreach ($capsFile in $capsFiles) {
     $capsLeaf = Split-Path -Leaf $capsFile
     Write-Host "=== $capsLeaf"
     $rc1 = Invoke-Caps "the tree: $capsLeaf" $capsFile
     if ($rc1 -ne 0) { Write-Host "CAPS CHECK ($capsLeaf, tree mirror): FAILED"; $rc = 1 }
-
     if (-not $SkipJar) {
         $tmp = Join-Path $Scratch ("jar-caps-{0}.caps" -f $capsLeaf)
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -101,6 +92,5 @@ foreach ($capsFile in $capsFiles) {
         } finally { $zip.Dispose() }
     }
 }
-
 if ($rc -eq 0) { Write-Host 'CAPS CHECK: ok' } else { Write-Host 'CAPS CHECK: FAILED' }
 exit $rc

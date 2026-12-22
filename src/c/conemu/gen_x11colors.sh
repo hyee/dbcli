@@ -3,9 +3,7 @@ set -u
 set -o pipefail
 LC_ALL=C
 export LC_ALL
-
 SELF=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P) || SELF=.
-
 first_dir() {
   local d
   for d in "$@"; do
@@ -13,7 +11,6 @@ first_dir() {
   done
   printf '%s' "$1"
 }
-
 canon_path() {
   local p=$1
   case $p in
@@ -26,22 +23,18 @@ canon_path() {
     *) printf '%s' "$p" ;;
   esac
 }
-
 DATA=${X11_DATA_DIR:-$(first_dir /mnt/d/dbcli/cache/audit90/x11 /d/dbcli/cache/audit90/x11)}
 GHOSTTY=${GHOSTTY_DIR:-$(first_dir /mnt/d/Green/github/ghostty /d/Green/github/ghostty)}
 WEZTERM=${WEZTERM_DIR:-$(first_dir /mnt/d/Green/github/wezterm /d/Green/github/wezterm /d/Green/Github/wezterm)}
 MSFT=${MSFTERM_DIR:-$(first_dir /mnt/d/Green/github/msfterm /d/Green/github/msfterm /mnt/d/dbcli/cache/msfterm /d/dbcli/cache/msfterm)}
 WSL_RGB=${WSL_RGB-$DATA/wsl_rgb.txt}
-
 SRC_A="$GHOSTTY/src/terminal/res/rgb.txt"
 SRC_B="$WEZTERM/color-types/src/rgb.txt"
 SRC_D="$MSFT/src/types/colorTable.cpp"
 OUT="$SELF/vendor/X11ColorNames.h"
-
 EXPECT_N=676
 ALLOWED_MSFT='^(gray|grey)(50|90)$'
 ALLOWED_MSFT_ONLY='0$'
-
 NEWER_THAN_SYSTEM='aqua
 crimson
 fuchsia
@@ -62,7 +55,6 @@ x11grey
 x11maroon
 x11purple'
 SYSTEM_ONLY='debianred'
-
 CHECK=""
 REPORT=""
 DUMP=""
@@ -74,14 +66,11 @@ for a in "$@"; do
     *) printf 'usage: %s [--check|--report|--dump-table]\n' "$0" >&2; exit 2 ;;
   esac
 done
-
 for f in "$SRC_A" "$SRC_B" "$SRC_D"; do
   [ -f "$f" ] || { printf 'source not found: %s\n' "$f" >&2; exit 2; }
 done
-
 WORK=$(mktemp -d) || exit 2
 trap 'rm -rf "$WORK"' EXIT
-
 p_fixed() {
   awk '
     { sub(/\r$/, "") }
@@ -105,7 +94,6 @@ p_fixed() {
     }
   ' "$1"
 }
-
 p_wssplit() {
   awk '
     { sub(/\r$/, "") }
@@ -124,7 +112,6 @@ p_wssplit() {
     }
   ' "$1"
 }
-
 p_msft() {
   awk '
     function trim(s) { gsub(/^ +/, "", s); gsub(/ +$/, "", s); return s }
@@ -159,16 +146,13 @@ p_msft() {
     }
   ' "$1" | sort -u
 }
-
 A1="$WORK/a1"; A2="$WORK/a2"; B2="$WORK/b2"; C2="$WORK/c2"; D3="$WORK/d3"
 p_fixed   "$SRC_A" > "$A1" || { printf 'L1: parser 1 choked on %s -- the file moved out from under the fixed-column rule; look before regenerating\n' "$SRC_A" >&2; exit 1; }
 p_wssplit "$SRC_A" > "$A2" || { printf 'L1: parser 2 choked on %s\n' "$SRC_A" >&2; exit 1; }
 p_wssplit "$SRC_B" > "$B2" || { printf 'L2: parser 2 choked on %s\n' "$SRC_B" >&2; exit 1; }
 p_msft    "$SRC_D" > "$D3" || { printf 'L3: parser 3 choked on %s\n' "$SRC_D" >&2; exit 1; }
-
 sort -u "$A1" > "$WORK/a1s"; sort -u "$A2" > "$WORK/a2s"
 N_A1=$(wc -l < "$WORK/a1s" | tr -d ' '); N_A2=$(wc -l < "$WORK/a2s" | tr -d ' ')
-
 CONFLICT=$(cat "$WORK/a1s" "$WORK/a2s" | cut -f1 | uniq -d)
 if [ -n "$CONFLICT" ]; then
   printf 'L1 FAILED: the two parsers give one name two different colours:\n' >&2
@@ -187,7 +171,6 @@ if ! cmp -s "$WORK/a1s" "$WORK/a2s"; then
 fi
 TAB="$WORK/a1s"
 N=$N_A1
-
 sort -u "$B2" > "$WORK/b2s"
 N_B2=$(wc -l < "$WORK/b2s" | tr -d ' ')
 if p_fixed "$SRC_B" > "$WORK/b1" 2>"$WORK/b1.err"; then
@@ -208,7 +191,6 @@ for cell in "$WORK/b2s" "$WORK/b1s"; do
     exit 1
   }
 done
-
 MD_A=$(cksum "$SRC_A" | awk '{print $1 "/" $2}')
 MD_B=$(cksum "$SRC_B" | awk '{print $1 "/" $2}')
 if [ "$MD_A" = "$MD_B" ]; then
@@ -221,7 +203,6 @@ A_CRS=$(tr -dc '\r' < "$SRC_A" | wc -c | tr -d ' ')
 B_CRS=$(tr -dc '\r' < "$SRC_B" | wc -c | tr -d ' ')
 REFLOW=$(diff <(tr -d '\r' < "$SRC_A") <(tr -d '\r' < "$SRC_B") | grep -c '^<' || true)
 ROWS_A=$(awk '{ sub(/\r$/, "") } $0 != "" && substr($0, 1, 1) != "!" { n++ } END { print n }' "$SRC_A")
-
 L2C=skipped
 N_C=0
 if [ -n "$WSL_RGB" ] && [ -f "$WSL_RGB" ]; then
@@ -242,7 +223,6 @@ if [ -n "$WSL_RGB" ] && [ -f "$WSL_RGB" ]; then
     exit 1; }
   L2C=ok
 fi
-
 N_D=$(wc -l < "$D3" | tr -d ' ')
 MSFT_BAD=$(awk -F'\t' -v ok="$ALLOWED_MSFT" '
   NR == FNR { d[$1] = $2 "/" $3 "/" $4; next }
@@ -261,7 +241,6 @@ MSFT_ONLY=$(comm -23 <(cut -f1 "$D3" | sort -u) <(cut -f1 "$WORK/a1s"))
 MSFT_ONLY_N=$(printf '%s\n' "$MSFT_ONLY" | grep -c . || true)
 MSFT_ONLY_BAD=$(printf '%s\n' "$MSFT_ONLY" | grep -v "$ALLOWED_MSFT_ONLY" || true)
 [ -n "$MSFT_ONLY_BAD" ] && { printf 'L3 FAILED: msfterm names with no rgb.txt row, outside <%s>0:\n%s\n' 'family' "$MSFT_ONLY_BAD" >&2; exit 1; }
-
 [ -n "$REPORT" ] && {
   printf 'sources\n'
   printf '  A  ghostty   %s\n' "$(canon_path "$SRC_A")"
@@ -284,9 +263,7 @@ MSFT_ONLY_BAD=$(printf '%s\n' "$MSFT_ONLY" | grep -v "$ALLOWED_MSFT_ONLY" || tru
   printf '      agreed=%s  allowed-diff=%s  msfterm-only=%s (all "<family>0")\n' "$MSFT_AGREE" "$MSFT_DIFF" "$MSFT_ONLY_N"
   exit 0
 }
-
 [ "$N" = "$EXPECT_N" ] || { printf 'unexpected table size %s (expected %s). If upstream really changed, edit EXPECT_N deliberately and re-read VERIFY.md.\n' "$N" "$EXPECT_N" >&2; exit 1; }
-
 anchor() {
   local want=$1 name=$2 rgb
   rgb=$(awk -F'\t' -v k="$name" '$1 == k { print $2 "/" $3 "/" $4; exit }' "$TAB")
@@ -328,12 +305,10 @@ DIGIT_INITIAL=$(cut -f1 "$TAB" | grep -c '^[0-9]' || true)
 [ "$DIGIT_INITIAL" = 0 ] || { printf '%s keys start with a digit, so a name could shadow a spec\n' "$DIGIT_INITIAL" >&2; exit 1; }
 RGB_PREFIX=$(cut -f1 "$TAB" | grep -c '^rgb' || true)
 [ "$RGB_PREFIX" = 0 ] || { printf '%s keys start with "rgb", so rgb:... would be ambiguous\n' "$RGB_PREFIX" >&2; exit 1; }
-
 for k in transparent none clear; do
   ! awk -F'\t' -v k="$k" '$1 == k { found = 1 } END { exit !found }' "$TAB" \
     || { printf '%s must not be in the table (no rgb.txt row; wezterm-only, alpha 0)\n' "$k" >&2; exit 1; }
 done
-
 if [ -n "$DUMP" ]; then
   cp "$TAB" "$DATA/x11colors.table.tsv" || exit 1
   cp "$D3"  "$DATA/msfterm.table.tsv"  || exit 1
@@ -341,7 +316,6 @@ if [ -n "$DUMP" ]; then
          "$DATA/x11colors.table.tsv" "$N" "$DATA/msfterm.table.tsv" "$N_D"
   exit 0
 fi
-
 TMP=$(mktemp)
 {
   printf '/*\n'
@@ -460,18 +434,15 @@ TMP=$(mktemp)
   printf '#ifdef __cplusplus\n}\n#endif\n\n'
   printf '#endif /* DBCLI_CONEMU_X11COLORNAMES_H */\n'
 } > "$TMP" || { printf 'header emission failed\n' >&2; rm -f "$TMP"; exit 1; }
-
 grep -qF 'snprintf(buf, cap, "rgb:%02x/%02x/%02x", r, g, b)' "$TMP" \
   || { printf 'emission mangled the C format strings (unescaped %% in this script)\n' >&2; rm -f "$TMP"; exit 1; }
 grep -qF 'snprintf(buf, cap, "#%04x%04x%04x"' "$TMP" \
   || { printf 'emission mangled the hash12 format string\n' >&2; rm -f "$TMP"; exit 1; }
-
 if [ -n "$CHECK" ]; then
   if [ -f "$OUT" ] && cmp -s "$TMP" "$OUT"; then
     printf 'X11ColorNames.h: up to date OK (%s entries)\n' "$N"; rm -f "$TMP"; exit 0
   fi
   printf 'X11ColorNames.h: STALE (rerun gen_x11colors.sh) or missing\n'; rm -f "$TMP"; exit 1
 fi
-
 mv "$TMP" "$OUT"
 printf 'wrote %s (%s entries, %s bytes)\n' "$OUT" "$N" "$(wc -c < "$OUT" | tr -d ' ')"

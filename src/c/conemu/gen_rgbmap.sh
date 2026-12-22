@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 set -u
-
 SELF=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P) || SELF=.
 SRC=${1:-/mnt/d/ConEmu-master/src}
 [ "${1:-}" = "--check" ] && SRC=${2:-/mnt/d/ConEmu-master/src}
 CHECK=""
 [ "${1:-}" = "--check" ] && CHECK=1
-
 ANSI="$SRC/ConEmuHk/Ansi.cpp"
 OUT="$SELF/vendor/ConEmuRgbMap.h"
 [ -f "$ANSI" ] || { printf 'upstream not found: %s\n' "$ANSI" >&2; exit 1; }
-
 BODY=$(awk '
   /static DWORD ClrMap\[8\]/ { inblock=1 }
   inblock {
@@ -19,18 +16,15 @@ BODY=$(awk '
     if ($0 ~ /static DWORD RgbMap\[256\]/) { seenRgb=1 }
   }
 ' "$ANSI" | sed 's/\r$//')
-
 if [ -z "$BODY" ]; then
   printf 'could not locate ClrMap/RgbMap in %s -- upstream moved, look before regenerating\n' "$ANSI" >&2
   exit 1
 fi
-
 NCLR=$(printf '%s\n' "$BODY" | grep -c 'static DWORD ClrMap')
 NRGB=$(printf '%s\n' "$BODY" | grep -c 'static DWORD RgbMap')
 NCOM=$(printf '%s\n' "$BODY" | grep -o '/\*[0-9]\+\*/' | wc -l | tr -d ' ')
 [ "$NCLR" = 1 ] && [ "$NRGB" = 1 ] && [ "$NCOM" -ge 240 ] \
   || { printf 'extraction looks wrong (ClrMap=%s RgbMap=%s indexed-literals=%s), refusing to write\n' "$NCLR" "$NRGB" "$NCOM" >&2; exit 1; }
-
 TMP=$(mktemp)
 {
   printf '/*\n'
@@ -48,14 +42,12 @@ TMP=$(mktemp)
   printf '%s\n' "$BODY" | sed 's/^\t\t//'
   printf '\n#endif /* DBCLI_CONEMU_RGBMAP_H */\n'
 } > "$TMP"
-
 if [ -n "$CHECK" ]; then
   if [ -f "$OUT" ] && cmp -s "$TMP" "$OUT"; then
     printf 'vendor/ConEmuRgbMap.h: up to date OK\n'; rm -f "$TMP"; exit 0
   fi
   printf 'vendor/ConEmuRgbMap.h: STALE (rerun gen_rgbmap.sh) or missing\n'; rm -f "$TMP"; exit 1
 fi
-
 mkdir -p "$SELF/vendor"
 mv "$TMP" "$OUT"
 printf 'wrote %s (%s bytes)\n' "$OUT" "$(wc -c < "$OUT" | tr -d ' ')"

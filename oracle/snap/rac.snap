@@ -151,7 +151,12 @@
                    '|' "|",
                    sum(decode(name, 'messages sent directly', value)) "Msgs|Direct",
                    sum(decode(name, 'messages sent indirectly', value)) "Msgs|Indirect",
-                   sum(decode(name, 'messages flow controlled', value)) "Msgs|FlowCtrl"
+                   sum(decode(name, 'messages flow controlled', value)) "Msgs|FlowCtrl",
+                   '|' "|",
+                   sum(CASE WHEN name IN ('messages queue sent actual') THEN value ELSE 0 END) "Sent|Msg Act",
+                   sum(CASE WHEN name IN ('messages queue sent logical') THEN value ELSE 0 END) "Sent|Log/Act",
+                   sum(CASE WHEN name IN ('messages received actual') THEN value ELSE 0 END) "Rcv|Msg Act",
+                   sum(CASE WHEN name IN ('messages received logical') THEN value ELSE 0 END) "Rcv|Log/Act"
             FROM   gv$dlm_misc a
             LEFT   JOIN (
                 SELECT inst_id, COUNT(DISTINCT sid) LMS, SUM(VALUE) v
@@ -263,6 +268,7 @@
                CR|Blks,CR|Immedia,CR|Busy,CR|Cogst,CR|2-Hop,CR|3-Hop,CU|Blks,CU|Immedia,CU|Busy,CU|Cogst,CU|2-Hop,CU|3-Hop,
                TOTAL|WAITS,TOTAL|TIME,Inst#1|WAITS,Inst#1|TIME,Inst#2|WAITS,Inst#2|TIME,Inst#3|WAITS,Inst#3|TIME,Inst#4|WAITS,Inst#4|TIME,
                CR|RDMA,CU|RDMA,CR|Fast,CU|Fast,Grants|Local,Grants|Remote,Grants|Affinity,Grants|ReadMost,
+               Sent|Msg Act,Sent|Log/Act,Rcv|Msg Act,Rcv|Log/Act,
         ]],
     group_by="inst|id,Instance|Transfer,File|Type,Event|Name",
     calc_rules={
@@ -297,7 +303,9 @@
         ['Inst#1|Avg']='[Inst#1|TIME]/[Inst#1|WAITS]',
         ['Inst#2|Avg']='[Inst#2|TIME]/[Inst#2|WAITS]',
         ['Inst#3|Avg']='[Inst#3|TIME]/[Inst#3|WAITS]',
-        ['Inst#4|Avg']='[Inst#4|TIME]/[Inst#4|WAITS]'
+        ['Inst#4|Avg']='[Inst#4|TIME]/[Inst#4|WAITS]',
+        ['Sent|Log/Act']='[Sent|Log/Act]/[Sent|Msg Act]',
+        ['Rcv|Log/Act']='[Rcv|Log/Act]/[Rcv|Msg Act]'
     },
     zero2null=true,
     column_formatter={
@@ -309,7 +317,7 @@
                  Inst#1|Avg,Inst#1|TIME,Inst#2|Avg,Inst#2|TIME,Inst#3|Avg,Inst#3|TIME,Inst#4|Avg,Inst#4|TIME,]],
         tmb2=[[Sent|Queued,ksxp|Queued,Recv|Queued,GCS/GES|Msg Sent,GCS/GES|Msg Recv,Msgs|Direct,Msgs|Indirect,Msgs|FlowCtrl,
               S-optim|Broadcast,S-optim|S-lock,S-optim|Anti-Lock,Grants|Local,Grants|Remote,Grants|Affinity,Grants|ReadMost,
-              Blks|Lost,CR|Sent,CR|Recv,CR|Built,CU|Sent,CU|Recv,CU|Pins,
+              Blks|Lost,CR|Sent,CR|Recv,CR|Built,CU|Sent,CU|Recv,CU|Pins,Sent|Msg Act,Rcv|Msg Act,
               File|Lost,CR|Blks,CU|Blks,LMS|TOTAL,LMS|DATA,LMS|UNDO,LMS|HEADER,LMS|OTHER,]]
     }
 }
